@@ -3,6 +3,7 @@ package curly
 import (
 	"errors"
 	"reflect"
+	"strings"
 )
 
 // The limits of section 13. Each is a number the format documents rather
@@ -421,6 +422,20 @@ func (p *Parser) Resolve(message any, context Context) string {
 // resolutions in progress already counts this one; a nil c starts a lineage
 // of its own.
 func (p *Parser) resolve(message any, context Context, c *lineage) string {
+	// A text that opens no pair holds no placeholder: the walk would write
+	// it with its escape sequences removed and read nothing else, so it is
+	// written so without one. A resolution its lineage counts gives back
+	// the place it holds, as the walk's end does.
+	if text, ok := message.(string); ok && !strings.Contains(text, "{{") {
+		if c != nil {
+			c.mu.Lock()
+			c.held--
+			c.mu.Unlock()
+		}
+
+		return unesc(text)
+	}
+
 	w := &walk{
 		p:          p,
 		payload:    context.Payload,

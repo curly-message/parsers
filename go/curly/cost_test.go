@@ -24,7 +24,7 @@ func TestResolveAllocations(t *testing.T) {
 		payload map[string]any
 		ceiling float64
 	}{
-		{"Hello!", nil, 3},
+		{"Hello!", nil, 1},
 		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 9},
 		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 12},
 		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 13},
@@ -167,5 +167,43 @@ func TestOptionsAllocateNothingEach(t *testing.T) {
 
 	if one, eight := count(1), count(8); eight > one+3 {
 		t.Errorf("one option: %v allocations, eight: %v", one, eight)
+	}
+}
+
+// A text that opens no pair resolves without a walk: it allocates only the
+// message's interface, and the text with its escape sequences removed where
+// it holds one, and reports nothing. The
+// near miss, a text that opens a pair no placeholder closes, takes the walk
+// and writes itself all the same.
+func TestPlainTextTakesNoWalk(t *testing.T) {
+	reports := 0
+	p := curly.New(curly.Options{OnReport: func(curly.Report, curly.Resolver) { reports++ }})
+
+	for _, c := range []struct {
+		message, want string
+		ceiling       float64
+	}{
+		{"Hello, world.", "Hello, world.", 1},
+		{"", "", 0},
+		{"a {b} c}}", "a {b} c}}", 1},
+		{"a \\; b \\{", "a ; b {", 2},
+		{"a {{ b", "a {{ b", -1},
+		{"a \\{{b}}", "a {{b}}", -1},
+	} {
+		if got := p.Resolve(c.message, curly.Context{}); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.message, got, c.want)
+		}
+
+		if c.ceiling < 0 || raceEnabled {
+			continue
+		}
+
+		if n := testing.AllocsPerRun(100, func() { p.Resolve(c.message, curly.Context{}) }); n > c.ceiling {
+			t.Errorf("%q: %v allocations, ceiling %v", c.message, n, c.ceiling)
+		}
+	}
+
+	if reports != 0 {
+		t.Errorf("%d reports", reports)
 	}
 }
