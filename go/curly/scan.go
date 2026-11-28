@@ -32,10 +32,14 @@ type scanner struct {
 	// pageSize positions at a time. A page is made on the first position
 	// settled in it, so a long text with few placeholders pays for the pages
 	// its pairs open in rather than for its length; a message of one page
-	// keeps it in one. wide is the same record for a message whose offsets
-	// do not fit an int32.
+	// keeps it in one. few holds the first verdicts as (open, verdict)
+	// pairs, so a message that settles no more positions than it holds makes
+	// no record of its length. wide is the same record for a message whose
+	// offsets do not fit an int32.
 	verdict [][]int32
 	one     [1][]int32
+	few     [4][2]int32
+	nfew    int
 	wide    map[int]int
 	stack   []frame
 	steps   int
@@ -58,6 +62,12 @@ func (sc *scanner) known(open int) (int, bool) {
 	}
 
 	if sc.verdict == nil {
+		for _, f := range sc.few[:sc.nfew] {
+			if int(f[0]) == open {
+				return verdictOf(f[1])
+			}
+		}
+
 		return 0, false
 	}
 
@@ -67,7 +77,13 @@ func (sc *scanner) known(open int) (int, bool) {
 		return 0, false
 	}
 
-	switch v := page[open&(pageSize-1)]; {
+	return verdictOf(page[open&(pageSize-1)])
+}
+
+// verdictOf is the close a recorded verdict v stands for, and whether v
+// records one.
+func verdictOf(v int32) (int, bool) {
+	switch {
 	case v == 0:
 		return 0, false
 	case v < 0:
@@ -82,11 +98,20 @@ func (sc *scanner) settle(open, close int) {
 		switch {
 		case len(sc.s) >= math.MaxInt32:
 			sc.wide = map[int]int{}
+		case sc.nfew < len(sc.few):
+			sc.few[sc.nfew] = [2]int32{int32(open), verdictFor(close)}
+			sc.nfew++
+
+			return
 		case len(sc.s) <= pageSize:
 			sc.one[0] = make([]int32, len(sc.s))
 			sc.verdict = sc.one[:]
 		default:
 			sc.verdict = make([][]int32, (len(sc.s)+pageSize-1)>>pageBits)
+		}
+
+		for _, f := range sc.few[:sc.nfew] {
+			sc.put(int(f[0]), f[1])
 		}
 	}
 
@@ -96,6 +121,21 @@ func (sc *scanner) settle(open, close int) {
 		return
 	}
 
+	sc.put(open, verdictFor(close))
+}
+
+// verdictFor is the verdict recorded for a placeholder closing at close, or
+// for none where close is negative.
+func verdictFor(close int) int32 {
+	if close < 0 {
+		return -1
+	}
+
+	return int32(close + 1)
+}
+
+// put records verdict v at open in the paged record.
+func (sc *scanner) put(open int, v int32) {
 	page := sc.verdict[open>>pageBits]
 
 	if page == nil {
@@ -103,11 +143,7 @@ func (sc *scanner) settle(open, close int) {
 		sc.verdict[open>>pageBits] = page
 	}
 
-	if close < 0 {
-		page[open&(pageSize-1)] = -1
-	} else {
-		page[open&(pageSize-1)] = int32(close + 1)
-	}
+	page[open&(pageSize-1)] = v
 }
 
 // end is where a complete placeholder opening at open ends. It walks an
@@ -365,9 +401,24 @@ func parsePlaceholder(s string, open, close int, sc *scanner) declaration {
 	d.hasKey, d.key = !empty, name
 	d.modifier, _ = named(s, min(key+1, selector), selector)
 
+	// The options are bounded first, so that they are held in one slice of
+	// at most the length they need, made by the first option kept.
+	var bounds [8]int
+
+	ends := bounds[:0]
+
 	for at := selector; at < end; {
-		from := at + 1
-		at = partEnd(s, from, end, ';', sc)
+		at = partEnd(s, at+1, end, ';', sc)
+		ends = append(ends, at)
+	}
+
+	for i, at := range ends {
+		from := selector + 1
+
+		if i > 0 {
+			from = ends[i-1] + 1
+		}
+
 		optionKey := partEnd(s, from, at, ':', sc)
 		k, _ := named(s, from, optionKey)
 
@@ -392,6 +443,10 @@ func parsePlaceholder(s string, open, close int, sc *scanner) declaration {
 			}
 
 			continue
+		}
+
+		if d.options == nil {
+			d.options = make([]segment, 0, len(ends)-i)
 		}
 
 		d.options = append(d.options, segment{key: k, value: [2]int{start, stop}})

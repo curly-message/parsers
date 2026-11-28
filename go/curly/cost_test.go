@@ -25,10 +25,10 @@ func TestResolveAllocations(t *testing.T) {
 		ceiling float64
 	}{
 		{"Hello!", nil, 1},
-		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 8},
-		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 11},
-		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 13},
-		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, 24},
+		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 7},
+		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 10},
+		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 11},
+		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, 22},
 	} {
 		context := curly.Context{Payload: c.payload}
 
@@ -149,9 +149,9 @@ func selection(n int) string {
 	return b.String()
 }
 
-// Reading a placeholder's options allocates nothing for each of them but
-// the room the list of them takes: eight options cost a selection what one
-// does, but for the list growing to hold them.
+// Reading a placeholder's options allocates nothing for each of them: the
+// list of them is made once, at the length they need, so eight options cost
+// a selection what one does.
 func TestOptionsAllocateNothingEach(t *testing.T) {
 	if raceEnabled {
 		t.Skip("allocations are not the parser's under the race detector")
@@ -165,7 +165,7 @@ func TestOptionsAllocateNothingEach(t *testing.T) {
 		return testing.AllocsPerRun(100, func() { p.Resolve(message, context) })
 	}
 
-	if one, eight := count(1), count(8); eight > one+3 {
+	if one, eight := count(1), count(8); eight > one {
 		t.Errorf("one option: %v allocations, eight: %v", one, eight)
 	}
 }
@@ -256,5 +256,30 @@ func TestUnaskedPlaceholderAllocatesNoSlot(t *testing.T) {
 		if c.asked && many < one+8 {
 			t.Errorf("%q: %v allocations for eight, %v for one: a slot each was expected", c.message, many, one)
 		}
+	}
+}
+
+// The scan of a message that settles few openings records their verdicts
+// inline: four placeholders allocate what two do. The near miss, a fifth,
+// makes the record of the message's length, once.
+func TestFewVerdictsMakeNoRecord(t *testing.T) {
+	if raceEnabled {
+		t.Skip("allocations are not the parser's under the race detector")
+	}
+
+	p := curly.New(curly.Options{})
+	context := curly.Context{Payload: map[string]any{"a": "1"}}
+	count := func(n int) float64 {
+		message := strings.Repeat("{{a}}", n)
+
+		if got := p.Resolve(message, context); got != strings.Repeat("1", n) {
+			t.Errorf("%q: %q", message, got)
+		}
+
+		return testing.AllocsPerRun(100, func() { p.Resolve(message, context) })
+	}
+
+	if two, four, five := count(2), count(4), count(5); four != two || five != four+1 {
+		t.Errorf("two placeholders: %v allocations, four: %v, five: %v", two, four, five)
 	}
 }
