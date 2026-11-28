@@ -44,6 +44,16 @@ pub fn to_js_string(number: f64) -> String {
         .to_owned();
     }
 
+    // Below 2^53 an integer's shortest digits are its own, and Rust writes
+    // them as ECMAScript does.
+    if number.fract() == 0.0 && number.abs() < 9_007_199_254_740_992.0 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "an integer below 2^53 is exact in an i64"
+        )]
+        return (number as i64).to_string();
+    }
+
     let scientific = format!("{:e}", number.abs());
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
@@ -53,26 +63,47 @@ pub fn to_js_string(number: f64) -> String {
     // them.
     let k = digits.len() as i64;
     let n = exponent + 1;
-    let sign = if number < 0.0 { "-" } else { "" };
-    let zeros = |count: i64| "0".repeat(usize::try_from(count).unwrap_or(0));
+    let mut text = String::with_capacity(digits.len().saturating_add(8));
+    let zeros = |text: &mut String, count: i64| {
+        text.extend(std::iter::repeat_n(
+            '0',
+            usize::try_from(count).unwrap_or(0),
+        ));
+    };
 
-    let body = if k <= n && n <= 21 {
-        format!("{digits}{}", zeros(n - k))
+    if number < 0.0 {
+        text.push('-');
+    }
+
+    if k <= n && n <= 21 {
+        text.push_str(&digits);
+        zeros(&mut text, n - k);
     } else if 0 < n && n <= 21 {
         let (whole, fraction) = digits.split_at(usize::try_from(n).unwrap_or(0).min(digits.len()));
 
-        format!("{whole}.{fraction}")
+        text.push_str(whole);
+        text.push('.');
+        text.push_str(fraction);
     } else if -6 < n && n <= 0 {
-        format!("0.{}{digits}", zeros(-n))
+        text.push_str("0.");
+        zeros(&mut text, -n);
+        text.push_str(&digits);
     } else {
         let (first, rest) = digits.split_at(1.min(digits.len()));
-        let point = if rest.is_empty() { "" } else { "." };
-        let exponent_sign = if n > 0 { "+" } else { "-" };
 
-        format!("{first}{point}{rest}e{exponent_sign}{}", (n - 1).abs())
-    };
+        text.push_str(first);
 
-    format!("{sign}{body}")
+        if !rest.is_empty() {
+            text.push('.');
+            text.push_str(rest);
+        }
+
+        text.push('e');
+        text.push(if n > 0 { '+' } else { '-' });
+        text.push_str(&(n - 1).abs().to_string());
+    }
+
+    text
 }
 
 // Of two shortest digit strings equally close to the double, ECMAScript's
@@ -633,6 +664,29 @@ mod tests {
             (9_007_199_254_740_993.0, "9007199254740992"),
             (1.0, "1"),
             (123.456, "123.456"),
+        ];
+
+        for (number, text) in cases {
+            assert_eq!(to_js_string(number), text, "{number:?}");
+        }
+    }
+
+    // An integer below 2^53 is written from its own digits; at 2^53 and past
+    // it, and short of an integer, the shortest digits are worked out. Each
+    // row was read off Node 22: `String(n)`.
+    #[test]
+    fn integers_either_side_of_two_to_the_fifty_third_are_written_alike() {
+        let cases: [(f64, &str); 10] = [
+            (9_007_199_254_740_991.0, "9007199254740991"),
+            (-9_007_199_254_740_991.0, "-9007199254740991"),
+            (9_007_199_254_740_992.0, "9007199254740992"),
+            (-9_007_199_254_740_992.0, "-9007199254740992"),
+            (9_007_199_254_740_994.0, "9007199254740994"),
+            (10_000_000_000_000_000.0, "10000000000000000"),
+            (4_503_599_627_370_495.5, "4503599627370495.5"),
+            (-1.0, "-1"),
+            (1000.0, "1000"),
+            (999.999_999_999_999_9, "999.9999999999999"),
         ];
 
         for (number, text) in cases {
