@@ -622,6 +622,8 @@ final class ParserTest extends TestCase
         yield 'eq, a value lowering to a third of its bytes' => ['{{v; kkk:Y; default:D}}', "\u{212A}\u{212A}\u{212A}", 'Y'];
         yield 'eq, a value too long to equal any key' => ['{{v; a:1; aa:2; default:D}}', str_repeat('a', 10), 'D'];
         yield 'ne, a value too long to equal any key' => ['{{v:ne; a:1; aa:2; default:D}}', str_repeat('a', 10), '1'];
+        yield 'eq, a key lowered with a final sigma' => ["{{v; \u{39F}\u{394}\u{39F}\u{3A3}:Y; default:D}}", "\u{3BF}\u{3B4}\u{3BF}\u{3C2}", 'Y'];
+        yield 'eq, a key lowered with a final sigma, against a medial one' => ["{{v; \u{39F}\u{394}\u{39F}\u{3A3}:Y; default:D}}", "\u{3BF}\u{3B4}\u{3BF}\u{3C3}", 'D'];
     }
 
     /** @return iterable<string, array{string, mixed, string}> */

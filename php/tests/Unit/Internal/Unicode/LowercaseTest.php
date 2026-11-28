@@ -30,12 +30,29 @@ final class LowercaseTest extends TestCase
         yield 'a sigma after a space' => ["\u{391} \u{3A3}", "\u{3B1} \u{3C3}"];
         yield 'an ill-formed byte, kept' => ["A\xC3B\xFF", "a\xC3b\xFF"];
         yield 'a supplementary letter' => ["\u{10400}", "\u{10428}"];
+        yield 'the last ASCII byte' => ["A\x7F", "a\x7F"];
+        yield 'a lone byte past ASCII, kept' => ["A\x80", "a\x80"];
+        yield 'a sigma after a long ASCII run' => [str_repeat('A', 64) . "\u{3A3}", str_repeat('a', 64) . "\u{3C2}"];
     }
 
     #[DataProvider('lowered')]
     public function testLowersByUnicodesDefaultCaseConversion(string $text, string $lower): void
     {
         self::assertSame($lower, Lowercase::of($text));
+    }
+
+    #[DataProvider('lowered')]
+    public function testLowersAlikeWherePcreFails(string $text, string $lower): void
+    {
+        $jit = ini_set('pcre.jit', '0');
+        $limit = ini_set('pcre.backtrack_limit', '0');
+
+        try {
+            self::assertSame($lower, Lowercase::of($text));
+        } finally {
+            ini_set('pcre.jit', (string) $jit);
+            ini_set('pcre.backtrack_limit', (string) $limit);
+        }
     }
 
     // A comparison takes no value as equal to a key it is more than four and

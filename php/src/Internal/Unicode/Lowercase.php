@@ -21,21 +21,21 @@ final class Lowercase
 {
     private const SIGMA = "\u{3A3}";
 
-    private static ?string $ascii = null;
-
     public static function of(string $text): string
     {
-        self::$ascii ??= implode('', array_map('chr', range(0, 0x7F)));
-        $length = strlen($text);
-
-        if (strspn($text, self::$ascii) === $length) {
+        // PHP's `strspn` reads its mask once for each byte it passes, so a
+        // mask of 128 bytes costs a scan of it per byte: a byte past ASCII is
+        // found by a single class instead, which matches one byte or none.
+        if (preg_match('/[\x80-\xFF]/', $text) === 0) {
             return strtolower($text);
         }
 
+        $length = strlen($text);
         $out = '';
 
         for ($at = 0; $at < $length;) {
-            $run = strspn($text, self::$ascii, $at);
+            $matched = preg_match('/[\x80-\xFF]/', $text, $found, PREG_OFFSET_CAPTURE, $at);
+            $run = $matched === 0 ? $length - $at : ($matched === 1 ? $found[0][1] - $at : 0);
 
             if ($run > 0) {
                 $out .= strtolower(substr($text, $at, $run));
@@ -50,7 +50,7 @@ final class Lowercase
             if ($character === self::SIGMA) {
                 $out .= self::isFinal($text, $at, $at + $size) ? "\u{3C2}" : "\u{3C3}";
             } else {
-                $out .= Table::LOWER[$character] ?? $character;
+                $out .= Table::LOWER[$character] ?? strtolower($character);
             }
 
             $at += $size;
