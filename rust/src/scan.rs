@@ -1,5 +1,4 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::Cell;
 
 /// The format's `line-term` production (section 6, note 1): the four code
 /// points a placeholder holds in no position. Every rule that reads the set
@@ -76,9 +75,76 @@ enum Part {
 }
 
 struct Frame {
-    open: usize,
+    slot: usize,
     at: usize,
     part: Part,
+}
+
+// The verdict of each opening the message holds, in the order the openings
+// stand: one slot per `{{` pair, found by a search of the text when the scan
+// is made, so the record grows with the openings and never with the text
+// around them. An opening's slot is found from the last one asked about, the
+// next one, or else by a binary search; a frame keeps its own. A slot holds
+// `UNREAD`, `REFUSED`, or the end of the placeholder opening there, which lies
+// at least four bytes past it.
+struct Opening {
+    at: usize,
+    verdict: Cell<usize>,
+}
+
+const UNREAD: usize = 0;
+const REFUSED: usize = 1;
+
+const BRACES: u64 = u64::from_le_bytes([b'{'; 8]);
+const LOW: u64 = u64::from_le_bytes([0x7f; 8]);
+
+// The high bit of each byte of `word` that is a brace, and no other bit: a
+// byte the brace is xored away from is zero, and only a zero byte keeps its
+// high bit clear once its low bits are carried into it and it is ored back.
+fn braces(word: [u8; 8]) -> u64 {
+    let bytes = u64::from_le_bytes(word) ^ BRACES;
+
+    !((bytes & LOW).wrapping_add(LOW) | bytes | LOW)
+}
+
+fn openings(text: &str) -> Vec<Opening> {
+    let (words, rest) = text.as_bytes().as_chunks::<8>();
+    let mut last = [0; 8];
+
+    last.iter_mut()
+        .zip(rest)
+        .for_each(|(byte, &rest)| *byte = rest);
+
+    let mut openings = Vec::new();
+    let mut record = |from: usize, mut pairs: u64| {
+        while pairs != 0 {
+            openings.push(Opening {
+                at: from.saturating_add(pairs.trailing_zeros() as usize / 8),
+                verdict: Cell::new(UNREAD),
+            });
+            pairs &= pairs.wrapping_sub(1);
+        }
+    };
+    let mut held = (0, 0);
+
+    // An opening stands where a brace's next byte is one too, which for the
+    // last byte of a word is the first of the next, so each word is read for
+    // its openings once the next one's braces are known.
+    for (index, &word) in words.iter().enumerate() {
+        let (from, mask) = held;
+        let next = braces(word);
+
+        record(from, mask & (mask >> 8 | next << 56));
+        held = (index.saturating_mul(8), next);
+    }
+
+    let (from, mask) = held;
+    let next = braces(last);
+
+    record(from, mask & (mask >> 8 | next << 56));
+    record(words.len().saturating_mul(8), next & next >> 8);
+
+    openings
 }
 
 /// Reads one message for the placeholders it derives.
@@ -90,18 +156,20 @@ struct Frame {
 /// message that nests deeply costs time growing faster than any polynomial.
 pub(crate) struct Scanner<'m> {
     text: &'m str,
-    verdicts: RefCell<HashMap<usize, Option<usize>>>,
+    openings: Vec<Opening>,
+    last: Cell<usize>,
     #[cfg(test)]
-    steps: std::cell::Cell<usize>,
+    steps: Cell<usize>,
 }
 
 impl<'m> Scanner<'m> {
     pub(crate) fn new(text: &'m str) -> Self {
         Self {
             text,
-            verdicts: RefCell::new(HashMap::new()),
+            openings: openings(text),
+            last: Cell::new(0),
             #[cfg(test)]
-            steps: std::cell::Cell::new(0),
+            steps: Cell::new(0),
         }
     }
 
@@ -122,13 +190,52 @@ impl<'m> Scanner<'m> {
         self.steps.set(self.steps.get().saturating_add(1));
     }
 
+    // The slot of the opening at `open`, where one stands there.
+    fn slot(&self, open: usize) -> Option<usize> {
+        let last = self.last.get();
+        let near = [last, last.saturating_add(1)].into_iter().find(|&slot| {
+            self.openings
+                .get(slot)
+                .is_some_and(|opening| opening.at == open)
+        });
+        let slot = near.or_else(|| {
+            let slot = self.openings.partition_point(|opening| opening.at < open);
+
+            self.openings
+                .get(slot)
+                .is_some_and(|opening| opening.at == open)
+                .then_some(slot)
+        })?;
+
+        self.last.set(slot);
+
+        Some(slot)
+    }
+
+    fn verdict(&self, slot: usize) -> Option<Option<usize>> {
+        match self.openings.get(slot).map(|opening| opening.verdict.get()) {
+            None | Some(UNREAD) => None,
+            Some(REFUSED) => Some(None),
+            Some(close) => Some(Some(close)),
+        }
+    }
+
+    fn settle(&self, slot: usize, verdict: Option<usize>) {
+        if let Some(opening) = self.openings.get(slot) {
+            opening.verdict.set(verdict.unwrap_or(REFUSED));
+        }
+    }
+
+    #[cfg(test)]
     fn known(&self, open: usize) -> Option<Option<usize>> {
-        self.verdicts.borrow().get(&open).copied()
+        self.verdict(self.slot(open)?)
     }
 
     /// Where a complete placeholder opening at `open` ends, or nothing.
     pub(crate) fn end(&self, open: usize) -> Option<usize> {
-        if let Some(known) = self.known(open) {
+        let slot = self.slot(open)?;
+
+        if let Some(known) = self.verdict(slot) {
             return known;
         }
 
@@ -138,7 +245,7 @@ impl<'m> Scanner<'m> {
         // held apart, so a placeholder nesting none allocates nothing.
         let mut outer: Vec<Frame> = Vec::new();
         let mut frame = Frame {
-            open,
+            slot,
             at: open.saturating_add(2),
             part: Part::Key,
         };
@@ -182,13 +289,17 @@ impl<'m> Scanner<'m> {
                         break;
                     }
 
-                    match self.known(at) {
+                    let Some(slot) = self.slot(at) else {
+                        break;
+                    };
+
+                    match self.verdict(slot) {
                         Some(Some(close)) => frame.at = close,
                         Some(None) => break,
                         None => outer.push(std::mem::replace(
                             &mut frame,
                             Frame {
-                                open: at,
+                                slot,
                                 at: at.saturating_add(2),
                                 part: Part::Key,
                             },
@@ -198,7 +309,7 @@ impl<'m> Scanner<'m> {
                 b'}' if self.pair(at, b'}') => {
                     let close = at.saturating_add(2);
 
-                    self.verdicts.borrow_mut().insert(frame.open, Some(close));
+                    self.settle(frame.slot, Some(close));
 
                     match outer.pop() {
                         Some(parent) => {
@@ -229,12 +340,10 @@ impl<'m> Scanner<'m> {
 
         // Every construct still open when the scan dies is one whose closing
         // pair never arrived, so each of them derives nothing.
-        let mut verdicts = self.verdicts.borrow_mut();
-
-        verdicts.insert(frame.open, None);
+        self.settle(frame.slot, None);
 
         for frame in outer {
-            verdicts.insert(frame.open, None);
+            self.settle(frame.slot, None);
         }
 
         None
@@ -287,7 +396,7 @@ mod tests {
         clippy::arithmetic_side_effects
     )]
 
-    use super::Scanner;
+    use super::{Scanner, openings};
 
     // Every placeholder a message derives, found the way a walk finds them:
     // the message, then each span a nested placeholder could open in.
@@ -360,5 +469,44 @@ mod tests {
         assert_eq!(scan.end(0), None);
         assert_eq!(scan.end(7), Some(12));
         assert_eq!(scan.known(0), Some(None));
+    }
+
+    #[test]
+    fn a_verdict_is_recorded_whichever_opening_is_asked_about_first() {
+        let scan = Scanner::new("{{a}} {{b; c:{{d}}}} {{e {{{f}}");
+
+        assert_eq!(scan.end(6), Some(20));
+        assert_eq!(scan.known(6), Some(Some(20)));
+        assert_eq!(scan.known(13), Some(Some(18)));
+        assert_eq!(scan.known(21), None);
+        assert_eq!(scan.end(21), None);
+        assert_eq!(scan.known(21), Some(None));
+        assert_eq!(scan.end(0), Some(5));
+        assert_eq!(scan.known(0), Some(Some(5)));
+
+        // `{{{` holds two openings, and only a pair of braces is one.
+        assert_eq!(scan.end(25), Some(31));
+        assert_eq!(scan.end(26), Some(31));
+        assert_eq!(scan.end(27), None);
+        assert_eq!(scan.known(27), None);
+    }
+
+    #[test]
+    fn every_pair_of_braces_is_an_opening_across_the_words_it_is_read_in() {
+        let units = ["{", "{", "x", "\u{e9}", "}"];
+
+        for length in 0..40 {
+            for seed in 0..64usize {
+                let text: String = (0..length)
+                    .map(|at| units[(seed * 7 + at * at * 3 + at / 5) % units.len()])
+                    .collect();
+                let expected: Vec<usize> = (0..text.len())
+                    .filter(|&at| text.as_bytes().get(at..at + 2) == Some(b"{{"))
+                    .collect();
+                let found: Vec<usize> = openings(&text).iter().map(|opening| opening.at).collect();
+
+                assert_eq!(found, expected, "{text:?}");
+            }
+        }
     }
 }

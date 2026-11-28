@@ -14,7 +14,7 @@ use std::cell::Cell;
 
 use curly_message_parser::{
     Category, Context, Intl, MAX_SERIALIZED_LENGTH, ModifierError, ModifierInput, Object, Parser,
-    Refusal, Request, Value,
+    Refusal, Request, Value, cst,
 };
 
 struct Counting;
@@ -150,6 +150,28 @@ fn an_object_of_n_keys_costs_n_plus_two_allocations() {
         assert_eq!(count, expected, "{size} keys");
         assert_eq!(object.len(), size);
     }
+}
+
+#[test]
+fn the_scan_keeps_nothing_per_byte_of_text_between_two_openings() {
+    let message = |gap: usize| format!("{{{{a}}}}{}{{{{b}}}}", "x".repeat(gap));
+
+    let (short, long) = (message(1 << 10), message(1 << 16));
+
+    assert_eq!(bytes(|| cst(&short)).0, bytes(|| cst(&long)).0);
+
+    // A resolution writes the text out, and holds nothing larger than that
+    // where the text stands between the placeholders rather than before them.
+    let parser = Parser::new();
+    let payload = Object::new().with("a", 1).with("b", 2);
+    let context = Context::new().payload(&payload);
+    let gap = "x".repeat(1 << 16);
+    let ahead = format!("{gap}{{{{a}}}}{{{{b}}}}");
+    let (before, first) = largest(|| parser.resolve(&ahead, &context));
+    let (between, second) = largest(|| parser.resolve(&long, &context));
+
+    assert_eq!((first.len(), second.len()), (gap.len() + 2, gap.len() + 2));
+    assert!(between <= before + 64, "{between} past {before}");
 }
 
 #[test]
