@@ -66,17 +66,26 @@ var nothing composition
 // the placeholders times a layer's width. Nothing of it outlives the walk.
 func (w *walk) composition(name string, wrapper any, digits bool, finish func(*composition)) *composition {
 	own := w.entries(name, wrapper)
-	key := composed{layer: layerID(own[2])}
 
 	var shown [3]any
 
 	if digits {
 		shown = w.entries("number", wrapper)
-		key.digits = layerID(shown[2])
 	}
 
 	if finish == nil && own[0] == nil && own[1] == nil && own[2] == nil {
 		return &nothing
+	}
+
+	// A wrapper's layer that holds no entry adds nothing to what the layers
+	// beneath it compose, which is a map whatever it holds once one of them
+	// is a layer or finish pins something, so the shared composition serves
+	// it. Where neither is, the wrapper's empty layer is what makes the
+	// properties an empty map rather than none, and it keeps its own.
+	key := composed{layer: layerID(own[2]), digits: layerID(shown[2])}
+
+	if finish != nil || own[0] != nil || own[1] != nil {
+		key = composed{layer: unlessEmpty(own[2]), digits: unlessEmpty(shown[2])}
 	}
 
 	k := w.kept(name)
@@ -154,6 +163,18 @@ func layerID(entry any) uintptr {
 	rv, ok := layerOf(entry)
 
 	if !ok {
+		return 0
+	}
+
+	return rv.Pointer()
+}
+
+// unlessEmpty is layerID for a layer holding at least one entry, and the
+// zero ID for one holding none.
+func unlessEmpty(entry any) uintptr {
+	rv, ok := layerOf(entry)
+
+	if !ok || rv.Len() == 0 {
 		return 0
 	}
 

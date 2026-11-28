@@ -526,3 +526,76 @@ func TestIntlResolvingSupplierIsCounted(t *testing.T) {
 		t.Errorf("%d bytes, supplier called %d times", len(got), calls)
 	}
 }
+
+// askedText is a Texter that counts how often it is asked.
+type askedText struct {
+	text  string
+	calls *int
+}
+
+func (c askedText) CurlyText(curly.Resolver) string { *c.calls++; return c.text }
+
+// A wrapper whose layer under the modifier's name holds no entry asks with
+// the map the layers beneath it compose, as a placeholder with no wrapper
+// does, and so does one whose layer under number, which plural reads digits
+// from, holds none; the host is asked as often, with the same properties.
+// Near misses: a wrapper whose layer holds an entry asks with its own map,
+// and where no layer beneath an empty one holds anything and the modifier
+// pins nothing, the empty layer is what makes its properties an empty map
+// rather than none.
+func TestEmptyWrapperLayerAddsNothing(t *testing.T) {
+	texts := 0
+	value := askedText{"1.5", &texts}
+	empty := func(name string) map[string]any {
+		return map[string]any{"value": value, "props": map[string]any{name: map[string]any{}}}
+	}
+
+	for _, c := range []struct {
+		message  string
+		payload  map[string]any
+		requests []string
+		texts    int
+	}{
+		{"{{a:number}}{{b:number}}{{c:number}}{{d:number}}", map[string]any{
+			"a": empty("number"), "b": empty("number"), "c": 3.0,
+			"d": map[string]any{"value": 4.0, "props": map[string]any{"number": map[string]any{"x": 1}}},
+		}, []string{
+			"NumberFormat en map[maximumFractionDigits:2] 1.5",
+			"NumberFormat en map[maximumFractionDigits:2] 1.5",
+			"NumberFormat en map[maximumFractionDigits:2] 3",
+			"NumberFormat en map[maximumFractionDigits:2 x:1] 4",
+		}, 2},
+		{"{{a:plural; other:o}}{{b:plural; other:o}}{{c:plural; other:o}}", map[string]any{
+			"a": empty("number"), "b": empty("plural"), "c": 3.0,
+		}, []string{
+			"PluralRules en map[maximumFractionDigits:2 type:cardinal] 1.5",
+			"PluralRules en map[maximumFractionDigits:2 type:cardinal] 1.5",
+			"PluralRules en map[maximumFractionDigits:2 type:cardinal] 3",
+		}, 2},
+	} {
+		texts = 0
+		s := &supplier{category: curly.CategoryOther}
+		curly.New(curly.Options{Intl: s}).Resolve(c.message, curly.Context{Payload: c.payload, Locale: ptr("en")})
+
+		if strings.Join(s.requests, "\n") != strings.Join(c.requests, "\n") || texts != c.texts {
+			t.Errorf("%s: %d texts, requests\n%s\nwant %d texts, requests\n%s", c.message, texts, strings.Join(s.requests, "\n"), c.texts, strings.Join(c.requests, "\n"))
+		}
+
+		for i := range len(c.requests) - 1 {
+			if wantSame := i < 2 || len(c.requests) == 3; (s.options[i] == s.options[i+1]) != wantSame {
+				t.Errorf("%s: requests made with the maps %v", c.message, s.options)
+			}
+		}
+	}
+
+	var props []map[string]any
+
+	p := curly.New(curly.Options{CustomModifiers: map[string]curly.Modifier{
+		"m": func(in curly.Input) (any, error) { props = append(props, in.Props); return "", nil },
+	}})
+	p.Resolve("{{a:m}}{{b:m}}", curly.Context{Payload: map[string]any{"a": empty("m"), "b": 1.0}})
+
+	if len(props) != 2 || props[0] == nil || len(props[0]) != 0 || props[1] != nil {
+		t.Errorf("props %#v", props)
+	}
+}
