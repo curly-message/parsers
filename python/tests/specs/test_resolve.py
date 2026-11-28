@@ -320,6 +320,52 @@ def test_a_resolution_asked_for_where_the_stack_runs_out_answers_and_never_raise
     assert swept == ""
 
 
+def test_a_selection_the_stack_cannot_finish_is_contained_as_a_called_modifier_is() -> None:
+    # The walk selects for the format's `eq` without calling it, and keeps the
+    # containment a call had: where the stack runs out as it selects, the
+    # placeholder reports `failed-modifier` and takes its chain, as the same
+    # placeholder does under `ne`, which the walk calls. Asked at every depth
+    # near the limit, each on a parser of its own so none keeps a record,
+    # neither selection answers nothing where `ne` answers.
+    payload = {"v": "a", "w": "x", "u": "U"}
+    messages = [
+        "A{{v; a:<{{w; x:{{u}}}}>; default:FB}}Z",
+        "A{{v; b:<{{w; x:{{u}}}}>; default:FB}}Z",
+        "A{{v:ne; b:<{{w; x:{{u}}}}>; default:FB}}Z",
+    ]
+
+    def descend() -> int:
+        try:
+            return descend() + 1
+        except RecursionError:
+            return 0
+
+    def at(depth: int, message: str) -> tuple[str, list[str]] | None:
+        reports: list[Report] = []
+        parser = create_parser(on_report=reports.append)
+
+        def down(n: int) -> str:
+            return down(n - 1) if n else parser.resolve(message, payload)
+
+        try:
+            answer = down(depth)
+        except RecursionError:
+            return None
+        return answer, [report.code for report in reports]
+
+    depth = descend()
+    called: set[tuple[str, tuple[str, ...]] | None] = set()
+    for back in range(1, 60):
+        answers = [at(depth - back, message) for message in messages]
+        *selected, by_ne = answers
+        if by_ne is not None and by_ne != ("", []):
+            assert ("", []) not in selected, (back, answers)
+        called.add(None if by_ne is None else (by_ne[0], tuple(by_ne[1])))
+    # The sweep reached the depths where `ne` fails and where it answers whole.
+    assert ("AFBZ", ("failed-modifier",)) in called
+    assert ("A<U>Z", ()) in called
+
+
 def test_wrappers_are_recognized_exactly() -> None:
     assert resolve("{{v}}", {"v": {"value": 1, "unit": "kg"}})[0] == '{"value":1,"unit":"kg"}'
     assert resolve("{{v}}", {"v": {}})[0] == "{}"
@@ -368,6 +414,74 @@ def test_eq_and_ne_compare_lowercased_text() -> None:
     assert resolve("{{v; A:first; a:second}}", {"v": "a"})[0] == "first"
     assert resolve("{{v:ne; a:A; b:B; default:D}}", {"v": "A"})[0] == "B"
     assert resolve("{{v:eq; 1:one; default:D}}", {"v": 1.0})[0] == "D"
+
+
+_FOLDS = [
+    ("stra\xdfe", "STRASSE"),
+    ("k", "\u212a"),
+    ("\u0130", "i\u0307"),
+    ("i", "\u0130"),
+    ("\u03c2", "\u03a3"),
+    ("\u03c3", "\u03a3"),
+    ("\u1e9e", "\xdf"),
+    ("\u01c5", "\u01c6"),
+]
+"""Values and keys that one fold or another equates and another does not."""
+
+
+@pytest.mark.parametrize(("value", "key"), _FOLDS)
+def test_eq_selects_by_the_fold_its_modifier_compares_with(value: str, key: str) -> None:
+    # The walk selects for the format's own `eq` without calling it; what it
+    # selects is what the modifier answers, under either spelling of `eq`.
+    expected = _modifiers.eq(
+        ModifierInput(value=value, options=(Option("x", "N"), Option(key, "X")), default="D")
+    )
+    for message in ("{{v; x:N; %s:X; default:D}}", "{{v:eq; x:N; %s:X; default:D}}"):
+        assert resolve(message % key, {"v": value})[0] == expected
+
+
+def test_a_host_eq_is_handed_every_option_in_order() -> None:
+    # Near miss: a host that registers `eq` replaces the format's, and is
+    # handed every option, duplicates and unmatched ones included.
+    handed: list[list[tuple[str, str]]] = []
+
+    def eq(config: ModifierInput) -> str:
+        handed.append([(option.key, option.value) for option in config.options])
+        return config.default
+
+    parser = create_parser(custom_modifiers={"eq": eq})
+    payload = {"v": "a", "w": "W"}
+    message = "{{v; a:A; B:{{w}}; a:C; default:D}}{{v:eq; z:Z; a:A}}"
+    assert parser.resolve(message, payload) == "D"
+    assert handed == [[("a", "A"), ("B", "W"), ("a", "C")], [("z", "Z"), ("a", "A")]]
+
+
+def test_the_formats_eq_registered_under_another_name_is_asked_under_that_name() -> None:
+    # Near miss: the walk selects for the format's `eq` where a placeholder
+    # names `eq`, not wherever its function answers. Registered under another
+    # name, it is a host modifier, and the props it is handed are composed
+    # under that name: a defaults key whose comparison with it raises is
+    # reported at its placeholder alone.
+    class Colliding(str):
+        __slots__ = ()
+
+        def __hash__(self) -> int:
+            return hash("same")
+
+        def __eq__(self, other: object) -> bool:
+            raise RuntimeError
+
+    reports: list[Report] = []
+    parser = create_parser(
+        custom_modifiers={"same": _modifiers.eq},
+        modifier_defaults={Colliding("zz"): {}},
+        on_report=reports.append,
+    )
+    message = "{{v:same; a:S}} {{v:eq; a:E}} {{v; a:O}}"
+    assert parser.resolve(message, {"v": "a"}) == "S E O"
+    assert [(report.code, report.text) for report in reports] == [
+        ("unserializable-value", "{{v:same; a:S}}")
+    ]
 
 
 def test_eq_lowercases_by_the_unicode_version_this_host_carries() -> None:

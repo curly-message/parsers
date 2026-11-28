@@ -147,15 +147,20 @@ _SELECTIONS = {
 FRAMES_PER_READ = 3
 """The modifier that reads, the read, and the step of the walk the read resumes."""
 
+_SELECTED_BY_THE_WALK = frozenset(("eq", "a default"))
+"""The selections the format's own ``eq`` makes, which the walk makes without a read."""
+
 
 @pytest.mark.parametrize("name", list(_SELECTIONS))
 def test_a_read_in_progress_stands_three_frames_on_the_stack(name: str) -> None:
     # Reads stand one inside another to the depth the bounds allow, and the
     # interpreter's stack is what they stand on, so the frames of each are
     # counted: a helper that read for a modifier, or a call between the read
-    # and the walk, would stand under every one of them.
+    # and the walk, would stand under every one of them. The format's own
+    # `eq` is no call: the walk renders what it selects, and no read stands.
     if name in {"plural", "ordinal"} and "intl" not in levels():
         pytest.skip("this installation defines no plural selections")
+    frames = 0 if name in _SELECTED_BY_THE_WALK else FRAMES_PER_READ
     depths: list[int] = []
 
     def probe(config: ModifierInput) -> str:
@@ -171,6 +176,30 @@ def test_a_read_in_progress_stands_three_frames_on_the_stack(name: str) -> None:
         assert parser.resolve(message, payload, locale="en") == "p"
     # The first resolution paid whatever the first Intl call imports.
     _, one, two, three = depths
+    assert (two - one, three - two) == (frames, frames)
+
+
+@pytest.mark.parametrize("name", sorted(_SELECTED_BY_THE_WALK))
+def test_eq_asked_for_beneath_a_host_modifier_reads_as_a_modifier_does(name: str) -> None:
+    # Near miss: in a resolution a host-defined modifier asked for, what is
+    # current while `eq` reads is observable, so `eq` is called and reads its
+    # options as every modifier does.
+    depths: list[int] = []
+    inner: list[str] = []
+
+    def probe(config: ModifierInput) -> str:
+        depths.append(_frames())
+        return "p"
+
+    def outer(config: ModifierInput) -> str:
+        return parser.resolve(inner[0], payload)
+
+    parser = create_parser(custom_modifiers={"probe": probe, "outer": outer})
+    payload = {"v": "a"}
+    for count in (1, 2, 3):
+        inner[:] = [_levels(_SELECTIONS[name], "{{v:probe}}", count)]
+        assert parser.resolve("{{v:outer}}", payload) == "p"
+    one, two, three = depths
     assert (two - one, three - two) == (FRAMES_PER_READ, FRAMES_PER_READ)
 
 
@@ -469,7 +498,11 @@ def test_a_placeholder_that_renders_nothing_nested_starts_no_tail(
     message = "Hi {{name}}, {{missing; default:you}} {{v:zz; default:D}} {{n:eq; default:E}}"
     assert parser.resolve(message, {"name": "Ann", "n": 1}) == "Hi Ann, you D E"
     assert calls == []
-    assert parser.resolve("{{n; 1:one}}", {"n": 1}) == "one"
+    # The format's own `eq` selects as a step of the walk, and starts none
+    # either; any other selection does.
+    assert parser.resolve("{{n; 1:one}}{{n:eq; 1:one}}", {"n": 1}) == "oneone"
+    assert calls == []
+    assert parser.resolve("{{n:ne; 2:one}}", {"n": 1}) == "one"
     assert len(calls) == 1
 
 
@@ -491,9 +524,15 @@ def test_a_selection_answering_text_at_the_top_level_builds_no_tree(
     output = parser.resolve(message, {"gender": "female", "thread": "Plans"})
     assert output == "She replied to Plans."
     assert built == []
-    # Below the top level a span is still held as pieces: the option the
-    # modifier read, and an inline default the top level is handed.
+    # Below the top level a span is still held as pieces: the option a
+    # selection made, and an inline default the top level is handed. The
+    # format's own `eq` hands the top level the option it selected as the
+    # walk's nested text, which the top level holds as pieces too.
     message = "{{count; 1:{{count}} file; other:{{count}} files}} in {{folder; default:{{folder}}}}"
+    assert parser.resolve(message, {"count": 1, "folder": "docs"}) == "1 file in docs"
+    assert built == [len("1 file"), len("1 file in docs")]
+    built.clear()
+    message = "{{count:ne; 2:{{count}} file; other:{{count}} files}} in {{folder}}"
     assert parser.resolve(message, {"count": 1, "folder": "docs"}) == "1 file in docs"
     assert built == [len("1 file")]
     assert parser.resolve("{{a; default:x{{b}}y}}", {"b": "B"}) == "xBy"
@@ -527,6 +566,24 @@ def test_an_option_the_modifier_passes_over_reads_nothing() -> None:
     message = "{{a; a:{{b}}; x:{{c}}; default:{{d}}}}"
     assert create_parser().resolve(message, payload) == "b"
     assert conversions == ["a", "b"]
+
+
+@pytest.mark.parametrize(
+    ("message", "read"),
+    [
+        ("{{a; x:{{b}}; A:{{c}}; a:{{d}}; default:{{b}}}}", ["a", "c"]),
+        ("{{a:eq; x:{{b}}; y:{{c}}; default:{{d}}}}", ["a", "d"]),
+        ("{{a:ne; a:{{b}}; x:{{c}}; default:{{d}}}}", ["a", "c"]),
+    ],
+)
+def test_a_selection_renders_only_what_it_selected(message: str, read: list[str]) -> None:
+    # The format's own `eq` selects as a step of the walk, and still renders
+    # only the first option that matched, or the chain where none did; the
+    # near miss is a selection that is called as a modifier.
+    conversions: list[str] = []
+    payload = {name: _Counted(conversions, name) for name in ("a", "b", "c", "d")}
+    assert create_parser().resolve(message, payload) == read[-1]
+    assert conversions == read
 
 
 def test_a_conversion_is_abandoned_past_the_node_limit() -> None:
