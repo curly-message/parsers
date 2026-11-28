@@ -704,6 +704,90 @@ fn the_code_a_refusal_unwinds_into_may_handle_it() {
     });
 }
 
+// A message holding no placeholder takes its place under `MAX_REENTRY` like
+// any other: past the bound it is refused, beneath it it gives its place back
+// once it returns, so the resolution after it in the same modifier is not
+// refused. The near miss, a `{{` that opens nothing, is walked and counted
+// the same.
+#[test]
+fn a_message_with_no_placeholder_is_counted_under_the_reentry_limit() {
+    for leaf in ["plain \\{", "a {{ b"] {
+        on_reentry_stack(move || {
+            let slot: Slot = Arc::default();
+            let again = Arc::clone(&slot);
+            let (reports, record) = recording();
+            let parser = Parser::builder()
+                .on_report(record)
+                .modifier("down", move |input: &ModifierInput<'_>| {
+                    let parser = parser_in(&again);
+                    let levels: usize = input.value().parse().unwrap();
+
+                    if levels > 1 {
+                        let payload = Object::new().with("v", (levels - 1).to_string());
+
+                        return text(format!(
+                            "<{}>",
+                            parser.resolve("{{v:down}}", &Context::new().payload(&payload))
+                        ));
+                    }
+
+                    let payload = Object::new().with("w", "w");
+                    let resolve = |message: &str| {
+                        std::panic::catch_unwind(AssertUnwindSafe(|| {
+                            parser.resolve(message, &Context::new().payload(&payload))
+                        }))
+                        .unwrap_or_else(|refusal| {
+                            assert_eq!(refusal.downcast_ref(), Some(&ReentryLimit));
+
+                            "refused".to_owned()
+                        })
+                    };
+                    let first = resolve(leaf);
+                    let second = resolve("{{w}}");
+
+                    text(format!("{first}|{second}"))
+                })
+                .build();
+
+            *slot.lock().unwrap() = Some(parser.clone());
+
+            let resolve = |levels: usize| {
+                let payload = Object::new().with("v", levels.to_string());
+
+                parser.resolve("{{v:down}}", &Context::new().payload(&payload))
+            };
+            let wrapped = |levels: usize, inner: &str| {
+                format!(
+                    "{}{inner}{}",
+                    "<".repeat(levels - 1),
+                    ">".repeat(levels - 1)
+                )
+            };
+            let resolved = parser.resolve(leaf, &Context::new());
+
+            // The leaf is the `MAX_REENTRY`th in progress, then the one after
+            // it is too.
+            assert_eq!(
+                resolve(MAX_REENTRY - 1),
+                wrapped(MAX_REENTRY - 1, &format!("{resolved}|w"))
+            );
+            // One more each, and both are refused before they are read.
+            assert_eq!(
+                resolve(MAX_REENTRY),
+                wrapped(MAX_REENTRY, "refused|refused")
+            );
+            // The refusals left the count as they found it.
+            assert_eq!(
+                resolve(MAX_REENTRY - 1),
+                wrapped(MAX_REENTRY - 1, &format!("{resolved}|w"))
+            );
+            assert_eq!(*reports.lock().unwrap(), Vec::<&str>::new());
+
+            *slot.lock().unwrap() = None;
+        });
+    }
+}
+
 // The count is the thread's: a resolution host code hands to a thread of its
 // own is one asked for where none is in progress, whatever the thread that
 // handed it holds.
