@@ -20,7 +20,7 @@ use CurlyMessage\Undefined;
 final class Layers
 {
     /** @var \WeakMap<\stdClass, array<array-key, mixed>> the entries of each `stdClass` read by a name beginning with NUL, or as the props a wrapper holds under a modifier's name */
-    private \WeakMap $enumerated;
+    private ?\WeakMap $enumerated = null;
 
     /**
      * What was read from a container and what was composed of a layer, held
@@ -54,10 +54,7 @@ final class Layers
     private array $handed = [];
 
     /** @param list<mixed> $shared the layers of props every placeholder of the resolution shares, the lowest first */
-    public function __construct(private readonly array $shared = [])
-    {
-        $this->enumerated = new \WeakMap();
-    }
+    public function __construct(private readonly array $shared = []) {}
 
     public static function isContainer(mixed $value): bool
     {
@@ -95,7 +92,8 @@ final class Layers
         $name = (string) $key;
 
         if (str_starts_with($name, "\0")) {
-            $entries = $this->enumerated[$container] ??= get_object_vars($container);
+            $enumerated = $this->enumerated ??= new \WeakMap();
+            $entries = $enumerated[$container] ??= get_object_vars($container);
 
             return array_key_exists($name, $entries) ? $this->held($entries[$name]) : Undefined::Value;
         }
@@ -222,7 +220,7 @@ final class Layers
      */
     public function release(): void
     {
-        if ($this->objects === [] && $this->arrays === [] && count($this->enumerated) === 0) {
+        if ($this->objects === [] && $this->arrays === [] && ($this->enumerated === null || count($this->enumerated) === 0)) {
             return;
         }
 
@@ -232,7 +230,7 @@ final class Layers
         $this->composed = [];
         $this->named = [];
         $this->handed = [];
-        $this->enumerated = new \WeakMap();
+        $this->enumerated = null;
         Contained::release($held);
     }
 
@@ -278,7 +276,9 @@ final class Layers
         }
 
         /** @var \stdClass $slice */
-        return $this->enumerated[$slice] ??= get_object_vars($slice);
+        $enumerated = $this->enumerated ??= new \WeakMap();
+
+        return $enumerated[$slice] ??= get_object_vars($slice);
     }
 
     /**

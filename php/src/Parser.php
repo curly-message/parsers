@@ -10,6 +10,7 @@ use CurlyMessage\Internal\Guard;
 use CurlyMessage\Internal\Intl\Available;
 use CurlyMessage\Internal\Requests;
 use CurlyMessage\Internal\Resolution;
+use CurlyMessage\Internal\Text;
 
 /**
  * Resolves messages of the Curly Message Format (SPEC.md), built once with
@@ -140,6 +141,14 @@ final class Parser
 
             if ($text === null) {
                 return '';
+            }
+
+            // A message with no pair of opening braces holds no placeholder:
+            // it renders as its own text, as the walk would render it.
+            if (!str_contains($text, '{{')) {
+                $conversion->release();
+
+                return Text::unesc($text);
             }
 
             $resolution = new Resolution(
