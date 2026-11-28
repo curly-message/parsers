@@ -47,6 +47,8 @@ _Text = Text
 _Result = str | Job
 """A placeholder's text, or the job that will produce it."""
 
+_EQ: Final = CORE["eq"]
+
 _MESSAGES: Final[dict[ReportCode, str]] = {
     "unknown-modifier": "A placeholder named a modifier this parser does not know.",
     "failed-modifier": (
@@ -411,8 +413,49 @@ class _Walk:
             # answers to the name.
             name = "eq"
             registered = self.registry.get(name)
-            modifier = CORE["eq"] if registered is None else registered
+            modifier = _EQ if registered is None else registered
+        # Under another name the format's `eq` is a host modifier like any other.
+        if modifier is _EQ and name == "eq" and not self.beneath:
+            return self._eq(chain, value_text, segments)
         return self._tail(chain, (name, modifier), value_text, segments)
+
+    def _eq(self, chain: _Chain, value_text: str, segments: list[Segment]) -> _Result:
+        """The format's own ``eq``, selected by the walk (section 11.1).
+
+        Nothing a host could observe reads what ``eq`` would be handed, so
+        none of it is built: the first option whose key equals the value
+        under the same fold, or the chain where none does, renders as the
+        walk's own nested text, and every other option renders nothing
+        (section 9.4). Where a host-defined modifier was current when the
+        resolution began, ``eq`` is called as any modifier is, since what is
+        current while it reads is then observable.
+
+        What fails as it selects, which only an exhausted host stack does,
+        fails as the call would have (``_failed``).
+        """
+        try:
+            # What the layers configure under the name is read for its reports.
+            self.props_for("eq", chain.parts, chain.open, chain.close)
+            needle = value_text.lower()
+            for key, from_, to in segments:
+                if key.lower() == needle:
+                    return self._range(from_, to, chain.depth + 1)
+            return self._fallback(chain)
+        except Exception:
+            return self._failed(chain)
+
+    def _failed(self, chain: _Chain) -> Job:
+        """A selection the walk could not finish: reported, and the chain taken in its place.
+
+        It runs as a job, so the report and the chain are read as shallow on the
+        host's stack as after a modifier that failed (``_tail``).
+        """
+        try:
+            self.report("failed-modifier", chain.open, chain.close)
+        except Exception:
+            return ""
+        result = self._fallback(chain)
+        return result if isinstance(result, str) else (yield result)
 
     def _fallback(self, chain: _Chain) -> _Result:
         """The first link of the chain that yields text (section 10), read link by link."""
