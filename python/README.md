@@ -350,6 +350,31 @@ caller asked for, on a thread of execution where none is in progress, never
 raises: it answers its text, or `""` where its own walk ran out. The report
 is made on the same exhausted stack, so it may not reach the handler.
 
+A parser keeps, across its resolutions, what a message's text settles alone:
+where each of its placeholders closes and what each declares. It keeps a
+message's record only where the message holds a placeholder's opening pair
+and is at most 8 192 code points long, and the record is charged at most
+16 KiB, its text and its dictionaries counted; a message whose record would
+cost more is read afresh each time it resolves, and the parser keeps it,
+where it would keep its record, as too large: by the hash of its text,
+charged a table entry, so that it is read whole for a record once (a message
+whose text hashes as one of these is read afresh too). A resolution that may
+keep is one of a message with an opening pair and at most 8 192 code points
+that finds nothing kept of it: the parser's first 16 of these keep nothing,
+a message resolved twice counted twice and any other resolution never
+counted, and after them one in 16, drawn at random, keeps what it reads of
+its message, so a parser made for a few resolutions pays for no record and
+a message resolved once rarely gets one. What one parser
+keeps is charged at most 4 MiB. The first record, or message kept as too
+large, that does not fit stops it keeping: nothing it kept is let go, and a
+message it holds no record of is read as before. Neither the payload
+nor any option is kept, so a kept message resolves as a parser that keeps
+nothing resolves it. Nothing waits for a record: a resolution drawn while
+the parser reads another, on any thread or from a finalizer or a signal
+handler on the same one, keeps nothing of its message. What a parser keeps
+is no part of its configuration: a copy of it, or one unpickled (as a
+process pool hands a parser to its workers), keeps its own, from nothing.
+
 ## Values
 
 The specification reads every value as text (section 4). In Python:

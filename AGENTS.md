@@ -522,6 +522,7 @@ Map of `python/`:
 | `src/curly_message_parser/_utils.py` | pure helpers, the placeholder scanner, `LINE_TERM` and `own_value` among them |
 | `src/curly_message_parser/_types.py` | the public types, the limits and their doc comments |
 | `src/curly_message_parser/_reads.py` | how a read of an option's value or of a default renders and what it counts, `MAX_REENTRY` and the state a thread has in progress |
+| `src/curly_message_parser/_kept.py` | what a parser keeps of a message across resolutions: the closes its scan settled and the placeholders it parsed, admitted at random and bounded per record and per parser |
 | `src/curly_message_parser/_requests.py` | the private seam that records the formatting requests a resolution makes, for the conformance adapter |
 | `tests/specs/` | the suite (see *Tests*) |
 | `tests/conformance/` | the runner (`runner/`), the adapter of section 14.3 (`adapter.py`), the vendored set and `fetch.py` |
