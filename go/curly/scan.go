@@ -291,8 +291,22 @@ func trimmed(s string, from, to int) (int, int) {
 func separated(s string, from, to int, sep byte, sc *scanner) [][2]int {
 	var parts [][2]int
 
-	start := from
+	for start := from; ; {
+		end := partEnd(s, start, to, sep, sc)
+		parts = append(parts, [2]int{start, end})
 
+		if end >= to {
+			return parts
+		}
+
+		start = end + 1
+	}
+}
+
+// partEnd is where the part of the span between from and to that starts at
+// from ends, as separated divides it: at the first sep no escape sequence
+// claims and no nested placeholder writes, or at to.
+func partEnd(s string, from, to int, sep byte, sc *scanner) int {
 	for i := from; i < to; i++ {
 		switch c := s[i]; {
 		case c == '\\':
@@ -302,12 +316,11 @@ func separated(s string, from, to int, sep byte, sc *scanner) [][2]int {
 				i = close - 1
 			}
 		case c == sep:
-			parts = append(parts, [2]int{start, i})
-			start = i + 1
+			return i
 		}
 	}
 
-	return append(parts, [2]int{start, to})
+	return to
 }
 
 // segment is an option a placeholder declares, its value left as a span to
@@ -336,22 +349,27 @@ func named(s string, from, to int) (string, bool) {
 	return unesc(s[start:end]), start == end
 }
 
+// parsePlaceholder reads what the placeholder between open and close
+// declares, finding each part where it ends rather than dividing the
+// placeholder into a list of them first.
 func parsePlaceholder(s string, open, close int, sc *scanner) declaration {
-	segments := separated(s, open+2, close-2, ';', sc)
-	selector := segments[0]
+	body, end := open+2, close-2
+	selector := partEnd(s, body, end, ';', sc)
 	// The selector's colon is the first one no escape claims, and everything
 	// after it is the modifier name (section 6, note 3).
-	key := separated(s, selector[0], selector[1], ':', nil)[0]
+	key := partEnd(s, body, selector, ':', nil)
 
 	var d declaration
 
-	name, empty := named(s, key[0], key[1])
+	name, empty := named(s, body, key)
 	d.hasKey, d.key = !empty, name
-	d.modifier, _ = named(s, min(key[1]+1, selector[1]), selector[1])
+	d.modifier, _ = named(s, min(key+1, selector), selector)
 
-	for _, seg := range segments[1:] {
-		optionKey := separated(s, seg[0], seg[1], ':', sc)[0]
-		k, _ := named(s, optionKey[0], optionKey[1])
+	for at := selector; at < end; {
+		from := at + 1
+		at = partEnd(s, from, end, ';', sc)
+		optionKey := partEnd(s, from, at, ':', sc)
+		k, _ := named(s, from, optionKey)
 
 		if k == "" {
 			continue
@@ -360,23 +378,23 @@ func parsePlaceholder(s string, open, close int, sc *scanner) declaration {
 		// The first colon is the separator and every later one is value. A
 		// segment that names no value stands for itself; one that ends at its
 		// colon declares the empty string.
-		value := optionKey
+		value := [2]int{from, optionKey}
 
-		if optionKey[1] < seg[1] {
-			value = [2]int{optionKey[1] + 1, seg[1]}
+		if optionKey < at {
+			value = [2]int{optionKey + 1, at}
 		}
 
-		start, end := trimmed(s, value[0], value[1])
+		start, stop := trimmed(s, value[0], value[1])
 
 		if k == "default" {
 			if !d.hasDefault {
-				d.hasDefault, d.inline = true, [2]int{start, end}
+				d.hasDefault, d.inline = true, [2]int{start, stop}
 			}
 
 			continue
 		}
 
-		d.options = append(d.options, segment{key: k, value: [2]int{start, end}})
+		d.options = append(d.options, segment{key: k, value: [2]int{start, stop}})
 	}
 
 	return d
