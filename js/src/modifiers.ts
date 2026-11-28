@@ -76,12 +76,26 @@ const shownDigits = (props: object) => {
   return mergeLayer(props, { maximumFractionDigits });
 };
 
+// What `number` shows where no layer configures it. Each call hands a request
+// of its own, on a null prototype like every request the parser composes, so
+// a formatter reads nothing inherited and what one writes ends with the call.
+const SHOWN_BY_DEFAULT = { maximumFractionDigits: 2 };
+
+// The props a modifier is handed are the parser's own composition, which runs no host code.
+const hasOwnEntry = (props: object) => {
+  for (const _ in props) return true;
+
+  return false;
+};
+
 export const number: Modifier.T<Modifier.NumberProperties> = (config) => {
   const { value, props, locale = '' } = config;
 
   if (!locale) throw new ModifierFailure('missing-locale');
 
   const input = formattable(getModifierInput(value));
+
+  if (!hasOwnEntry(props)) return formatter(Intl.NumberFormat, locale, mergeLayer(undefined, SHOWN_BY_DEFAULT), 'number').format(input);
 
   return formatter(Intl.NumberFormat, locale, shownDigits(props)).format(input);
 };

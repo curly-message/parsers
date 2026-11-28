@@ -1006,6 +1006,16 @@ describe('parser', () => {
     expect(polluted('dateStyle', 'full', asDate)).toBe(clean[1]);
     expect(polluted('style', 'narrow', asAgo)).toBe(clean[2]);
     expect(polluted('currencyDisplay', 'name', asCurrency)).toBe(clean[3]);
+
+    // A formatter first asked for under a polluted prototype, in a locale no
+    // other test formats in, is built from what the parser configured alone,
+    // and is kept as that.
+    const unseen = 'en-x-proto';
+    const asUnseen = () => resolve('{{v:number}}', { payload: { v: 1.23456789 }, locale: unseen });
+    const cleanUnseen = new Intl.NumberFormat(unseen, { maximumFractionDigits: 2 }).format(1.23456789);
+
+    expect(polluted('style', 'percent', asUnseen)).toBe(cleanUnseen);
+    expect(asUnseen()).toBe(cleanUnseen);
   });
   it('a polluted prototype writes no limit into a report', () => {
     const reports: Report[] = [];
@@ -1539,6 +1549,24 @@ describe('parser', () => {
     once('RelativeTimeFormat', '{{v:ago}}', -3600000);
     once('PluralRules', '{{v:plural; one:A; other:B;}}', 1);
     once('PluralRules', '{{v:ordinal; one:A; other:B;}}', 1, defaultLocale);
+  });
+  it('what a constructor writes to the request it was handed ends with the call', () => {
+    // A locale no other test formats in, so no formatter is kept for it yet.
+    const unseen = 'en-x-write';
+    const Original = Intl.NumberFormat;
+    const { resolve } = createParser();
+    const asNumber = () => resolve('{{v:number}}', { payload: { v: 1.23456 }, locale: unseen });
+    const clean = new Original(unseen, { maximumFractionDigits: 2 }).format(1.23456);
+
+    Object.assign(Intl, { NumberFormat: function NumberFormat(locale: unknown, options: Record<string, unknown>) { options.maximumFractionDigits = 0; return new Original(locale as string, options); } });
+
+    try {
+      expect(asNumber()).toBe(new Original(unseen, { maximumFractionDigits: 0 }).format(1.23456));
+    } finally {
+      Object.assign(Intl, { NumberFormat: Original });
+    }
+
+    expect(asNumber()).toBe(clean);
   });
   it('a constructor installed after the package loaded is asked on every call', () => {
     const Original = Intl.NumberFormat;
