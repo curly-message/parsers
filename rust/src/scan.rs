@@ -134,15 +134,17 @@ impl<'m> Scanner<'m> {
 
         // An explicit stack rather than recursion: nesting is not otherwise
         // limited (note 10), and a message a hundred thousand levels deep must
-        // not take the host's call stack down with it.
-        let mut stack = vec![Frame {
+        // not take the host's call stack down with it. The innermost frame is
+        // held apart, so a placeholder nesting none allocates nothing.
+        let mut outer: Vec<Frame> = Vec::new();
+        let mut frame = Frame {
             open,
             at: open.saturating_add(2),
             part: Part::Key,
-        }];
+        };
         let length = self.text.len();
 
-        while let Some(frame) = stack.last_mut() {
+        loop {
             self.step();
 
             let at = frame.at;
@@ -183,21 +185,26 @@ impl<'m> Scanner<'m> {
                     match self.known(at) {
                         Some(Some(close)) => frame.at = close,
                         Some(None) => break,
-                        None => stack.push(Frame {
-                            open: at,
-                            at: at.saturating_add(2),
-                            part: Part::Key,
-                        }),
+                        None => outer.push(std::mem::replace(
+                            &mut frame,
+                            Frame {
+                                open: at,
+                                at: at.saturating_add(2),
+                                part: Part::Key,
+                            },
+                        )),
                     }
                 }
                 b'}' if self.pair(at, b'}') => {
                     let close = at.saturating_add(2);
 
                     self.verdicts.borrow_mut().insert(frame.open, Some(close));
-                    stack.pop();
 
-                    match stack.last_mut() {
-                        Some(outer) => outer.at = close,
+                    match outer.pop() {
+                        Some(parent) => {
+                            frame = parent;
+                            frame.at = close;
+                        }
                         None => return Some(close),
                     }
                 }
@@ -224,7 +231,9 @@ impl<'m> Scanner<'m> {
         // pair never arrived, so each of them derives nothing.
         let mut verdicts = self.verdicts.borrow_mut();
 
-        for frame in stack {
+        verdicts.insert(frame.open, None);
+
+        for frame in outer {
             verdicts.insert(frame.open, None);
         }
 
@@ -324,5 +333,32 @@ mod tests {
         assert_eq!(scan.end(0), Some(message.len()));
         assert_eq!(scan.end(7), Some(message.len() - 2));
         assert_eq!(scan.steps(), first);
+    }
+
+    #[test]
+    fn a_verdict_is_the_same_with_and_without_a_nested_frame() {
+        // No nested placeholder: the innermost frame is the only one.
+        let scan = Scanner::new("{{a; b:c}}");
+
+        assert_eq!(scan.end(0), Some(10));
+
+        // One nested placeholder, closed: the outer frame waits on the stack.
+        let scan = Scanner::new("{{a; b:{{c}}}}");
+
+        assert_eq!(scan.end(0), Some(14));
+        assert_eq!(scan.end(7), Some(12));
+
+        // A nested placeholder that never closes refuses both.
+        let scan = Scanner::new("{{a; b:{{c}");
+
+        assert_eq!(scan.end(0), None);
+        assert_eq!(scan.end(7), None);
+
+        // A nested placeholder that closes inside one that never does.
+        let scan = Scanner::new("{{a; b:{{c}} d");
+
+        assert_eq!(scan.end(0), None);
+        assert_eq!(scan.end(7), Some(12));
+        assert_eq!(scan.known(0), Some(None));
     }
 }
