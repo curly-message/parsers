@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace CurlyMessage\Internal;
 
 use CurlyMessage\Internal\Unicode\Lowercase;
-use CurlyMessage\ModifierInput;
-use CurlyMessage\Option;
 
 /**
  * The comparison modifiers (SPEC.md section 11.1). A selection that matched
@@ -19,17 +17,30 @@ final class Comparisons
 {
     public const NAMES = ['eq', 'ne', 'lt', 'gt', 'lte', 'gte'];
 
-    public static function call(string $name, ModifierInput $input): string
+    /**
+     * The selection `$name` makes over the keys a placeholder declares, in
+     * source order: the text `$value` renders of the option it selects, and
+     * of no other, or the fallback chain `$default` where it selects none.
+     * Each option is rendered where it is selected, so nothing is built for
+     * those passed over.
+     *
+     * @param list<string> $keys
+     * @param \Closure(int): string $value the value of the option declared at an index
+     * @param \Closure(): string $default
+     */
+    public static function select(string $name, string $text, array $keys, \Closure $value, \Closure $default): string
     {
-        return match ($name) {
-            'eq' => self::selected(self::equal($input), $input),
-            'ne' => self::selected(self::differing($input), $input),
-            'lt' => self::selected(self::below($input), $input),
-            'gt' => self::selected(self::above($input), $input),
-            'lte' => self::selected(self::equal($input) ?? self::below($input), $input),
-            'gte' => self::selected(self::equal($input) ?? self::above($input), $input),
-            default => $input->default(),
+        $selected = match ($name) {
+            'eq' => self::equal($text, $keys),
+            'ne' => self::differing($text, $keys),
+            'lt' => self::below($text, $keys),
+            'gt' => self::above($text, $keys),
+            'lte' => self::equal($text, $keys) ?? self::below($text, $keys),
+            'gte' => self::equal($text, $keys) ?? self::above($text, $keys),
+            default => null,
         };
+
+        return $selected === null ? $default() : $value($selected);
     }
 
     /**
@@ -52,41 +63,41 @@ final class Comparisons
         return is_numeric($body) ? +$body : null;
     }
 
-    private static function selected(?Option $option, ModifierInput $input): string
+    /**
+     * The value is lowered once, ahead of the keys, so what that costs adds
+     * to the keys' cost rather than multiplying it.
+     *
+     * @param list<string> $keys
+     */
+    private static function equal(string $text, array $keys): ?int
     {
-        return $option === null ? $input->default() : $option->value();
-    }
-
-    // The value is lowered once, ahead of the options, so what that costs adds
-    // to the options' cost rather than multiplying it.
-    private static function equal(ModifierInput $input): ?Option
-    {
-        if (!self::comparable($input)) {
+        if (!self::comparable($text, $keys)) {
             return null;
         }
 
-        $needle = Lowercase::of($input->value);
+        $needle = Lowercase::of($text);
 
-        foreach ($input->options as $option) {
-            if (Lowercase::of($option->key) === $needle) {
-                return $option;
+        foreach ($keys as $at => $key) {
+            if (Lowercase::of($key) === $needle) {
+                return $at;
             }
         }
 
         return null;
     }
 
-    private static function differing(ModifierInput $input): ?Option
+    /** @param list<string> $keys */
+    private static function differing(string $text, array $keys): ?int
     {
-        if (!self::comparable($input)) {
-            return $input->options[0] ?? null;
+        if (!self::comparable($text, $keys)) {
+            return $keys === [] ? null : 0;
         }
 
-        $needle = Lowercase::of($input->value);
+        $needle = Lowercase::of($text);
 
-        foreach ($input->options as $option) {
-            if (Lowercase::of($option->key) !== $needle) {
-                return $option;
+        foreach ($keys as $at => $key) {
+            if (Lowercase::of($key) !== $needle) {
+                return $at;
             }
         }
 
@@ -100,38 +111,42 @@ final class Comparisons
      * as the longest key equals none, and is never lowered: its lowering,
      * which may be half again as long as the value, is the one text a
      * comparison would make that the message does not bound.
+     *
+     * @param list<string> $keys
      */
-    private static function comparable(ModifierInput $input): bool
+    private static function comparable(string $text, array $keys): bool
     {
         $longest = 0;
 
-        foreach ($input->options as $option) {
-            $longest = max($longest, strlen($option->key));
+        foreach ($keys as $key) {
+            $longest = max($longest, strlen($key));
         }
 
-        return 2 * strlen($input->value) <= 9 * $longest;
+        return 2 * strlen($text) <= 9 * $longest;
     }
 
-    private static function below(ModifierInput $input): ?Option
+    /** @param list<string> $keys */
+    private static function below(string $text, array $keys): ?int
     {
-        $value = self::number($input->value);
+        $value = self::number($text);
 
-        foreach (self::ordered($input->options, 1) as [$key, $option]) {
+        foreach (self::ordered($keys, 1) as [$key, $at]) {
             if ($value !== null && $value < $key) {
-                return $option;
+                return $at;
             }
         }
 
         return null;
     }
 
-    private static function above(ModifierInput $input): ?Option
+    /** @param list<string> $keys */
+    private static function above(string $text, array $keys): ?int
     {
-        $value = self::number($input->value);
+        $value = self::number($text);
 
-        foreach (self::ordered($input->options, -1) as [$key, $option]) {
+        foreach (self::ordered($keys, -1) as [$key, $at]) {
             if ($value !== null && $value > $key) {
-                return $option;
+                return $at;
             }
         }
 
@@ -139,24 +154,24 @@ final class Comparisons
     }
 
     /**
-     * The options a numeric comparison can order, by key, on a copy: a key
-     * that is no number is never selected by one, and the list is the
-     * modifier's input, which a comparison leaves as it found it. `usort` is
-     * stable, so keys of one number keep their source order.
+     * The keys a numeric comparison can order, each beside where it is
+     * declared, by number: a key that is no number is never selected by
+     * one. `usort` is stable, so keys of one number keep their source
+     * order.
      *
-     * @param list<Option> $options
+     * @param list<string> $keys
      *
-     * @return list<array{int|float, Option}>
+     * @return list<array{int|float, int}>
      */
-    private static function ordered(array $options, int $direction): array
+    private static function ordered(array $keys, int $direction): array
     {
         $numbered = [];
 
-        foreach ($options as $option) {
-            $key = self::number($option->key);
+        foreach ($keys as $at => $key) {
+            $number = self::number($key);
 
-            if ($key !== null) {
-                $numbered[] = [$key, $option];
+            if ($number !== null) {
+                $numbered[] = [$number, $at];
             }
         }
 

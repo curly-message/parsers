@@ -80,6 +80,17 @@ final class ModifiersTest extends TestCase
         self::assertSame(['missing-options'], $this->codes());
     }
 
+    // A host's own comparison is handed every option the placeholder
+    // declares, in source order, as a host modifier is, where the format's
+    // reads the keys alone.
+    public function testHandsAHostsComparisonEveryOptionItDeclares(): void
+    {
+        $parser = $this->parser(customModifiers: ['lt' => static fn(ModifierInput $in): string => implode(',', array_map(static fn(Option $option): string => $option->key, $in->options)) . '=' . $in->options[2]->value()]);
+
+        self::assertSame('9,x,1,5=one', $parser->resolve('{{v:lt; 9:{{x:nope}}; x:X; 1:one; 5:{{x:nope}}; default:{{x:nope}}}}', ['v' => 4]));
+        self::assertSame([], $this->codes());
+    }
+
     public function testTakesTheChainAndReportsAModifierThatRaises(): void
     {
         $parser = $this->parser(customModifiers: [

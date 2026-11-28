@@ -552,6 +552,11 @@ final class ParserTest extends TestCase
 
             return (new Parser())->resolve('[{{v; 1:{{w}}}}] after', ['v' => 1, 'w' => new Dropping($slice, 'k', $nothing)], ['eq' => $slice]);
         }, '[x] after'];
+        yield 'a prop a value drops from the layer of an ordered comparison' => [static function () use ($released, $nothing): string {
+            $slice = (object) ['k' => new Releasing($released)];
+
+            return (new Parser())->resolve('[{{v:lt; 1:{{w}}}}] after', ['v' => 0, 'w' => new Dropping($slice, 'k', $nothing)], ['lt' => $slice]);
+        }, '[x] after'];
         yield 'the props a wrapper holds, which a value drops from it' => [static function () use ($released, $nothing): string {
             $wrapper = (object) ['value' => 1, 'props' => (object) ['ne' => ['k' => new Releasing($released)]]];
 
@@ -608,6 +613,8 @@ final class ParserTest extends TestCase
         yield 'gte, an equal key first' => ['{{v:gte; 1:one; 5:five; default:D}}', '5', 'five'];
         yield 'gte, equal by text alone' => ['{{v:gte; 1:one; 5:five; default:D}}', '5.0', 'one'];
         yield 'lt, keys of one number in source order' => ['{{v:lt; 2:first; 2.0:second; default:D}}', 1, 'first'];
+        yield 'lt, keys of one double past 2^53, a fraction between integers' => ['{{v:lt; 9007199254740993:A; 9007199254740992.0:B; 9007199254740992:C}}', 0, 'A'];
+        yield 'gt, keys of one double past 2^53, a fraction between integers' => ['{{v:gt; 9007199254740992:A; 9007199254740992.0:B; 9007199254740993:C}}', 1e300, 'A'];
         yield 'lt over a value that is no number' => ['{{v:lt; 2:two; default:D}}', '1px', 'D'];
         yield 'lt over a hexadecimal value' => ['{{v:lt; 30:yes; default:D}}', '0x1A', 'D'];
         yield 'lt over padded numbers' => ['{{v:lt; 1e3:yes; default:D}}', ' 12 ', 'yes'];
@@ -615,6 +622,27 @@ final class ParserTest extends TestCase
         yield 'eq, a value lowering to a third of its bytes' => ['{{v; kkk:Y; default:D}}', "\u{212A}\u{212A}\u{212A}", 'Y'];
         yield 'eq, a value too long to equal any key' => ['{{v; a:1; aa:2; default:D}}', str_repeat('a', 10), 'D'];
         yield 'ne, a value too long to equal any key' => ['{{v:ne; a:1; aa:2; default:D}}', str_repeat('a', 10), '1'];
+    }
+
+    /** @return iterable<string, array{string, mixed, string}> */
+    public static function selections(): iterable
+    {
+        yield 'eq' => ['{{v:eq; a:{{x:nope}}; b:B; c:{{x:nope}}; default:{{x:nope}}}}', 'b', 'B'];
+        yield 'ne' => ['{{v:ne; a:{{x:nope}}; b:B; c:{{x:nope}}; default:{{x:nope}}}}', 'a', 'B'];
+        yield 'lt' => ['{{v:lt; 9:{{x:nope}}; 5:B; x:{{x:nope}}; 1:{{x:nope}}; default:{{x:nope}}}}', 4, 'B'];
+        yield 'gt' => ['{{v:gt; 1:{{x:nope}}; 5:B; x:{{x:nope}}; 9:{{x:nope}}; default:{{x:nope}}}}', 6, 'B'];
+        yield 'lte' => ['{{v:lte; 9:{{x:nope}}; 5:B; 4:{{x:nope}}; default:{{x:nope}}}}', 4.5, 'B'];
+        yield 'gte' => ['{{v:gte; 1:{{x:nope}}; 5:B; 6:{{x:nope}}; default:{{x:nope}}}}', 5.5, 'B'];
+        yield 'none selected' => ['{{v:lt; 1:{{x:nope}}; 2:{{x:nope}}; default:D}}', 3, 'D'];
+    }
+
+    // A comparison renders the option it selects and no other, and the
+    // chain only where it selects none.
+    #[DataProvider('selections')]
+    public function testRendersOnlyTheOptionAComparisonSelects(string $message, mixed $value, string $output): void
+    {
+        self::assertSame($output, $this->resolve($message, ['v' => $value]));
+        self::assertSame([], $this->codes());
     }
 
     #[DataProvider('comparisons')]
