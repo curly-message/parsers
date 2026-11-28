@@ -1065,6 +1065,46 @@ func TestExtensionsReentryThroughAnOuterInput(t *testing.T) {
 	}
 }
 
+// A message holding no placeholder, asked for through a Resolver, counts as
+// one more resolution in progress as any does: past MaxReentry it is
+// refused, and beneath it it gives its place back, so a lineage that asks
+// for one at every level, then for itself, reaches MaxReentry all the same.
+// The text's escape sequences are removed on either path.
+func TestExtensionsReentryOfPlainText(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
+
+	for _, plain := range []string{"plain", "a\\;b {c} \\{", "a \\{{ b", "a {{ b"} {
+		var p *curly.Parser
+
+		var refused []error
+
+		levels, answered := 0, 0
+		want := curly.New(curly.Options{}).Resolve(plain, curly.Context{})
+		p = curly.New(curly.Options{CustomModifiers: map[string]curly.Modifier{"self": func(in curly.Input) (any, error) {
+			levels++
+
+			got, err := in.Resolver().Resolve(plain, curly.Context{})
+
+			switch {
+			case err != nil:
+				refused = append(refused, err)
+			case got != want:
+				t.Errorf("%q: resolved to %q, want %q", plain, got, want)
+			default:
+				answered++
+			}
+
+			return in.Resolver().Resolve("{{v:self}}", curly.Context{Payload: map[string]any{"v": "v"}})
+		}}})
+
+		p.Resolve("{{v:self}}", curly.Context{Payload: map[string]any{"v": "v"}})
+
+		if levels != curly.MaxReentry || answered != curly.MaxReentry-1 || len(refused) != 1 || !errors.Is(refused[0], curly.ErrReentryLimit) {
+			t.Errorf("%q: %d levels, %d answered, refused %v", plain, levels, answered, refused)
+		}
+	}
+}
+
 // The count is of resolutions, never of the walk of one: each resolution of
 // a message whose modifier asks for another from an option of its own at
 // MaxNesting counts as one more, however deep in its message it asks.
