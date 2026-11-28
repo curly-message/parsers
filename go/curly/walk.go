@@ -577,8 +577,16 @@ func (w *walk) placeholder(open, close, depth int) string {
 		custom, run, _, _ = w.p.lookup(name)
 	}
 
+	// Only a placeholder whose modifier is asked needs its slot past this
+	// call, so only that one is moved to the heap.
+	return w.ask(new(s), name, custom, run)
+}
+
+// ask is the answer of the modifier a placeholder names, custom where the
+// host defines it and run otherwise.
+func (w *walk) ask(s *slot, name string, custom Modifier, run func(*slot) (string, Code)) string {
 	if custom != nil {
-		return w.call(&s, name, custom)
+		return w.call(s, name, custom)
 	}
 
 	// Where host code holds an Input of the lineage, a modifier the format
@@ -588,11 +596,11 @@ func (w *walk) placeholder(open, close, depth int) string {
 	var code Code
 
 	if w.lineage != nil {
-		w.asking(&s)
-		text, code = run(&s)
-		w.answered(&s)
+		w.asking(s)
+		text, code = run(s)
+		w.answered(s)
 	} else {
-		text, code = run(&s)
+		text, code = run(s)
 	}
 
 	if code != "" {

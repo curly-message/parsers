@@ -25,10 +25,10 @@ func TestResolveAllocations(t *testing.T) {
 		ceiling float64
 	}{
 		{"Hello!", nil, 1},
-		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 9},
-		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 12},
+		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 8},
+		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 11},
 		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 13},
-		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, 25},
+		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, 24},
 	} {
 		context := curly.Context{Payload: c.payload}
 
@@ -205,5 +205,56 @@ func TestPlainTextTakesNoWalk(t *testing.T) {
 
 	if reports != 0 {
 		t.Errorf("%d reports", reports)
+	}
+}
+
+// A placeholder whose modifier is never asked, one written bare, one whose
+// value is missing and one naming a modifier nobody registered, keeps its
+// slot off the heap: eight of them allocate about what one does. The near
+// miss, a placeholder whose selection is asked, still holds a slot each, and
+// every shape resolves and reports as it did.
+func TestUnaskedPlaceholderAllocatesNoSlot(t *testing.T) {
+	var reports []curly.Code
+
+	p := curly.New(curly.Options{OnReport: func(r curly.Report, _ curly.Resolver) { reports = append(reports, r.Code) }})
+	context := curly.Context{Payload: map[string]any{"a": "1"}}
+
+	for _, c := range []struct {
+		message, want string
+		report        curly.Code
+		asked         bool
+	}{
+		{"{{a}}", "1", "", false},
+		{"{{z; default:x}}", "x", "", false},
+		{"{{a:nope}}", "", curly.UnknownModifier, false},
+		{"{{a; 1:x; default:y}}", "x", "", true},
+		{"{{a:ne; 1:x; default:y}}", "y", "", true},
+	} {
+		reports = nil
+		eight := strings.Repeat(c.message, 8)
+
+		if got, want := p.Resolve(eight, context), strings.Repeat(c.want, 8); got != want {
+			t.Errorf("%q: got %q, want %q", eight, got, want)
+		}
+
+		if c.report != "" && (len(reports) != 8 || reports[0] != c.report) || c.report == "" && len(reports) != 0 {
+			t.Errorf("%q: reports %v, want eight of %q", eight, reports, c.report)
+		}
+
+		if raceEnabled {
+			continue
+		}
+
+		p := curly.New(curly.Options{})
+		one := testing.AllocsPerRun(100, func() { p.Resolve(c.message, context) })
+		many := testing.AllocsPerRun(100, func() { p.Resolve(eight, context) })
+
+		if !c.asked && many > one+2 {
+			t.Errorf("%q: %v allocations for eight, %v for one", c.message, many, one)
+		}
+
+		if c.asked && many < one+8 {
+			t.Errorf("%q: %v allocations for eight, %v for one: a slot each was expected", c.message, many, one)
+		}
 	}
 }
