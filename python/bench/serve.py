@@ -14,6 +14,7 @@ ends when its input does.
 from __future__ import annotations
 
 import importlib
+import itertools
 import json
 import sys
 from collections.abc import Callable
@@ -199,7 +200,9 @@ def frames_of_a_read() -> int:
 
     probing = create_parser(custom_modifiers={"probe": probe})
     for levels in (1, 2):
-        probing.resolve("{{v; a:" * levels + "{{v:probe}}" + "}}" * levels, {"v": "a"})
+        # `ne` reads its options in its own frame, as every modifier the format
+        # defines does; `eq` is selected by the walk and stands none.
+        probing.resolve("{{v:ne; b:" * levels + "{{v:probe}}" + "}}" * levels, {"v": "a"})
     return depths[1] - depths[0]
 
 
@@ -252,6 +255,20 @@ def joins_of_deep_text() -> int:
     finally:
         sys.setprofile(None)
     return joins
+
+
+def distinct_messages(count: int) -> Callable[[], object]:
+    """``count`` messages no run has resolved before, each once, on a parser of the run's own."""
+    runs = itertools.count()
+
+    def run() -> object:
+        fresh = create_parser()
+        at = next(runs) * count
+        for index in range(at, at + count):
+            fresh.resolve(f"{{{{name}}}} has {{{{n; 1:one item; other:items}}}} ({index})", PAYLOAD)
+        return None
+
+    return run
 
 
 def installed_bytes() -> int:
@@ -333,6 +350,31 @@ TIMES: dict[str, tuple[int, Callable[[], Callable[[], object]]]] = {
             " in {{folder; :the root; default:{{folder}}}}.",
             PAYLOAD,
         ),
+    ),
+    "resolve: a selection of 8 options, matched by its last": (
+        100,
+        lambda: resolving("{{s; a:A; b:B; c:C; d:D; e:E; f:F; g:G; h:H}}", {"s": "h"}),
+    ),
+    "resolve: a selection that matches no option": (
+        100,
+        lambda: resolving(MESSAGES[2], {**PAYLOAD, "gender": "other"}),
+    ),
+    "resolve: 20 placeholders, half of them selections": (
+        20,
+        lambda: resolving(
+            " ".join(
+                f"{{{{name}}}} {{{{gender; male:he {index}; female:she}}}}" for index in range(10)
+            ),
+            PAYLOAD,
+        ),
+    ),
+    "resolve: 1 000 distinct messages, each once, on a new parser": (
+        1,
+        lambda: distinct_messages(1000),
+    ),
+    "resolve: a flat message, with host modifiers registered": (
+        200,
+        lambda: lambda: wrapped.resolve("Hello, {{name}}!", {"name": "Ada"}, locale="en"),
     ),
     "resolve: a list of 1 000 distinct leaves": (
         5,
