@@ -5,6 +5,7 @@
 //! mean: a property a caller writes asks for what it asks for in JavaScript.
 
 use std::borrow::Cow;
+use std::sync::OnceLock;
 
 use crate::convert::display;
 use crate::intl::Refusal;
@@ -360,6 +361,28 @@ fn numbering_system(options: &Props<'_>) -> Result<Option<String>, Refusal> {
 /// whatever the options say, so its default digits are read as two, which is
 /// what bounds a stated minimum or maximum for most currencies.
 pub(crate) fn number_options(options: &Props<'_>) -> Result<NumberOptions, Refusal> {
+    // What `number` reads where no layer names a property: the two fraction
+    // digits it sets itself, and nothing else.
+    static BARE: OnceLock<NumberOptions> = OnceLock::new();
+
+    if options.unlayered()
+        && options.len() == 1
+        && matches!(options.get("maximumFractionDigits"), Some(Value::Number(two)) if *two == 2.0)
+    {
+        if let Some(bare) = BARE.get() {
+            return Ok(bare.clone());
+        }
+
+        let read = read_number_options(options)?;
+        let _ = BARE.set(read.clone());
+
+        return Ok(read);
+    }
+
+    read_number_options(options)
+}
+
+fn read_number_options(options: &Props<'_>) -> Result<NumberOptions, Refusal> {
     choice(options, "localeMatcher", &LOCALE_MATCHERS, "best fit")?;
 
     let numbering_system = numbering_system(options)?;
@@ -710,6 +733,8 @@ pub(crate) fn plural_options(options: &Props<'_>) -> Result<PluralOptions, Refus
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use std::borrow::Cow;
+
     use super::{Digits, Grouping, NumberOptions, Rounding, offset};
     use crate::intl::Refusal;
     use crate::props::Props;
@@ -721,6 +746,49 @@ mod tests {
 
     fn number_options(options: &Object) -> Result<NumberOptions, Refusal> {
         super::number_options(&Props::from(options))
+    }
+
+    // The options `number` reads where no layer names a property are read
+    // once; near them, a layer naming the same maximum, an empty layer, a
+    // widened maximum and a second property are read every time, and read
+    // as the same options where they say the same.
+    #[test]
+    fn bare_number_options_are_read_as_any_other() {
+        let set = |maximum: f64| {
+            Props::default().or("maximumFractionDigits", Cow::Owned(Value::from(maximum)))
+        };
+        let bare = super::number_options(&set(2.0)).unwrap();
+
+        assert_eq!(super::number_options(&set(2.0)).unwrap(), bare);
+        assert_eq!(super::read_number_options(&set(2.0)).unwrap(), bare);
+        assert_eq!(bare.digits.fraction, (0, 2));
+        assert_eq!(bare.digits.rounding, Rounding::Fraction);
+
+        let layer = Object::new().with("maximumFractionDigits", 2.0);
+        let empty = Object::new();
+
+        assert_eq!(number_options(&layer).unwrap(), bare);
+        assert_eq!(
+            super::number_options(
+                &Props::from(&empty).or("maximumFractionDigits", Cow::Owned(Value::from(2.0)))
+            )
+            .unwrap(),
+            bare
+        );
+
+        let three = super::number_options(&set(3.0)).unwrap();
+
+        assert_ne!(three, bare);
+        assert_eq!(three, super::read_number_options(&set(3.0)).unwrap());
+
+        let grouping = Object::new().with("useGrouping", false);
+        let never = super::number_options(
+            &Props::from(&grouping).or("maximumFractionDigits", Cow::Owned(Value::from(2.0))),
+        )
+        .unwrap();
+
+        assert_eq!(never.grouping, Grouping::Never);
+        assert_eq!(never.digits, bare.digits);
     }
 
     #[test]
