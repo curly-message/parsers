@@ -219,6 +219,12 @@ export default [
 
     return () => resolve('{{n; 1:one; default:many}} and {{n:number}}', { payload: { n: index++ }, props: { number: { maximumFractionDigits: 1 } }, locale: 'en' });
   } },
+  { name: 'resolve: a selection among 100 options', kind: 'time', run: () => {
+    const message = `{{n; ${Array.from({ length: 100 }, (_, index) => `k${index}:option ${index}`).join('; ')}; default:none}}`;
+    let index = 0;
+
+    return () => resolve(message, { payload: { n: `k${index++ % 100}` } });
+  } },
   { name: 'resolve: 250 placeholders, a custom modifier reading its own option two levels deep', kind: 'time', run: () => {
     const parser = createParser({ customModifiers: { own: ({ options }) => options[0].value } });
     const message = '{{v:own; o:{{v:own; o:{{v}}}}}}'.repeat(250);

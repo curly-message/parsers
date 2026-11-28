@@ -255,6 +255,17 @@ const shownDigitsOf = (layers: any[], onRaise?: () => void) => layers.reduce((fr
 // They are a constant of the module, so the registry is read off them once.
 const builtInModifiers = ownModifiers(defaultModifiers);
 
+const lowered = new WeakMap<Placeholder, Map<string, number>>();
+const loweredOf = (placeholder: Placeholder) => {
+  let table = lowered.get(placeholder);
+  if (!table) {
+    table = new Map();
+    placeholder.options.forEach(({ key }, index) => { const k = key.toLowerCase(); if (!table!.has(k)) table!.set(k, index); });
+    lowered.set(placeholder, table);
+  }
+  return table;
+};
+
 const MAX_OUTPUT_LENGTH = 100000;
 
 const MAX_READ_LENGTH = 100000;
@@ -380,7 +391,8 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
   // reports nothing and runs no host code.
   let closed = false;
 
-  const resolvePlaceholder = ({ spelling, key, modifier: modifierKey, options: segments, inlineDefault }: Placeholder, depth: number): string | Span => {
+  const resolvePlaceholder = (placeholder: Placeholder, depth: number): string | Span => {
+    const { spelling, key, modifier: modifierKey, options: segments, inlineDefault } = placeholder;
     // A link that refuses to be read is not a link nobody passed. `ownValue`
     // answers nothing either way, because resolution must not throw; the
     // difference between the two is what a report is for.
@@ -477,7 +489,8 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       }
     };
 
-    const options = segments.map((segment) => ({ key: segment.key, get value() { return textOf(segment.value, current === options); } }));
+    let built: any[] | undefined;
+    const optionsOf = () => built ??= segments.map((segment) => ({ key: segment.key, get value() { return textOf(segment.value, current === built); } }));
 
     const valueText = payloadText(value);
 
@@ -534,7 +547,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // a selection it names was asked nothing. A host that registered its own
     // modifier under the name replaced the format's, so the placeholder asks
     // the host's modifier and is no selection either.
-    if (key !== undefined && !options.length && isSelection(modifierKey, modifierFor)) {
+    if (key !== undefined && !segments.length && isSelection(modifierKey, modifierFor)) {
       report('missing-options', spelling, messageId, onReport);
 
       return defaultText();
@@ -545,7 +558,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // host's own word for absence.
     if (valueText === undefined) return defaultText();
 
-    if (!hasModifier && !options.length) return valueText;
+    if (!hasModifier && !segments.length) return valueText;
 
     const modifierName = hasModifier ? modifierKey : 'eq';
     const modifier = modifierFor(modifierName)!;
@@ -589,6 +602,21 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       // What the modifier answers with is this placeholder's result rather than
       // text it read, so it is bounded by the output limit and spends nothing
       // of the read budget.
+      if (modifier === defaultModifiers.eq) {
+        const index = loweredOf(placeholder).get(valueText.toLowerCase());
+
+        // The format's own eq is the current modifier while it renders what it
+        // selected, as it is when called (README, current modifier).
+        current = placeholder;
+
+        const answer = index === undefined ? defaultText() : textOf(segments[index].value, true);
+
+        current = around;
+
+        return answer;
+      }
+
+      const options = optionsOf();
       const input = { value: valueText, options, props: modifierProps, get defaultValue() { return textOf(undefined, current === options); }, locale, parserOptions };
 
       current = options;

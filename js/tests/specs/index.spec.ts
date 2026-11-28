@@ -2353,6 +2353,29 @@ describe('parser', () => {
     expect(read).toBe('');
     expect(reports).toEqual([]);
   });
+  it('the format\'s own eq is the current modifier while the option it selected renders', () => {
+    const N = 32;
+    const kept: Parameters<Modifier.T>[0][] = [];
+    let next = N - 1;
+    const Lazy = class { constructor(readonly read: () => string) {} toString() { return this.read(); } };
+    const parser = createParser({
+      customModifiers: {
+        'x-keep': (config) => { kept.push(config); return ''; },
+        'x-walk': (config) => {
+          const index = next--;
+
+          if (index >= 0) return `(${kept[index].options[0].value})`;
+
+          return parser.resolve('{{g; a:{{p}}}}', { payload: { g: 'a', p: new Lazy(() => config.defaultValue) } });
+        },
+      },
+    });
+
+    // Beneath 32 counted reads, the outer modifier's own default is read
+    // from inside an option `eq` selected, so it is not the current
+    // modifier's read: it is the 33rd counted, and refused.
+    expect(parser.resolve(`${'{{v:x-keep; o:{{v:x-walk; default:DEEP}}}}'.repeat(N)}{{v:x-walk}}`, { payload: { v: 1 } })).toBe(`${'('.repeat(N)}${')'.repeat(N)}`);
+  });
   it('the count of kept values being read is restored when a chain ends, however it ends', () => {
     const { resolve, deepest, reports } = keeping();
     const chain = (kept: number, innermost = '{{x:x-read}}') => `{{x:x-keep; o:${innermost}}}${'{{x:x-keep; o:{{x:x-read}}}}'.repeat(kept - 1)}{{x:x-read}}`;
