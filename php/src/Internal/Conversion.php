@@ -49,7 +49,7 @@ final class Conversion
     private const SHALLOW = 1_000;
 
     /** @var \WeakMap<object, string|bool> false where nothing describes the object, true while it converts */
-    private \WeakMap $objects;
+    private ?\WeakMap $objects = null;
 
     /** @var array<string, array{array<array-key, mixed>, string|false, bool, bool}|true> each place's array beside its text, false where nothing describes it, whether `===` may be asked of it, and whether its text holds a float zero; true while it converts */
     private array $places = [];
@@ -61,7 +61,7 @@ final class Conversion
     private int $compared = 0;
 
     /** @var \WeakMap<object, true> objects that hold more properties than a conversion visits */
-    private \WeakMap $wide;
+    private ?\WeakMap $wide = null;
 
     /** @var array<class-string, bool> whether a class declares hooked properties */
     private static array $hooked = [];
@@ -70,11 +70,7 @@ final class Conversion
     private static ?\Closure $publicProperties = null;
 
     /** @param int $length the bytes a text holds at most; a test writes to a shorter one */
-    public function __construct(private readonly int $length = Parser::MAX_TEXT_LENGTH)
-    {
-        $this->objects = new \WeakMap();
-        $this->wide = new \WeakMap();
-    }
+    public function __construct(private readonly int $length = Parser::MAX_TEXT_LENGTH) {}
 
     /**
      * The value's text, or null where there is none: for `Undefined::Value`,
@@ -90,11 +86,12 @@ final class Conversion
         }
 
         if (is_object($value)) {
-            $text = $this->objects[$value] ?? null;
+            $objects = $this->objects ??= new \WeakMap();
+            $text = $objects[$value] ?? null;
 
             if ($text === null) {
-                $this->objects[$value] = true;
-                $text = $this->objects[$value] = $this->object($value) ?? false;
+                $objects[$value] = true;
+                $text = $objects[$value] = $this->object($value) ?? false;
             }
 
             return is_string($text) ? $text : null;
@@ -423,7 +420,8 @@ final class Conversion
 
                 if ($visits > Parser::MAX_CONVERSION_NODES) {
                     if (is_object($value) && count($entries) >= Parser::MAX_CONVERSION_NODES) {
-                        $this->wide[$value] = true;
+                        $wide = $this->wide ??= new \WeakMap();
+                        $wide[$value] = true;
                     }
 
                     return null;
@@ -512,7 +510,7 @@ final class Conversion
             return null;
         }
 
-        if (isset($this->wide[$value])) {
+        if ($this->wide !== null && isset($this->wide[$value])) {
             return false;
         }
 

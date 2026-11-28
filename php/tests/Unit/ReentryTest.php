@@ -77,6 +77,69 @@ final class ReentryTest extends TestCase
         self::assertSame(['unserializable-value'], $this->codes());
     }
 
+    // A message that holds no placeholder takes a place as any other: one
+    // begun where MAX_REENTRY are in progress is refused, one begun beneath
+    // fewer resolves, and each gives back the place it took.
+    #[DataProvider('threads')]
+    public function testRefusesAPlainMessageBegunPastTheLimitOfItsThread(bool $fibered): void
+    {
+        $parser = $this->parser();
+        $nesting = new class ($parser) implements \Stringable {
+            /** @var list<string> */
+            public array $seen = [];
+
+            public int $left = Parser::MAX_REENTRY - 1;
+
+            public function __construct(private readonly Parser $parser) {}
+
+            public function __toString(): string
+            {
+                for ($each = 0; $this->left > 0 && $each < Parser::MAX_REENTRY; $each += 1) {
+                    $this->parser->resolve('plain');
+                }
+
+                try {
+                    $this->seen[] = $this->parser->resolve('plain \\} text');
+                } catch (ReentryLimit) {
+                    $this->seen[] = 'refused';
+                }
+
+                if ($this->left === 0) {
+                    return 'end';
+                }
+
+                $this->left -= 1;
+
+                return $this->parser->resolve('{{x}}', ['x' => $this]);
+            }
+        };
+        $resolve = static fn(): string => $parser->resolve('{{x}}', ['x' => $nesting]);
+
+        self::assertSame('end', $fibered ? self::inFiber($resolve) : $resolve());
+        self::assertSame([...array_fill(0, Parser::MAX_REENTRY - 1, 'plain } text'), 'refused'], $nesting->seen);
+        self::assertSame('plain', $parser->resolve('plain'));
+        self::assertSame([], $this->codes());
+    }
+
+    // A message whose conversion raises gives back its place all the same.
+    public function testReleasesThePlaceOfAMessageThatRaises(): void
+    {
+        $parser = $this->parser();
+        $raising = new class implements \Stringable {
+            public function __toString(): string
+            {
+                throw new \RuntimeException('raising');
+            }
+        };
+
+        for ($each = 0; $each <= Parser::MAX_REENTRY; $each += 1) {
+            self::assertSame('', $parser->resolve($raising));
+        }
+
+        self::assertSame('plain', $parser->resolve('plain'));
+        self::assertSame('x', $parser->resolve('{{k}}', ['k' => 'x']));
+    }
+
     // A thread that resolves one message after another, as a fiber serving
     // requests in turn does, takes every place it gives back again.
     #[DataProvider('threads')]
