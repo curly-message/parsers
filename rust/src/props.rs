@@ -95,6 +95,13 @@ impl<'a> Props<'a> {
         self
     }
 
+    /// Whether no layer lends a property: what the props hold is what the
+    /// modifier set itself.
+    #[cfg(feature = "intl")]
+    pub(crate) fn unlayered(&self) -> bool {
+        self.layers.iter().all(Option::is_none)
+    }
+
     /// These props with a property set over every layer; `Undefined` takes
     /// it out.
     pub(crate) fn pin(self, key: &'static str, value: Cow<'a, Value>) -> Self {

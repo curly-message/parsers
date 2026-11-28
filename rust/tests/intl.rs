@@ -56,6 +56,44 @@ fn the_formatting_modifiers_format_in_the_callers_locale() {
     assert!(reports.lock().unwrap().is_empty());
 }
 
+// `number` with no props of its own reads its options once for every
+// resolution; with props of its own, even empty ones or ones naming what it
+// sets itself, it reads them each time, and formats alike where they say the
+// same.
+#[test]
+fn a_number_formats_alike_with_and_without_props_saying_nothing_new() {
+    let (parser, reports) = recording();
+    let payload = Object::new().with("n", 1234.5678);
+    let context = Context::new().payload(&payload).locale("en");
+    let props = [
+        Object::new(),
+        Object::new().with("number", Object::new()),
+        Object::new().with("number", Object::new().with("maximumFractionDigits", 2)),
+        Object::new().with("plural", Object::new().with("maximumFractionDigits", 0)),
+    ];
+
+    for _ in 0..2 {
+        assert_eq!(parser.resolve("{{n:number}}", &context), "1,234.57");
+
+        for props in &props {
+            assert_eq!(
+                parser.resolve("{{n:number}}", &context.props(props)),
+                "1,234.57",
+                "{props:?}"
+            );
+        }
+    }
+
+    let three = Object::new().with("number", Object::new().with("minimumFractionDigits", 3));
+
+    assert_eq!(
+        parser.resolve("{{n:number}}", &context.props(&three)),
+        "1,234.568"
+    );
+    assert_eq!(parser.resolve("{{n:number}}", &context), "1,234.57");
+    assert!(reports.lock().unwrap().is_empty());
+}
+
 #[test]
 fn a_date_without_a_zone_is_in_utc() {
     let (parser, _) = recording();
