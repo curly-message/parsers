@@ -11,6 +11,7 @@ from typing import Any, Final, cast
 
 from . import _utils
 from ._convert import Conversions, WrapperParts, Wrappers, text, wrapper_parts
+from ._kept import Kept, Known
 from ._modifiers import CORE, SELECTIONS, ModifierFailure, builtin
 from ._reads import THREAD, Asked, Job, Now, Text, drive
 from ._reads import text as joined
@@ -173,6 +174,7 @@ class _Walk:
         "message_id",
         "on_report",
         "output",
+        "parsed",
         "payload",
         "props",
         "read",
@@ -201,9 +203,13 @@ class _Walk:
         defaults: object,
         conversions: Conversions,
         beneath: bool,
+        parsed: dict[int, _utils.Parsed],
     ) -> None:
         self.source = source
         self.scan = scan
+        # What a record of the message declares at each position, read
+        # rather than parsed again.
+        self.parsed = parsed
         self.payload = payload
         self.props = props
         self.locale = locale
@@ -386,7 +392,9 @@ class _Walk:
         if self.read < 0:
             self.report("read-limit", open_, close)
             return ""
-        key, name, segments, inline = parse_placeholder(self.source, open_, close, self.scan)
+        key, name, segments, inline = self.parsed.get(open_) or parse_placeholder(
+            self.source, open_, close, self.scan
+        )
         entry = MISSING if key is None else self.own(self.payload, key, open_, close)
         # The payload's root `default` is the fallback itself, never configuration.
         parts = wrapper_parts(entry, self.wrappers) if self.recognize and key != "default" else None
@@ -616,8 +624,14 @@ class _Walk:
         return found
 
 
+_NOTHING_PARSED: Final[dict[int, _utils.Parsed]] = {}
+
+_CONFIGURATION: Final = ("_custom_modifiers", "_modifier_defaults", "_on_report", "_recognize")
+"""What a parser is made of, and a copy of it or its pickle holds."""
+
+
 class _Parser:
-    __slots__ = ("_custom_modifiers", "_modifier_defaults", "_on_report", "_recognize")
+    __slots__ = ("_custom_modifiers", "_kept", "_modifier_defaults", "_on_report", "_recognize")
 
     def __init__(
         self,
@@ -637,6 +651,24 @@ class _Parser:
         )
         # Recognition is on where the caller says nothing (section 4.1).
         self._recognize = recognize_wrappers if type(recognize_wrappers) is bool else True
+        # Made by the first message that holds an opening pair, so a parser
+        # that resolves none pays for no table.
+        self._kept: Kept | None = None
+
+    def __getstate__(self) -> tuple[dict[str, object] | None, dict[str, object]]:
+        # What a parser kept is no part of its configuration: a copy, or a
+        # parser unpickled, keeps a table of its own, from nothing. The state
+        # is the one `object` writes, so a subclass's own attributes go too.
+        attributes: dict[str, object] | None = getattr(self, "__dict__", None)
+        return attributes, {name: getattr(self, name) for name in _CONFIGURATION}
+
+    def __setstate__(self, state: tuple[dict[str, object] | None, dict[str, object]]) -> None:
+        attributes, configuration = state
+        if attributes:
+            self.__dict__.update(attributes)
+        for name in _CONFIGURATION:
+            setattr(self, name, configuration[name])
+        self._kept = None
 
     def resolve(
         self,
@@ -707,7 +739,18 @@ class _Parser:
         source = text(message, conversions)
         if source is None:
             return ""
-        scan = Scanner(source)
+        if "{{" not in source:
+            return unesc(source)
+        kept = self._kept
+        if kept is None:
+            # Threads that make it at once each keep a table until one is let
+            # go, which costs what it kept and never an answer.
+            kept = self._kept = Kept()
+        record = kept.of(source)
+        if record is None:
+            scan, parsed = Scanner(source), _NOTHING_PARSED
+        else:
+            scan, parsed = Known(source, record[0]), record[1]
         found = scan.next(0, len(source))
         if found is None:
             return unesc(source)
@@ -729,6 +772,7 @@ class _Parser:
             defaults=self._modifier_defaults,
             conversions=conversions,
             beneath=beneath,
+            parsed=parsed,
         )
         try:
             return joined(drive(walk._render(0, len(source), 1, found)))

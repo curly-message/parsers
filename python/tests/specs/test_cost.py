@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import copy
+import gc
 import itertools
+import pickle
+import subprocess
 import sys
+import threading
 import tracemalloc
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -20,8 +25,10 @@ from curly_message_parser import (
     UNDEFINED,
     ModifierInput,
     Option,
+    Parser,
     Report,
     _convert,
+    _kept,
     _resolve,
     _utils,
     create_parser,
@@ -744,3 +751,425 @@ def test_a_member_named_again_is_written_from_its_first_encoding(
     encoded.clear()
     assert _convert.serialize(["ab", "ab", ["ab"]]) == '["ab","ab",["ab"]]'
     assert encoded == ["ab", "ab", "ab"]
+
+
+def _kept_of(parser: Parser) -> _kept.Kept:
+    """The parser's table, made here where no message has made it yet."""
+    found: _kept.Kept | None = getattr(parser, "_kept")  # noqa: B009
+    if found is None:
+        found = _kept.Kept()
+        setattr(parser, "_kept", found)  # noqa: B010
+    return found
+
+
+@pytest.fixture
+def admitting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every draw admits, so a parser keeps every message it finds no record of past its first."""
+    monkeypatch.setattr(_kept, "_draw", lambda bits: 0)
+
+
+@pytest.fixture
+def parsed(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Where the walk parsed a placeholder, rather than reading it off a record."""
+    calls: list[int] = []
+    parse = _utils.parse_placeholder
+
+    def spy(message: str, open_: int, close: int, scan: Scanner) -> _utils.Parsed:
+        calls.append(open_)
+        return parse(message, open_, close, scan)
+
+    monkeypatch.setattr(_resolve, "parse_placeholder", spy)
+    return calls
+
+
+@pytest.fixture
+def compiled(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The messages a parser read whole for a record."""
+    calls: list[str] = []
+    compile_ = _kept.compile_
+
+    def spy(source: str) -> tuple[_kept.Record, int]:
+        calls.append(source)
+        return compile_(source)
+
+    monkeypatch.setattr(_kept, "compile_", spy)
+    return calls
+
+
+_SHAPES = [
+    "Hello {{name}}!",
+    "{{a}} and {{b; default:B}} and {{missing; default:{{name}}}}",
+    "{{n; 1:one; other:{{n}} items; default:none}}",
+    "{{n:gt; 10:many; 1:some; default:none}} left",
+    "{{a; b:" * 10 + "x" + "}}" * 10,
+    "{{a\\;b; x\\:y:v\\}}; default:d}}",
+    "{{ {{a}} }} {{a; x:{{b}} {{a:zz}}}",
+    "\\{{a}} {{a}} {{a",
+    "{{v:upper}} {{v:eq; A:{{name:upper}}; default:no}} {{v; default}}",
+    "{{v:ne; a:A; b:B}} {{w}} {{:eq; a:b}} {{v:eq}}",
+    "{{" * 50 + "x" + "}}" * 49,
+]
+"""Messages of every kind of verdict, declaration and report."""
+
+
+def test_a_kept_record_resolves_as_a_new_parser_does(
+    admitting: None, parsed: list[int], compiled: list[str]
+) -> None:
+    reports: list[Report] = []
+    modifiers = {"upper": lambda config: config.value.upper()}
+    payload = {"name": "Ann", "a": "A", "b": "B", "n": 3, "v": "a", "w": {"value": "W"}}
+
+    def resolved(parser: Parser, message: str) -> tuple[str, list[tuple[str, str]]]:
+        reports.clear()
+        output = parser.resolve(message, payload)
+        return output, [(report.code, report.text) for report in reports]
+
+    warm = create_parser(custom_modifiers=modifiers, on_report=reports.append)
+    kept = _kept_of(warm)
+    kept.early = _kept.KEPT_EVERY
+    for message in _SHAPES:
+        expected = resolved(
+            create_parser(custom_modifiers=modifiers, on_report=reports.append), message
+        )
+        compiled.clear()
+        assert resolved(warm, message) == expected
+        assert compiled == [message]
+        assert message in kept.records
+        parsed.clear()
+        for _ in range(3):
+            assert resolved(warm, message) == expected
+        # A kept message is read off its record: never read whole again, and
+        # none of its placeholders parsed.
+        assert compiled == [message]
+        assert parsed == []
+    # Near miss: a parser that keeps nothing parses each placeholder it reaches.
+    cold = create_parser(custom_modifiers=modifiers, on_report=reports.append)
+    parsed.clear()
+    assert resolved(cold, "Hello {{name}} and {{a}}") == ("Hello Ann and A", [])
+    assert len(parsed) == 2
+    assert _kept_of(cold).records == {}
+
+
+def test_a_parser_keeps_nothing_of_its_first_messages(admitting: None, compiled: list[str]) -> None:
+    # A parser made for a few resolutions pays for no record.
+    parser = create_parser()
+    for index in range(_kept.KEPT_EVERY):
+        assert parser.resolve(f"{{{{a}}}} {index}", {"a": 1}) == f"1 {index}"
+    assert compiled == []
+    assert (_kept_of(parser).records, _kept_of(parser).spent) == ({}, 0)
+    # Near miss: the next message it finds no record of is drawn.
+    parser.resolve("{{a}} next", {"a": 1})
+    assert compiled == ["{{a}} next"]
+    assert list(_kept_of(parser).records) == ["{{a}} next"]
+
+
+def test_text_with_no_placeholder_asks_for_no_record(
+    admitting: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    of = _kept.Kept.of
+
+    def spy(self: _kept.Kept, source: str) -> _kept.Record | None:
+        asked.append(source)
+        return of(self, source)
+
+    monkeypatch.setattr(_kept.Kept, "of", spy)
+    parser = create_parser()
+    for message in ("plain", 12, ["{", "{"], "a { {b} }", "\\{ {"):
+        parser.resolve(message, {})
+    assert asked == []
+    # Near miss: text holding an opening pair asks, whether or not one derives.
+    parser.resolve("\\{{a}}", {})
+    parser.resolve(["{{a}}"], {})
+    assert asked == ["\\{{a}}", '["{{a}}"]']
+
+
+def test_a_parser_makes_its_table_with_its_first_message_that_holds_an_opening_pair() -> None:
+    # A parser made and dropped without resolving a placeholder pays for none.
+    parser = create_parser()
+    for message in ("plain", 12, "a { {b} }"):
+        parser.resolve(message, {})
+    assert getattr(parser, "_kept") is None  # noqa: B009
+    assert parser.resolve("{{a}}", {"a": 1}) == "1"
+    kept = getattr(parser, "_kept")  # noqa: B009
+    assert isinstance(kept, _kept.Kept)
+    assert parser.resolve("{{a}} 2", {"a": 1}) == "1 2"
+    assert getattr(parser, "_kept") is kept  # noqa: B009
+
+
+def test_a_message_too_long_or_too_large_is_read_and_never_kept(
+    admitting: None, compiled: list[str], parsed: list[int]
+) -> None:
+    parser = create_parser()
+    kept = _kept_of(parser)
+    kept.early = _kept.KEPT_EVERY
+    long = "{{a}}".ljust(_kept.KEPT_LENGTH + 1, "x")
+    assert parser.resolve(long, {"a": 1}) == "1" + long[5:]
+    assert compiled == []
+    dense = "{{a}}" * 1000
+    assert _kept.compile_(dense)[1] > _kept.KEPT_RECORD
+    compiled.clear()
+    parsed.clear()
+    for _ in range(3):
+        assert parser.resolve(dense, {"a": 1}) == "1" * 1000
+    # Read whole once, by the resolution that drew it, and kept as too large,
+    # charged a table entry and its text not held: never read whole again,
+    # each placeholder parsed as a parser that keeps nothing parses it, and
+    # the parser still keeps what fits.
+    assert compiled == [dense]
+    assert len(parsed) == 2000
+    assert (kept.records, kept.spent, kept.full) == ({}, _kept._ENTRY, False)
+    # Near miss: at the longest text kept, and at a record within the cap.
+    at_most = long[:-1]
+    assert _kept.compile_(at_most)[1] <= _kept.KEPT_RECORD
+    parser.resolve(at_most, {"a": 1})
+    assert list(kept.records) == [at_most]
+
+
+def test_messages_too_large_to_keep_leave_room_for_those_that_fit(
+    admitting: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A stream of distinct messages whose records are too large spends a table
+    # entry each, never their text, so the messages met after them are kept.
+    count = 100
+    catalogue = [f"Hello {{{{name}}}}, item {index}: {{{{n; 1:one}}}}" for index in range(20)]
+    room = sum(_kept.compile_(message)[1] + _kept._ENTRY for message in catalogue)
+    monkeypatch.setattr(_kept, "KEPT_BYTES", count * _kept._ENTRY + room)
+    parser = create_parser()
+    kept = _kept_of(parser)
+    kept.early = _kept.KEPT_EVERY
+    for index in range(count):
+        dense = "{{a}}" * 1000 + str(index)
+        assert parser.resolve(dense, {"a": 1}) == "1" * 1000 + str(index)
+    assert (kept.records, kept.spent, kept.full) == ({}, count * _kept._ENTRY, False)
+    for message in catalogue:
+        parser.resolve(message, {"name": "A", "n": 1})
+    assert list(kept.records) == catalogue
+    assert not kept.full
+
+
+def test_a_message_too_large_to_keep_that_does_not_fit_stops_the_parser_keeping(
+    admitting: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dense = "{{a}}" * 1000
+    monkeypatch.setattr(_kept, "KEPT_BYTES", _kept._ENTRY - 1)
+    parser = create_parser()
+    kept = _kept_of(parser)
+    kept.early = _kept.KEPT_EVERY
+    assert parser.resolve(dense, {"a": 1}) == "1" * 1000
+    assert (kept.records, kept.spent, kept.full) == ({}, 0, True)
+
+
+_FIRST_DRAWS = """
+import sys
+from curly_message_parser import _kept, create_parser
+sys.modules["random"] = None
+parser = create_parser()
+for index in range(40):
+    assert parser.resolve("{{a}} %d" % index, {"a": 1}) == "1 %d" % index
+print(len(parser._kept.records), sys.modules["random"])
+del sys.modules["random"]
+for index in range(400):
+    assert parser.resolve("{{a}} again %d" % index, {"a": 1}) == "1 again %d" % index
+print(len(parser._kept.records) > 0, "random" in sys.modules)
+"""
+
+
+def test_a_draw_that_cannot_make_its_source_keeps_nothing_and_the_next_tries_again() -> None:
+    # The source is made at the first draw, where importing it can fail.
+    drawn = subprocess.run(
+        [sys.executable, "-c", _FIRST_DRAWS], capture_output=True, text=True, check=True
+    ).stdout
+    assert drawn.split("\n") == ["0 None", "True True", ""]
+
+
+def test_what_a_record_is_charged_bounds_what_it_holds(admitting: None) -> None:
+    shapes: list[Callable[[int], str]] = [
+        lambda index: f"Hello {{{{name}}}} {index}",
+        lambda index: f"{{{{s; active:A {index}; pending:P; closed:C; default:U}}}}",
+        lambda index: f"{{{{n:gt; 10:many; default:{{{{n}}}}}}}} {index} {{{{n; 1:{{{{n}}}}}}}}",
+        lambda index: "{{a}}" * 12 + str(index),
+        lambda index: "{{" * 40 + str(index),
+        lambda index: "{{a; b:" * 8 + str(index) + "}}" * 8,
+        lambda index: f"Gr\xfc\xdfe {{{{name}}}} \u4f60\u597d {index}",
+        lambda index: ("{{a}}" + str(index)).ljust(4000, "x"),
+    ]
+    for make in shapes:
+        for count in (22, 86):
+            parser = create_parser()
+            kept = _kept_of(parser)
+            kept.early = _kept.KEPT_EVERY
+            messages = [make(index) for index in range(1000, 1000 + count)]
+            gc.collect()
+            tracemalloc.start()
+            try:
+                before = tracemalloc.get_traced_memory()[0]
+                for message in messages:
+                    parser.resolve(message, {})
+                gc.collect()
+                held = tracemalloc.get_traced_memory()[0] - before
+            finally:
+                tracemalloc.stop()
+            assert len(kept.records) == count
+            assert 0 < held <= kept.spent <= _kept.KEPT_BYTES
+
+
+def test_a_full_parser_keeps_no_more_and_lets_nothing_go(
+    admitting: None, parsed: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_kept, "KEPT_BYTES", 20_000)
+    parser = create_parser()
+    kept = _kept_of(parser)
+    kept.early = _kept.KEPT_EVERY
+    messages = [f"{{{{a}}}} {index}" for index in range(100)]
+    for message in messages:
+        parser.resolve(message, {"a": 1})
+    assert kept.full
+    assert 0 < kept.spent <= 20_000
+    held = list(kept.records)
+    assert held == messages[: len(held)]
+    # The first record that did not fit stopped the parser keeping, and what
+    # it kept still answers.
+    parsed.clear()
+    for message in messages:
+        assert parser.resolve(message, {"a": 1}) == "1" + message[5:]
+    assert list(kept.records) == held
+    assert len(parsed) == len(messages) - len(held)
+
+
+def test_a_catalogue_beside_one_new_message_per_request_is_kept() -> None:
+    # Admission is drawn, never counted, so no period of the caller's keeps
+    # the same messages out for good.
+    parser = create_parser()
+    catalogue = [f"{{{{name}}}} {index}" for index in range(7)]
+    for request in range(1000):
+        for message in catalogue:
+            parser.resolve(message, {"name": "A"})
+        parser.resolve(f"{{{{name}}}} once {request}", {"name": "A"})
+    kept = _kept_of(parser)
+    assert not kept.full
+    assert all(message in kept.records for message in catalogue)
+
+
+def test_a_resolution_while_a_record_is_read_keeps_nothing_and_waits_for_nothing(
+    admitting: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A finalizer or a signal handler may resolve with the same parser while
+    # it reads a record, on the same thread.
+    compile_ = _kept.compile_
+    inner: list[str] = []
+
+    def reentered(source: str) -> tuple[_kept.Record, int]:
+        inner.append(parser.resolve("{{a}} inner", {"a": 2}))
+        return compile_(source)
+
+    monkeypatch.setattr(_kept, "compile_", reentered)
+    parser = create_parser()
+    kept = _kept_of(parser)
+    kept.early = _kept.KEPT_EVERY
+    assert parser.resolve("{{a}} outer", {"a": 1}) == "1 outer"
+    assert inner == ["2 inner"]
+    assert list(kept.records) == ["{{a}} outer"]
+    assert not kept.admitting.locked()
+
+
+def test_an_interrupt_while_a_record_is_read_leaves_the_parser_keeping(
+    admitting: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    compile_ = _kept.compile_
+    interrupted: list[str] = []
+
+    def interrupt(source: str) -> tuple[_kept.Record, int]:
+        if not interrupted:
+            interrupted.append(source)
+            raise KeyboardInterrupt
+        return compile_(source)
+
+    monkeypatch.setattr(_kept, "compile_", interrupt)
+    parser = create_parser()
+    kept = _kept_of(parser)
+    kept.early = _kept.KEPT_EVERY
+    with pytest.raises(KeyboardInterrupt):
+        parser.resolve("{{a}} x", {"a": 1})
+    assert not kept.admitting.locked()
+    assert parser.resolve("{{a}} x", {"a": 1}) == "1 x"
+    assert list(kept.records) == ["{{a}} x"]
+
+
+def test_threads_sharing_a_parser_resolve_as_one_does() -> None:
+    parser = create_parser()
+    messages = [f"{{{{n; 1:one {index}; other:{{{{n}}}} {index}}}}}" for index in range(20)]
+    expected = [create_parser().resolve(message, {"n": 2}) for message in messages]
+    answers: list[list[str]] = []
+
+    def run() -> None:
+        answers.append(
+            [parser.resolve(message, {"n": 2}) for _ in range(40) for message in messages][-20:]
+        )
+
+    threads = [threading.Thread(target=run) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert answers == [expected] * 4
+    assert not _kept_of(parser).admitting.locked()
+
+
+def _shout(config: ModifierInput) -> str:
+    return config.value.upper()
+
+
+_COPIES = pytest.mark.parametrize(
+    "copied",
+    [
+        lambda parser: pickle.loads(pickle.dumps(parser)),  # noqa: S301 - its own pickle
+        copy.deepcopy,
+        copy.copy,
+    ],
+    ids=["pickle", "deepcopy", "copy"],
+)
+
+
+@_COPIES
+def test_a_parser_copied_or_pickled_resolves_as_it_does_and_keeps_its_own(
+    admitting: None, copied: Callable[[Parser], Parser]
+) -> None:
+    # What a parser kept is no part of its configuration: a copy, or a parser
+    # unpickled, as in a worker process a pool started, keeps a table of its
+    # own, from nothing.
+    parser = create_parser(custom_modifiers={"shout": _shout}, modifier_defaults={"eq": {}})
+    kept = _kept_of(parser)
+    kept.early = _kept.KEPT_EVERY
+    messages = ["{{a:shout}} {{b; x:X; default:D}}", "{{a}} {{c; default:{{a:shout}}}}"]
+    expected = [parser.resolve(message, {"a": "a", "b": "x"}) for message in messages]
+    assert list(kept.records) == messages
+    twin = copied(parser)
+    assert getattr(twin, "_kept") is None  # noqa: B009
+    for _ in range(2):
+        assert [twin.resolve(message, {"a": "a", "b": "x"}) for message in messages] == expected
+    assert _kept_of(twin) is not kept
+    assert list(kept.records) == messages
+
+
+class _Tagged(_resolve._Parser):
+    """A subclass with attributes of its own, beside the slots of a parser."""
+
+
+@_COPIES
+def test_a_parser_copied_or_pickled_keeps_the_attributes_a_subclass_gave_it(
+    admitting: None, copied: Callable[[Parser], Parser]
+) -> None:
+    tagged = _Tagged(
+        custom_modifiers={"shout": _shout},
+        modifier_defaults={},
+        on_report=None,
+        recognize_wrappers=True,
+    )
+    tagged.tag = ["a"]  # type: ignore[attr-defined]
+    tagged.resolve("{{a:shout}}", {"a": "a"})
+    twin = copied(tagged)
+    assert type(twin) is _Tagged
+    assert twin.tag == ["a"]  # type: ignore[attr-defined]
+    assert getattr(twin, "_kept") is None  # noqa: B009
+    assert twin.resolve("{{a:shout}}", {"a": "a"}) == "A"

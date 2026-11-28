@@ -737,10 +737,12 @@ def test_a_supplier_that_fails_to_import_fails_each_intl_call(
 
 def test_importing_the_package_loads_nothing_it_does_not_need() -> None:
     # importlib.metadata as well: it costs more to import than the package,
-    # and only the first question about the supplier reads it.
+    # and only the first question about the supplier reads it; and random,
+    # which only a parser's first draw for a record reads.
     probe = (
         "import sys, curly_message_parser; "
-        "print(sorted({'babel', 'dataclasses', 'importlib.metadata'} & set(sys.modules)))"
+        "print(sorted({'babel', 'dataclasses', 'importlib.metadata', 'random'}"
+        " & set(sys.modules)))"
     )
     loaded = subprocess.run(
         [sys.executable, "-c", probe], capture_output=True, text=True, check=True
