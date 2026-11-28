@@ -239,3 +239,51 @@ func TestParsePlaceholderReadsWhatDividingRead(t *testing.T) {
 		t.Errorf("only %d placeholders compared", compared)
 	}
 }
+
+// A verdict is the message's and the position's alone, whichever record
+// holds it: one scanner asked about every opening, forwards or backwards,
+// moving its verdicts from the few it holds inline to the paged record as it
+// goes, answers what a scanner asked about that opening alone does.
+func TestScanVerdictsDoNotDependOnTheRecord(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	moved := 0
+
+	for range 5000 {
+		message := randomMessage(r, r.IntN(100))
+
+		var opens []int
+
+		for i := 0; i+1 < len(message); i++ {
+			if message[i] == '{' && message[i+1] == '{' {
+				opens = append(opens, i)
+			}
+		}
+
+		for _, backwards := range []bool{false, true} {
+			sc := newScanner(message)
+
+			for j := range opens {
+				open := opens[j]
+
+				if backwards {
+					open = opens[len(opens)-1-j]
+				}
+
+				got, gotOK := sc.end(open)
+				want, wantOK := newScanner(message).end(open)
+
+				if gotOK != wantOK || gotOK && got != want {
+					t.Fatalf("%q at %d: %d, %v; alone %d, %v", message, open, got, gotOK, want, wantOK)
+				}
+			}
+
+			if sc.verdict != nil {
+				moved++
+			}
+		}
+	}
+
+	if moved < 1000 {
+		t.Errorf("%d scans moved past the few verdicts held inline", moved)
+	}
+}
