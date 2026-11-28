@@ -173,6 +173,31 @@ function operation(string $row): Closure
 
             return static fn(): string => $parser->resolve($message, ['v' => '50'], locale: 'en');
         })(),
+        'select' => (static function () use ($parser): Closure {
+            $options = '';
+
+            for ($index = 0; $index < 100; $index += 1) {
+                $options .= "; key{$index}:option {$index}";
+            }
+
+            $message = "{{v{$options}; default:none}}";
+
+            return static fn(): string => $parser->resolve($message, ['v' => 'key99'], locale: 'en');
+        })(),
+        'ordered-wide' => (static function () use ($parser): Closure {
+            $options = '';
+
+            for ($index = 0; $index < 100; $index += 1) {
+                $key = ($index * 37) % 100;
+                $options .= "; {$key}:option {$key}";
+            }
+
+            $message = "{{v:lt{$options}; default:none}}";
+
+            return static fn(): string => $parser->resolve($message, ['v' => '50'], locale: 'en');
+        })(),
+        'plain' => static fn(): string => $parser->resolve('Your changes were saved.', $payload, locale: 'en'),
+        'bare' => static fn(): string => $parser->resolve('Hello, {{name}}.', ['name' => 'Ada'], locale: 'en'),
         // A list of records, each a map holding a list, written as JSON.
         'serialized' => (static function () use ($parser): Closure {
             $records = [];
