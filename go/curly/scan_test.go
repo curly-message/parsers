@@ -1,6 +1,8 @@
 package curly
 
 import (
+	"math/rand/v2"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -139,5 +141,101 @@ func TestScanRecordGrowsWithItsPairs(t *testing.T) {
 		if b > a+uint64(len(long))/16 {
 			t.Errorf("%q: %d bytes for %d bytes of message, %d bytes for %d", tail, a, len(short), b, len(long))
 		}
+	}
+}
+
+// dividedPlaceholder is what the placeholder between open and close
+// declares, read by dividing it into its parts first.
+func dividedPlaceholder(s string, open, close int, sc *scanner) declaration {
+	segments := separated(s, open+2, close-2, ';', sc)
+	selector := segments[0]
+	key := separated(s, selector[0], selector[1], ':', nil)[0]
+
+	var d declaration
+
+	name, empty := named(s, key[0], key[1])
+	d.hasKey, d.key = !empty, name
+	d.modifier, _ = named(s, min(key[1]+1, selector[1]), selector[1])
+
+	for _, seg := range segments[1:] {
+		optionKey := separated(s, seg[0], seg[1], ':', sc)[0]
+		k, _ := named(s, optionKey[0], optionKey[1])
+
+		if k == "" {
+			continue
+		}
+
+		value := optionKey
+
+		if optionKey[1] < seg[1] {
+			value = [2]int{optionKey[1] + 1, seg[1]}
+		}
+
+		start, end := trimmed(s, value[0], value[1])
+
+		if k == "default" {
+			if !d.hasDefault {
+				d.hasDefault, d.inline = true, [2]int{start, end}
+			}
+
+			continue
+		}
+
+		d.options = append(d.options, segment{key: k, value: [2]int{start, end}})
+	}
+
+	return d
+}
+
+// randomMessage is a message of n pieces drawn from what a placeholder is
+// written with: braces, separators, escapes, blanks and names.
+func randomMessage(r *rand.Rand, n int) string {
+	pieces := [...]string{
+		"{{", "}}", "{", "}", ";", ":", "\\", "\\;", "\\:", "\\{", " ", "\t",
+		"\u3000", "\n", "a", "K", "default", "1", "-0", "\u00e9", "\xff",
+	}
+
+	var b strings.Builder
+
+	for range n {
+		b.WriteString(pieces[r.IntN(len(pieces))])
+	}
+
+	return b.String()
+}
+
+// Reading a placeholder part by part declares what dividing it into a list
+// of its parts first declared, at every placeholder of every message.
+func TestParsePlaceholderReadsWhatDividingRead(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	compared := 0
+
+	for range 50000 {
+		s := randomMessage(r, 4+r.IntN(40))
+		sc := newScanner(s)
+
+		for open := range len(s) {
+			if !strings.HasPrefix(s[open:], "{{") {
+				continue
+			}
+
+			close, ok := sc.end(open)
+
+			if !ok {
+				continue
+			}
+
+			got, want := parsePlaceholder(s, open, close, sc), dividedPlaceholder(s, open, close, sc)
+
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("%q at %d: read %+v, divided %+v", s, open, got, want)
+			}
+
+			compared++
+		}
+	}
+
+	if compared < 10000 {
+		t.Errorf("only %d placeholders compared", compared)
 	}
 }

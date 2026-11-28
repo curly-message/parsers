@@ -2,6 +2,7 @@ package curly_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/curly-message/parsers/go/curly"
@@ -24,9 +25,9 @@ func TestResolveAllocations(t *testing.T) {
 		ceiling float64
 	}{
 		{"Hello!", nil, 3},
-		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 11},
-		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 23},
-		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 24},
+		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 9},
+		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 12},
+		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 13},
 		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, 25},
 	} {
 		context := curly.Context{Payload: c.payload}
@@ -129,5 +130,42 @@ func TestMapSortCostStopsAtTheBudget(t *testing.T) {
 
 	if allocs > 3*5000 {
 		t.Errorf("within the budget: %v allocations", allocs)
+	}
+}
+
+// selection is a placeholder selecting on v among n options keyed k0 to
+// k(n-1).
+func selection(n int) string {
+	var b strings.Builder
+
+	b.WriteString("{{v")
+
+	for i := range n {
+		fmt.Fprintf(&b, "; k%d:o%d", i, i)
+	}
+
+	b.WriteString("}}")
+
+	return b.String()
+}
+
+// Reading a placeholder's options allocates nothing for each of them but
+// the room the list of them takes: eight options cost a selection what one
+// does, but for the list growing to hold them.
+func TestOptionsAllocateNothingEach(t *testing.T) {
+	if raceEnabled {
+		t.Skip("allocations are not the parser's under the race detector")
+	}
+
+	p := curly.New(curly.Options{})
+	context := curly.Context{Payload: map[string]any{"v": "none of them"}}
+	count := func(n int) float64 {
+		message := selection(n)
+
+		return testing.AllocsPerRun(100, func() { p.Resolve(message, context) })
+	}
+
+	if one, eight := count(1), count(8); eight > one+3 {
+		t.Errorf("one option: %v allocations, eight: %v", one, eight)
 	}
 }
