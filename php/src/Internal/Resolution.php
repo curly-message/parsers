@@ -321,13 +321,6 @@ final class Resolution
             return $declared->valueText;
         }
 
-        $options = [];
-        $call = $hosted === null ? null : new Asked();
-
-        foreach ($placeholder->options as [$optionKey, [$from, $to]]) {
-            $options[] = $this->option($optionKey, $from, $to, $depth + 1, $call);
-        }
-
         // The format's own `plural` takes its category from the number
         // `number` shows, so the digits composed under `number` lie beneath
         // its own.
@@ -337,14 +330,38 @@ final class Resolution
             $intl && $name === 'plural' ? ['number', Modifiers::SHOWN_DIGITS] : null,
         );
 
-        if ($hosted === null || $call === null) {
-            $input = new ModifierInput($declared->valueText, $options, $props, $this->locale, $default);
-            // A modifier the format defines is the one being asked while it
-            // runs, as a host modifier is (SPEC.md section 13).
+        // A comparison reads the keys alone, and renders the one option it
+        // selects. A modifier the format defines is the one being asked
+        // while it runs, as a host modifier is (SPEC.md section 13).
+        if ($hosted === null && !$intl) {
+            $declaredOptions = $placeholder->options;
             $outer = Guard::asks(null);
 
             try {
-                return $intl ? $this->intl($name, $input, $declared, $default) : Comparisons::call($name, $input);
+                return Comparisons::select($name, $declared->valueText, array_column($declaredOptions, 0), function (int $at) use ($declaredOptions, $depth): string {
+                    [, [$from, $to]] = $declaredOptions[$at];
+                    $rendered = null;
+
+                    return $this->once($rendered, fn(): string => $this->render($from, $to, $depth + 1), null);
+                }, $default);
+            } finally {
+                Guard::asks($outer);
+            }
+        }
+
+        $options = [];
+        $call = $hosted === null ? null : new Asked();
+
+        foreach ($placeholder->options as [$optionKey, [$from, $to]]) {
+            $options[] = $this->option($optionKey, $from, $to, $depth + 1, $call);
+        }
+
+        if ($hosted === null || $call === null) {
+            $input = new ModifierInput($declared->valueText, $options, $props, $this->locale, $default);
+            $outer = Guard::asks(null);
+
+            try {
+                return $this->intl($name, $input, $declared, $default);
             } finally {
                 Guard::asks($outer);
             }
