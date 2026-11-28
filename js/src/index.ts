@@ -802,11 +802,22 @@ const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | 
   // value, because asking enumerates it. The call is the scope — a payload
   // the host mutates between two of them must not be answered with the older
   // text.
+  // Text that opens no placeholder and writes no escape is its own
+  // resolution, once the call has read what every call reads.
+  if (typeof source === 'string' && !source.includes('{{') && !source.includes('\\')) return source;
+
   const conversions: Conversions = new Map();
-  const wrappers: Wrappers = new Map();
   const value = structureFor(source, conversions);
 
   if (value === undefined) return '';
+
+  // A span that holds no placeholder renders as its text, and the walk would
+  // read nothing else.
+  const { parts } = value.root;
+
+  if (parts && !parts.placeholders.length) return parts.texts[0];
+
+  const wrappers: Wrappers = new Map();
 
   return interpolate({ value, payload, props, parserOptions, modifierFor, modifierDefaults, onReport, onSuspectValue, recognizeWrappers, locale, id, conversions, wrappers });
 };
