@@ -104,6 +104,35 @@ fn numbers() -> Object {
         .with("d", 2.75)
 }
 
+// A message as a catalogue most often holds one: text alone, or one value.
+const PLAIN: &str = "Your changes have been saved.";
+const BARE: &str = "{{name}}";
+
+// A number formatted with digits props ask for, and one date format read by
+// several placeholders.
+const NUMBER: &str = "{{amount:number}}";
+const DATES: &str = "{{a:date}} - {{b:date}}, due {{due:date}}";
+
+fn dates() -> Object {
+    Object::new()
+        .with("a", DUE - 86_400_000)
+        .with("b", DUE)
+        .with("due", DUE + 86_400_000)
+}
+
+// One iteration of a time row: resolving `message` over `payload` and
+// `props`, in `en`, through `IcuIntl`.
+fn formatting(message: &'static str, payload: Object, props: Object) -> Box<dyn FnMut()> {
+    let parser = intl_parser();
+
+    Box::new(move || {
+        black_box(parser.resolve(
+            message,
+            &Context::new().payload(&payload).props(&props).locale("en"),
+        ));
+    })
+}
+
 fn flat(count: usize) -> String {
     (0..count)
         .map(|index| format!("{{{{p{index}}}}}"))
@@ -248,6 +277,16 @@ const ROWS: &[Row] = &[
 
             allocations(|| {
                 black_box(parser.resolve(NUMBERS, &Context::new().payload(&payload)));
+            })
+        }),
+    },
+    Row {
+        name: "allocations: resolving a message with no placeholder",
+        measure: Measure::Count(|| {
+            let parser = Parser::new();
+
+            allocations(|| {
+                black_box(parser.resolve(PLAIN, &Context::new()));
             })
         }),
     },
@@ -409,6 +448,46 @@ const ROWS: &[Row] = &[
         measure: Measure::Time {
             batch: 10_000,
             setup: || resolving(Parser::new(), NUMBERS.to_owned(), numbers()),
+        },
+    },
+    Row {
+        name: "resolve: a message with no placeholder",
+        measure: Measure::Time {
+            batch: 100_000,
+            setup: || resolving(Parser::new(), PLAIN.to_owned(), Object::new()),
+        },
+    },
+    Row {
+        name: "resolve: a bare placeholder",
+        measure: Measure::Time {
+            batch: 100_000,
+            setup: || resolving(Parser::new(), BARE.to_owned(), catalogue_payload()),
+        },
+    },
+    Row {
+        name: "resolve: a number through Intl, digits from props",
+        measure: Measure::Time {
+            batch: 10_000,
+            setup: || {
+                formatting(
+                    NUMBER,
+                    catalogue_payload(),
+                    Object::new().with("number", Object::new().with("minimumFractionDigits", 2)),
+                )
+            },
+        },
+    },
+    Row {
+        name: "resolve: one date format read by three placeholders",
+        measure: Measure::Time {
+            batch: 10_000,
+            setup: || {
+                formatting(
+                    DATES,
+                    dates(),
+                    Object::new().with("date", Object::new().with("dateStyle", "medium")),
+                )
+            },
         },
     },
     Row {
