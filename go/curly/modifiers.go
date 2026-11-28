@@ -1,10 +1,5 @@
 package curly
 
-import (
-	"cmp"
-	"slices"
-)
-
 // builtin is the modifier the format defines under name, and whether it is
 // one of the format's selections, which select among options and are asked
 // for none in vain.
@@ -56,8 +51,13 @@ func equal(s *slot, differ bool) (int, bool) {
 // the value is strictly below (descending false) or strictly above
 // (descending true). An option whose key is not a number takes no part:
 // left in, it would compare as neither less nor greater and freeze the
-// options around it. The order is a stable sort of a copy, so options of
-// one value keep their source order and the message's list stays as it is.
+// options around it. Options of one value keep their source order.
+//
+// No key is NaN, so the keys are totally preordered by < and every key the
+// value is below (above) follows, in that order, every key it is not: the
+// first of them in the order is the least (greatest) key the value is below
+// (above), the first in source order among equal ones, and one pass finds
+// it without sorting.
 func numeric(s *slot, descending bool) (int, bool) {
 	input, ok := toNumber(s.value)
 
@@ -65,34 +65,23 @@ func numeric(s *slot, descending bool) (int, bool) {
 		return 0, false
 	}
 
-	type keyed struct {
-		n float64
-		i int
-	}
+	best, found := 0, false
 
-	var keys []keyed
+	var nearest float64
 
 	for i, o := range s.d.options {
-		if n, ok := toNumber(o.key); ok {
-			keys = append(keys, keyed{n, i})
+		n, ok := toNumber(o.key)
+
+		if !ok || descending && !(input > n) || !descending && !(input < n) {
+			continue
+		}
+
+		if !found || descending && n > nearest || !descending && n < nearest {
+			best, nearest, found = i, n, true
 		}
 	}
 
-	slices.SortStableFunc(keys, func(a, b keyed) int {
-		if descending {
-			return cmp.Compare(b.n, a.n)
-		}
-
-		return cmp.Compare(a.n, b.n)
-	})
-
-	for _, k := range keys {
-		if descending && input > k.n || !descending && input < k.n {
-			return k.i, true
-		}
-	}
-
-	return 0, false
+	return best, found
 }
 
 func eq(s *slot) (string, Code) {

@@ -11,7 +11,7 @@ import (
 // What a resolution allocates on the shapes a catalogue writes most, held
 // to a ceiling so a change that adds to it is seen. A ceiling holds on every
 // Go the module declares it builds with: the compiler decides some of what
-// escapes, and Go 1.26.0 to 1.26.2 allocate once more for a comparison.
+// escapes.
 func TestResolveAllocations(t *testing.T) {
 	if raceEnabled {
 		t.Skip("allocations are not the parser's under the race detector")
@@ -27,7 +27,7 @@ func TestResolveAllocations(t *testing.T) {
 		{"Hello!", nil, 1},
 		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 7},
 		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 10},
-		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 11},
+		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 10},
 		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, 22},
 	} {
 		context := curly.Context{Payload: c.payload}
