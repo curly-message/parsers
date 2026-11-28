@@ -270,6 +270,18 @@ final class Resolution
     private function resolved(Declared $declared, int $open, int $close, int $depth): string
     {
         $placeholder = $declared->placeholder;
+        $modifier = $placeholder->modifier;
+        $name = $modifier === '' ? 'eq' : $modifier;
+        $hosted = $this->hosted($name);
+
+        // A placeholder naming no modifier and declaring no option places
+        // the value it has, whoever registered `eq`. The registry is read
+        // first all the same, so what reading it holds is let go when it is
+        // for any other placeholder.
+        if ($modifier === '' && $placeholder->options === [] && $declared->valueText !== null) {
+            return $declared->valueText;
+        }
+
         // The wrapper speaks for its own value, the payload for every key it
         // does not carry, and the message only for what neither says. A link
         // waits for the one before it to come back empty, and the chain waits
@@ -284,9 +296,11 @@ final class Resolution
                 ?? ($placeholder->inlineDefault === null ? '' : $this->render($placeholder->inlineDefault[0], $placeholder->inlineDefault[1], $depth + 1)), $hosted ? $call : null);
         };
 
-        $modifier = $placeholder->modifier;
-        $name = $modifier === '' ? 'eq' : $modifier;
-        $hosted = $this->hosted($name);
+        // One with none takes its fallback chain, which no report precedes.
+        if ($modifier === '' && $placeholder->options === []) {
+            return $default();
+        }
+
         // The Intl level's modifiers are the format's only where the host
         // satisfies it; elsewhere nobody registered them.
         $intl = $hosted === null && in_array($name, Modifiers::NAMES, true) && Available::satisfied();
@@ -315,10 +329,6 @@ final class Resolution
         // modifier asks.
         if ($declared->valueText === null) {
             return $default();
-        }
-
-        if ($modifier === '' && $placeholder->options === []) {
-            return $declared->valueText;
         }
 
         // The format's own `plural` takes its category from the number

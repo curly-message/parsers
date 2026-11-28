@@ -91,6 +91,31 @@ final class ModifiersTest extends TestCase
         self::assertSame([], $this->codes());
     }
 
+    // A host's own `eq` answers every placeholder that names it or names no
+    // modifier and declares options, and none that declares neither.
+    public function testAsksAHostsEqOnlyOfAPlaceholderThatSelects(): void
+    {
+        $eq = new class {
+            public int $calls = 0;
+
+            public function __invoke(ModifierInput $in): string
+            {
+                $this->calls += 1;
+
+                return 'host:' . $in->value;
+            }
+        };
+        $parser = $this->parser(customModifiers: ['eq' => $eq]);
+
+        self::assertSame('a', $parser->resolve('{{v}}', ['v' => 'a']));
+        self::assertSame('D', $parser->resolve('{{w; default:D}}', ['v' => 'a']));
+        self::assertSame(0, $eq->calls);
+        self::assertSame('host:a', $parser->resolve('{{v; a:A}}', ['v' => 'a']));
+        self::assertSame('host:a', $parser->resolve('{{v:eq}}', ['v' => 'a']));
+        self::assertSame(2, $eq->calls);
+        self::assertSame([], $this->codes());
+    }
+
     public function testTakesTheChainAndReportsAModifierThatRaises(): void
     {
         $parser = $this->parser(customModifiers: [
