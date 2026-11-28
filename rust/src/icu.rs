@@ -26,12 +26,17 @@ use icu_plurals::{PluralCategory, PluralRules};
 use icu_time::zone::iana::IanaParser;
 use icu_time::zone::{TimeZone, UtcOffset};
 use icu_time::{DateTime, ZonedDateTime};
+use std::rc::Rc;
 
 use crate::ecma::{
     self, DateOptions, Digits, Grouping, Mode, NumberOptions, RelativeOptions, Rounding, Style,
     Zone,
 };
 use crate::intl::{Api, Category, Input, Intl, Refusal, Request, Unexpressible, Unit};
+
+mod kept;
+
+use kept::{Formatter, Kind, Probe};
 
 /// The facility of sections 11.2 and 11.5 over ICU4X and its compiled locale
 /// data, available with the `intl` feature.
@@ -40,6 +45,15 @@ use crate::intl::{Api, Category, Input, Intl, Refusal, Request, Unexpressible, U
 /// asks for what it asks for in JavaScript, and a request ECMA-402 raises for
 /// is refused. What ICU4X cannot express is listed in [`UNEXPRESSIBLE`]: a
 /// request naming it formats with what is expressed.
+///
+/// Each thread keeps the decimal formatters, plural rules and date formatters
+/// without a zone it built last, at most 16 of them, built for at most 1 KiB
+/// of locale tags, numbering systems and calendars between them, and lets go
+/// of the one used longest ago first; a request whose tag, numbering system
+/// and calendar come to more than 1 KiB together keeps nothing. A request for
+/// what one of them was built for formats with it, as one built afresh would
+/// format. The facility itself holds nothing, and is `Send`, `Sync` and
+/// `Copy`.
 ///
 /// ```
 /// use curly_message_parser::{Context, IcuIntl, Object, Parser};
@@ -92,17 +106,33 @@ impl Intl for IcuIntl {
             return Err(Refusal::new("only `PluralRules` selects"));
         };
         let read = ecma::plural_options(&request.options)?;
-        let locale = parse_locale(locale, None, None)?;
-        let mut value = decimal(number)?;
+        let probe = Probe {
+            tag: locale,
+            numbering_system: None,
+            calendar: None,
+            kind: Kind::Plural {
+                ordinal: read.ordinal,
+            },
+        };
+        let (rules, mut value) = if let Some(Formatter::Plural(rules)) = kept::find(&probe) {
+            (rules, decimal(number)?)
+        } else {
+            let locale = parse_locale(locale, None, None)?;
+            let value = decimal(number)?;
+            let rules = Rc::new(
+                if read.ordinal {
+                    PluralRules::try_new_ordinal((&locale).into())
+                } else {
+                    PluralRules::try_new_cardinal((&locale).into())
+                }
+                .map_err(refused)?,
+            );
+
+            kept::keep(&probe, Formatter::Plural(Rc::clone(&rules)));
+            (rules, value)
+        };
 
         round(&mut value, &read.digits);
-
-        let rules = if read.ordinal {
-            PluralRules::try_new_ordinal((&locale).into())
-        } else {
-            PluralRules::try_new_cardinal((&locale).into())
-        }
-        .map_err(refused)?;
 
         Ok(match rules.category_for(&value) {
             PluralCategory::Zero => Category::Zero,
@@ -345,6 +375,23 @@ fn sign_display(sign: ecma::Sign) -> SignDisplay {
 
 #[inline(never)]
 fn format_number(tag: &str, read: &NumberOptions, number: f64) -> Result<String, Refusal> {
+    let probe = Probe {
+        tag,
+        numbering_system: read.numbering_system.as_deref(),
+        calendar: None,
+        kind: Kind::Decimal(read.grouping),
+    };
+    let decimal_style = matches!(read.style, Style::Decimal | Style::Unit);
+
+    if decimal_style && let Some(Formatter::Decimal(formatter)) = kept::find(&probe) {
+        let mut value = decimal(number)?;
+
+        round(&mut value, &read.digits);
+        value.apply_sign_display(sign_display(read.sign));
+
+        return Ok(formatter.format(&value).to_string());
+    }
+
     let locale = parse_locale(tag, read.numbering_system.as_deref(), None)?;
     let mut value = decimal(number)?;
     let grouping = match read.grouping {
@@ -391,8 +438,12 @@ fn format_number(tag: &str, read: &NumberOptions, number: f64) -> Result<String,
     let formatter =
         DecimalFormatter::try_new((&locale).into(), grouping.into()).map_err(refused)?;
 
-    if read.style != Style::Percent {
-        return Ok(formatter.format(&value).to_string());
+    if decimal_style {
+        let formatted = formatter.format(&value).to_string();
+
+        kept::keep(&probe, Formatter::Decimal(Rc::new(formatter)));
+
+        return Ok(formatted);
     }
 
     // The percent pattern shows a plus sign only where it is asked to, and
@@ -583,11 +634,24 @@ fn format_date(tag: &str, read: &DateOptions, time: f64) -> Result<String, Refus
         date: local.date,
         time: local.time,
     };
-    let locale = parse_locale(
+    let probe = Probe {
         tag,
-        read.numbering_system.as_deref(),
-        read.calendar.as_deref(),
-    )?;
+        numbering_system: read.numbering_system.as_deref(),
+        calendar: read.calendar.as_deref(),
+        kind: Kind::Date(read.date_style, read.time_style),
+    };
+    let kept = match kept::find(&probe) {
+        Some(Formatter::Date(formatter)) => Some(formatter),
+        _ => None,
+    };
+    let locale = match kept {
+        Some(_) => Locale::UNKNOWN,
+        None => parse_locale(
+            tag,
+            read.numbering_system.as_deref(),
+            read.calendar.as_deref(),
+        )?,
+    };
     let prefs = (&locale).into();
     let zoned = ZonedDateTime {
         date: date_time.date,
@@ -595,10 +659,19 @@ fn format_date(tag: &str, read: &DateOptions, time: f64) -> Result<String, Refus
         zone: zone.with_offset(Some(offset)).at_date_time(date_time),
     };
 
+    // A formatter of a composite field set takes no zone, so the one kept
+    // for a request formats the instant in whatever zone the next names.
     macro_rules! composite {
         ($set:expr) => {
-            DateTimeFormatter::try_new(prefs, $set)
-                .map(|formatter| formatter.format(&date_time).to_string())
+            match kept {
+                Some(formatter) => Ok(formatter.format(&date_time).to_string()),
+                None => DateTimeFormatter::try_new(prefs, $set).map(|formatter| {
+                    let formatted = formatter.format(&date_time).to_string();
+
+                    kept::keep(&probe, Formatter::Date(Rc::new(formatter)));
+                    formatted
+                }),
+            }
         };
     }
 

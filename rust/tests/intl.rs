@@ -94,6 +94,166 @@ fn a_number_formats_alike_with_and_without_props_saying_nothing_new() {
     assert!(reports.lock().unwrap().is_empty());
 }
 
+// `IcuIntl` keeps the formatters it built last on each thread. Each request
+// here is resolved twice in a row on one thread, among requests that differ
+// from it in one thing a formatter is built from, past as many as are kept and
+// with a tag longer than is kept, and once on a thread of its own, where
+// nothing is kept yet.
+#[test]
+fn a_request_formats_alike_whatever_the_thread_formatted_before() {
+    let date = |options: Object| Object::new().with("date", options);
+    let number = |options: Object| Object::new().with("number", options);
+    let short = || {
+        Object::new()
+            .with("dateStyle", "medium")
+            .with("timeStyle", "short")
+    };
+    let long_tag = format!("en-x{}", "-abcdefgh".repeat(120));
+    let mut requests: Vec<(String, &str, Object)> = vec![
+        ("en".into(), "{{n:number}}", Object::new()),
+        ("de".into(), "{{n:number}}", Object::new()),
+        (
+            "en".into(),
+            "{{n:number}}",
+            number(Object::new().with("useGrouping", false)),
+        ),
+        (
+            "en".into(),
+            "{{n:number}}",
+            number(Object::new().with("numberingSystem", "arab")),
+        ),
+        (
+            "en".into(),
+            "{{n:number}}",
+            number(Object::new().with("style", "percent")),
+        ),
+        (
+            "en".into(),
+            "{{n:number}}",
+            number(Object::new().with("style", "unit").with("unit", "meter")),
+        ),
+        (long_tag.clone(), "{{n:number}}", Object::new()),
+        (
+            "en".into(),
+            "{{c:plural; one:one; two:two; few:few; other:other}}",
+            Object::new(),
+        ),
+        (
+            "en".into(),
+            "{{c:ordinal; one:one; two:two; few:few; other:other}}",
+            Object::new(),
+        ),
+        (
+            "cy".into(),
+            "{{c:plural; one:one; two:two; few:few; other:other}}",
+            Object::new(),
+        ),
+        ("en".into(), "{{when:date}}", Object::new()),
+        ("en".into(), "{{when:date}}", date(short())),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(short().with("timeZone", "Asia/Tokyo")),
+        ),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(short().with("timeZone", "America/New_York")),
+        ),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(short().with("timeZone", "+05:30")),
+        ),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(short().with("calendar", "japanese")),
+        ),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(short().with("numberingSystem", "arab")),
+        ),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(Object::new().with("dateStyle", "full")),
+        ),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(Object::new().with("timeStyle", "full")),
+        ),
+        (long_tag, "{{when:date}}", date(short())),
+    ];
+
+    for tag in [
+        "fr", "es", "it", "pt", "nl", "sv", "da", "fi", "pl", "cs", "ru", "ja", "zh", "ko", "ar",
+        "hi", "tr",
+    ] {
+        requests.push((tag.into(), "{{n:number}} {{when:date}}", Object::new()));
+    }
+
+    let payload = Object::new()
+        .with("n", 1234.5678)
+        .with("c", 2)
+        .with("when", "2024-03-05T22:45:00Z");
+    let resolve = |(tag, message, props): &(String, &str, Object)| {
+        let (parser, reports) = recording();
+        let context = Context::new().payload(&payload).locale(tag).props(props);
+        let text = parser.resolve(*message, &context);
+
+        assert!(
+            reports.lock().unwrap().is_empty(),
+            "{tag} {message} {props:?}"
+        );
+        text
+    };
+    let afresh: Vec<String> = requests
+        .iter()
+        .map(|request| std::thread::scope(|scope| scope.spawn(|| resolve(request)).join().unwrap()))
+        .collect();
+
+    for _ in 0..2 {
+        for (request, afresh) in requests.iter().zip(&afresh) {
+            assert_eq!(resolve(request), *afresh, "{request:?}");
+            assert_eq!(resolve(request), *afresh, "{request:?}");
+        }
+    }
+
+    assert_eq!(afresh[0], "1,234.57");
+    assert_eq!(afresh[1], "1.234,57");
+    assert_eq!(afresh[2], "1234.57");
+    assert_eq!(afresh[6], afresh[0]);
+    assert_eq!(afresh[7], "other");
+    assert_eq!(afresh[8], "two");
+    assert_eq!(afresh[9], "two");
+    assert_eq!(afresh[11], "Mar 5, 2024, 10:45\u{202f}PM");
+    assert_eq!(afresh[12], "Mar 6, 2024, 7:45\u{202f}AM");
+    assert_eq!(afresh[13], "Mar 5, 2024, 5:45\u{202f}PM");
+    assert_eq!(afresh[14], "Mar 6, 2024, 4:15\u{202f}AM");
+    assert_eq!(afresh[19], afresh[11]);
+}
+
+#[test]
+fn the_facility_keeps_nothing_of_its_own() {
+    fn plain<
+        T: Copy
+            + Default
+            + fmt::Debug
+            + Send
+            + Sync
+            + Unpin
+            + std::panic::UnwindSafe
+            + std::panic::RefUnwindSafe,
+    >() {
+    }
+
+    plain::<IcuIntl>();
+    assert_eq!(size_of::<IcuIntl>(), 0);
+}
+
 #[test]
 fn a_date_without_a_zone_is_in_utc() {
     let (parser, _) = recording();
