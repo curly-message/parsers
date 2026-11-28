@@ -67,6 +67,44 @@ fn text_is_unescaped_and_a_value_is_never_read_again() {
     assert_eq!(resolve("a\\\\b\\d", &payload), "a\\b\\d");
 }
 
+// A message holding no `{{` renders as its text unescaped; one holding a
+// `{{` that opens no placeholder, the near miss, is walked and renders the
+// same way. Neither reports, and a message written as a value is converted
+// first either way.
+#[test]
+fn a_message_with_no_placeholder_renders_as_its_text() {
+    let (parser, reports) = recording();
+    let payload = Object::new().with("a", "A");
+    let context = Context::new().payload(&payload);
+    let cases = [
+        ("plain", "plain"),
+        ("a } b }} c {", "a } b }} c {"),
+        ("a\\\\b \\x \\{ \\}", "a\\b \\x { }"),
+        ("trailing \\", "trailing \\"),
+        ("a {{ b", "a {{ b"),
+        ("{{a", "{{a"),
+        ("\\{{a}}", "{{a}}"),
+        ("{\\{a}}", "{{a}}"),
+        ("{{a\nb}}", "{{a\nb}}"),
+        ("x {{a}} y", "x A y"),
+    ];
+
+    for (message, expected) in cases {
+        assert_eq!(parser.resolve(message, &context), expected, "{message:?}");
+        assert_eq!(
+            parser.resolve(&Value::from(message), &context),
+            expected,
+            "{message:?} as a value"
+        );
+    }
+
+    assert_eq!(codes(&reports), Vec::<&str>::new());
+    assert_eq!(parser.resolve(&Value::from(vec![1, 2]), &context), "[1,2]");
+    assert_eq!(parser.resolve(&Value::from(2.5), &context), "2.5");
+    assert_eq!(parser.resolve(Message::Absent, &context), "");
+    assert_eq!(codes(&reports), Vec::<&str>::new());
+}
+
 #[test]
 fn prototype_names_are_payload_keys_like_any_other() {
     let payload = Object::new().with("__proto__", "p");

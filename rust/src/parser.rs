@@ -7,6 +7,7 @@ use crate::depth::{InProgress, ReentryLimit, contained, refused_while_unwinding}
 use crate::intl::Intl;
 use crate::modifier::Modifier;
 use crate::report::Report;
+use crate::syntax::unescape;
 use crate::value::{Object, Value};
 use crate::walk::Walker;
 
@@ -154,6 +155,13 @@ impl Parser {
             },
             Message::Absent => return String::new(),
         };
+
+        // A message holding no `{{` derives no placeholder, so the walk would
+        // only unescape it: it reads nothing and reports nothing.
+        if opens_nothing(&text) {
+            return unescaped(text, record);
+        }
+
         let walker = Walker::new(&self.config, &text, *context, record);
         let output = walker.render(0, text.len(), 1);
 
@@ -163,6 +171,24 @@ impl Parser {
 
         output
     }
+}
+
+// These two stand apart from `Parser::walk`, whose frame each resolution a
+// modifier starts holds on the stack, so that what they keep adds nothing to
+// it.
+#[inline(never)]
+fn opens_nothing(text: &str) -> bool {
+    !text.contains("{{")
+}
+
+#[inline(never)]
+fn unescaped(text: Txt<'_>, record: Record) -> String {
+    let output = unescape(&text).into_owned();
+
+    drop(text);
+    let _ = contained(move || drop(record));
+
+    output
 }
 
 impl Default for Parser {
