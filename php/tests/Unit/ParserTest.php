@@ -613,6 +613,12 @@ final class ParserTest extends TestCase
         yield 'gte, an equal key first' => ['{{v:gte; 1:one; 5:five; default:D}}', '5', 'five'];
         yield 'gte, equal by text alone' => ['{{v:gte; 1:one; 5:five; default:D}}', '5.0', 'one'];
         yield 'lt, keys of one number in source order' => ['{{v:lt; 2:first; 2.0:second; default:D}}', 1, 'first'];
+        yield 'lt, integer keys of one double past 2^53 in source order' => ['{{v:lt; 9007199254740993:A; 9007199254740992:B}}', 0, 'A'];
+        yield 'gt, integer keys of one double past 2^53 in source order' => ['{{v:gt; 9007199254740992:A; 9007199254740993:B}}', '1e300', 'A'];
+        yield 'lt, a value and a key of one double past 2^53' => ['{{v:lt; 9007199254740993:A; default:D}}', '9007199254740992', 'D'];
+        yield 'gt, a value and a key of one double past 2^53' => ['{{v:gt; 9007199254740992:A; default:D}}', '9007199254740993', 'D'];
+        yield 'gt, an integer value of a key\'s double past 2^53' => ['{{v:gt; 9007199254740992:A; default:D}}', 9007199254740993, 'D'];
+        yield 'lt, the next double past 2^53' => ['{{v:lt; 9007199254740994:A; default:D}}', '9007199254740993', 'A'];
         yield 'lt, keys of one double past 2^53, a fraction between integers' => ['{{v:lt; 9007199254740993:A; 9007199254740992.0:B; 9007199254740992:C}}', 0, 'A'];
         yield 'gt, keys of one double past 2^53, a fraction between integers' => ['{{v:gt; 9007199254740992:A; 9007199254740992.0:B; 9007199254740993:C}}', 1e300, 'A'];
         yield 'lt over a value that is no number' => ['{{v:lt; 2:two; default:D}}', '1px', 'D'];

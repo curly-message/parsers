@@ -227,6 +227,12 @@ package removes the class, `U+3000` and `U+FEFF` among it, first. So ` 12 `,
 that is no number is neither less nor greater than any key; `lte` and `gte`
 still select an option whose key equals it, as `eq` would.
 
+A number is a double (SPEC.md section 4), whatever PHP reads the text as:
+integer text is read as the double nearest it, never as a PHP integer. So
+`9007199254740993` and `9007199254740992`, which round to one double, are one
+number, to these comparisons and to the Intl modifiers alike, and `-0` keeps
+its sign.
+
 ## Intl
 
 The locale-dependent modifiers, `number`, `date`, `ago`, `currency`, `plural`

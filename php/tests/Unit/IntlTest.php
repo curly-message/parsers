@@ -49,7 +49,7 @@ final class IntlTest extends TestCase
         self::assertCount(2, $this->requests);
         [$number, $plural] = $this->requests;
         self::assertSame([Api::NumberFormat, ['maximumFractionDigits' => 2], 1234.5, null], [$number->api, $number->options->toArray(), $number->input, $number->category]);
-        self::assertSame([Api::PluralRules, ['type' => 'cardinal', 'maximumFractionDigits' => 2], 1, 'one'], [$plural->api, $plural->options->toArray(), $plural->input, $plural->category]);
+        self::assertSame([Api::PluralRules, ['type' => 'cardinal', 'maximumFractionDigits' => 2], 1.0, 'one'], [$plural->api, $plural->options->toArray(), $plural->input, $plural->category]);
         self::assertSame([], $this->codes());
     }
 
@@ -230,6 +230,26 @@ final class IntlTest extends TestCase
         self::assertSame('0|in 0 seconds', $this->parser()->resolve('{{v:number}}|{{v:ago}}', ['v' => '0.0'], $props, 'en'));
     }
 
+    public function testKeepsTheSignOfANegativeIntegerZero(): void
+    {
+        self::assertSame('-0|0', $this->parser()->resolve('{{v:number}}|{{w:number}}', ['v' => '-0', 'w' => '0'], [], 'en'));
+        self::assertSame("-\u{20AC}0.00", $this->parser()->resolve('{{v:currency}}', ['v' => '-0'], ['currency' => ['currency' => 'EUR']], 'en'));
+    }
+
+    public function testFormatsAnIntegerNoDoubleHoldsAsItsDouble(): void
+    {
+        $parser = $this->parser();
+        $payload = ['v' => '9007199254740993', 'n' => 9007199254740993, 'w' => '123456789012345678'];
+
+        self::assertSame('9,007,199,254,740,992|9,007,199,254,740,992|123,456,789,012,345,680', $parser->resolve('{{v:number}}|{{n:number}}|{{w:number}}', $payload, [], 'en'));
+        self::assertSame(9007199254740992.0, $this->requests[0]->input);
+        self::assertSame('SAME', $parser->resolve('{{v:plural; 9007199254740992:SAME; other:OTHER}}', $payload, [], 'en'));
+        // The position an ordinal names is the double's: ...992, not ...993.
+        self::assertSame('2nd', $parser->resolve('{{v:ordinal; one:1st; two:2nd; few:3rd; other:Nth}}', $payload, [], 'en'));
+        // A product is a double's too: these two integers multiply past 2^53.
+        self::assertSame("\u{20AC}12,345,679,764,197,524.00", $parser->resolve('{{a:currency}}', ['a' => 123456789], ['currency' => ['currency' => 'EUR', 'ratio' => 100000007]], 'en'));
+    }
+
     public function testKeepsACountPastPhpIntegersInTheFuture(): void
     {
         $parser = $this->parser();
@@ -297,7 +317,7 @@ final class IntlTest extends TestCase
         self::assertSame("\u{20AC}25.00", $parser->resolve('{{n:currency}}', ['n' => 25], ['currency' => ['currency' => 'EUR', 'style' => 'percent']], 'en'));
         self::assertSame("\u{20AC}50.00", $parser->resolve('{{n:currency}}', ['n' => 25], ['currency' => ['currency' => 'EUR', 'ratio' => '2']], 'en'));
         self::assertSame(['style' => 'currency', 'currency' => 'EUR'], $this->requests[1]->options->toArray());
-        self::assertSame(50, $this->requests[1]->input);
+        self::assertSame(50.0, $this->requests[1]->input);
         self::assertSame('D', $parser->resolve('{{n:currency; default:D}}', ['n' => 25], ['currency' => ['currency' => 'EUR', 'ratio' => 'x']], 'en'));
         self::assertSame(['failed-modifier'], $this->codes());
         self::assertCount(2, $this->requests);
