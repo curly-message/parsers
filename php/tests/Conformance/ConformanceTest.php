@@ -12,8 +12,9 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Every case of the pinned set, one test each, at every level the adapter
- * claims: read off the requests the parser exposes and, where ext-intl
- * performs them, off the text the requests render to.
+ * claims: read off the requests the parser exposes, once more with each
+ * message kept before it is resolved, and, where ext-intl performs them, off
+ * the text the requests render to.
  */
 final class ConformanceTest extends TestCase
 {
@@ -61,7 +62,7 @@ final class ConformanceTest extends TestCase
     /** @return list<string> */
     private static function readings(): array
     {
-        return extension_loaded('intl') ? ['exposed', 'performed'] : ['exposed'];
+        return extension_loaded('intl') ? ['exposed', 'recorded', 'performed'] : ['exposed', 'recorded'];
     }
 
     /**
@@ -75,9 +76,11 @@ final class ConformanceTest extends TestCase
             return self::$plans[$reading];
         }
 
-        $plan = $reading === 'exposed'
-            ? Runner::plan(Pinned::adapter(), new Options(Pinned::fixtures()))
-            : Runner::plan(Pinned::withheld(), new Options(Pinned::fixtures(), null, Pinned::performer()));
+        $plan = match ($reading) {
+            'exposed' => Runner::plan(Pinned::adapter(), new Options(Pinned::fixtures())),
+            'recorded' => Runner::plan(Pinned::recorded(), new Options(Pinned::fixtures())),
+            default => Runner::plan(Pinned::withheld(), new Options(Pinned::fixtures(), null, Pinned::performer())),
+        };
         $cases = Pinned::leftOut();
 
         foreach ($plan->cases as $case) {

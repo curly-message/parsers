@@ -43,12 +43,22 @@ final class Scanner
 
     private readonly int $length;
 
-    /** @var array<int, int> a position's close, or -1 where it derives nothing */
-    private array $verdict = [];
-
-    public function __construct(private readonly string $text)
+    /**
+     * @param array<int, int> $verdict a position's close, or -1 where it derives nothing: what a scan of the same text settled before, which this one starts from
+     */
+    public function __construct(private readonly string $text, private array $verdict = [])
     {
         $this->length = strlen($text);
+    }
+
+    /**
+     * Every verdict the scan holds, by position.
+     *
+     * @return array<int, int>
+     */
+    public function verdicts(): array
+    {
+        return $this->verdict;
     }
 
     /** Where a complete placeholder opening at `$open` ends, or null. */

@@ -1,0 +1,371 @@
+<?php
+
+declare(strict_types=1);
+
+namespace CurlyMessage\Tests\Unit\Internal;
+
+use CurlyMessage\Internal\Placeholder;
+use CurlyMessage\Internal\Record;
+use CurlyMessage\Internal\Records;
+use CurlyMessage\Internal\Scanner;
+use CurlyMessage\Parser;
+use CurlyMessage\Report;
+use CurlyMessage\Tests\Unit\Apart;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+final class RecordsTest extends TestCase
+{
+    use Apart;
+
+    protected function setUp(): void
+    {
+        Records::clear();
+    }
+
+    protected function tearDown(): void
+    {
+        Records::clear();
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function messages(): iterable
+    {
+        yield 'one placeholder' => ['a {{b}} c'];
+        yield 'a selection' => ['{{v:eq; a:A; b:B; c:C; default:D}}'];
+        yield 'a placeholder in a value' => ['{{v; a:{{n}}; default:{{m; default:{{o}}}}}}'];
+        yield 'an unclosed construct around a placeholder' => ['{{v; a:{{n}}'];
+        yield 'an unclosed construct before a placeholder' => ['{{a{{b}}'];
+        yield 'a brace before a placeholder' => ['{{{{a}}'];
+        yield 'a placeholder in a key' => ['{{a{{b}}}}'];
+        yield 'a placeholder in an option key' => ['{{a; {{b}}:c}}'];
+        yield 'escaped braces' => ['\\{\\{a}} {{b\\}}}'];
+        yield 'opening pairs alone' => [str_repeat('{{', 20)];
+        yield 'a line terminator' => ["{{a\u{2028}}} {{b}}"];
+        yield 'a catalogue line' => ['{{name}} has {{count:plural; one:{{count}} item; other:{{count}} items; default:nothing}} in {{place; default:the cart}}'];
+
+        mt_srand(191);
+
+        for ($at = 0; $at < 200; $at += 1) {
+            $text = '';
+
+            for ($length = mt_rand(2, 60); $length > 0; $length -= 1) {
+                $text .= ['{{', '}}', '{', '}', ';', ':', '\\', 'a', 'v', ' ', 'default', "\n"][mt_rand(0, 11)];
+            }
+
+            yield "written at random, {$at}" => [$text];
+        }
+
+        mt_srand();
+    }
+
+    #[DataProvider('messages')]
+    public function testARecordHoldsWhatAFreshReadingSettlesAndNothingElse(string $text): void
+    {
+        $record = Records::admit($text);
+
+        self::assertInstanceOf(Record::class, $record);
+
+        // Everything a walk can ask, of the whole text and of each span a
+        // placeholder declares, asked of a scanner that starts from nothing.
+        $fresh = new Scanner($text);
+        $recorded = new Scanner($text, $record->verdicts);
+        $spans = [[0, strlen($text)]];
+        $placeholders = [];
+
+        while ($spans !== []) {
+            [$from, $to] = array_pop($spans);
+
+            while (($match = $fresh->next($from, $to)) !== null) {
+                self::assertSame($match, $recorded->next($from, $to));
+                [$open, $from] = $match;
+                $placeholder = Placeholder::parse($text, $open, $from, $fresh);
+                $placeholders[$open] = $placeholder;
+
+                foreach ($placeholder->options as [, $span]) {
+                    $spans[] = $span;
+                }
+
+                if ($placeholder->inlineDefault !== null) {
+                    $spans[] = $placeholder->inlineDefault;
+                }
+            }
+
+            self::assertNull($recorded->next($from, $to));
+        }
+
+        ksort($placeholders);
+        $kept = $record->placeholders;
+        ksort($kept);
+
+        self::assertEquals($placeholders, $kept);
+        self::assertSame($record->verdicts, $recorded->verdicts(), 'The walk settled a verdict the record lacks.');
+
+        foreach ($fresh->verdicts() as $open => $close) {
+            self::assertSame($close, $record->verdicts[$open]);
+        }
+    }
+
+    #[DataProvider('messages')]
+    public function testAKeptMessageResolvesAsOneReadAfresh(string $text): void
+    {
+        $resolved = static function () use ($text): array {
+            $reports = [];
+            $parser = new Parser(onReport: static function (Report $report) use (&$reports): void {
+                $reports[] = [$report->code, $report->origin, $report->text, $report->limit];
+            });
+
+            return [$parser->resolve($text, ['a' => 'A', 'v' => 'a', 'n' => 2, 'count' => 1, 'name' => 'N']), $reports];
+        };
+
+        $fresh = $resolved();
+        self::assertSame([0, 0], Records::kept());
+
+        $record = Records::admit($text);
+
+        self::assertSame($fresh, $resolved());
+        self::assertSame(str_contains($text, '{{') ? $record : null, str_contains($text, '{{') ? Records::of($text) : null);
+    }
+
+    public function testKeepsNothingOfTheFirstMessagesAProcessResolves(): void
+    {
+        $parser = new Parser();
+
+        for ($at = 0; $at < Records::KEPT_EVERY; $at += 1) {
+            self::assertSame("{$at} A", $parser->resolve("{$at} {{a}}", ['a' => 'A']));
+        }
+
+        self::assertSame([0, 0], Records::kept());
+    }
+
+    public function testKeepsAMessageResolvedOftenAndNoneWithoutAPlaceholder(): void
+    {
+        $parser = new Parser();
+
+        for ($at = 0; $at < 2000; $at += 1) {
+            $parser->resolve('{{a}} often', ['a' => 'A']);
+            $parser->resolve('No placeholder, {a}.');
+        }
+
+        self::assertSame(1, Records::kept()[0]);
+        self::assertNotNull(Records::of('{{a}} often'));
+    }
+
+    public function testLooksUpNoMessageLongerThanTheLongestKept(): void
+    {
+        $longest = str_pad('{{a}}', Records::KEPT_LENGTH, ' ');
+        $longer = $longest . ' ';
+        $parser = new Parser();
+
+        self::assertNull(Records::admit($longer));
+        self::assertNotNull(Records::admit($longest));
+
+        for ($at = 0; $at < 2000; $at += 1) {
+            $parser->resolve($longer, ['a' => 'A']);
+        }
+
+        self::assertSame(1, Records::kept()[0]);
+        self::assertNull(Records::of($longer));
+        self::assertSame('A' . str_repeat(' ', Records::KEPT_LENGTH - 4), $parser->resolve($longer, ['a' => 'A']));
+    }
+
+    public function testKeepsTheTextAloneOfAMessageWhoseRecordIsCountedPastWhatOneMayHold(): void
+    {
+        $kept = str_repeat('{{a}} ', 20);
+        $large = str_repeat('{{a; b:c; d:e}} ', 100);
+
+        self::assertLessThanOrEqual(Records::KEPT_LENGTH, strlen($large));
+
+        $record = Records::admit($large);
+
+        self::assertNotNull($record);
+        self::assertGreaterThan(Records::KEPT_RECORD, $record->charge);
+        // What it read serves the resolution that asked, as far as it read.
+        self::assertNotSame([], $record->placeholders);
+        self::assertLessThan(100, count($record->placeholders));
+
+        // The message is found from then on, so nothing reads it whole again.
+        $found = Records::of($large);
+
+        self::assertNotNull($found);
+        self::assertSame([[], []], [$found->verdicts, $found->placeholders]);
+        self::assertSame([1, $found->charge], Records::kept());
+        self::assertLessThan(Records::KEPT_RECORD, $found->charge);
+        self::assertSame(str_repeat('c ', 100), (new Parser())->resolve($large, ['a' => 'b']));
+
+        self::assertSame(Records::admit($kept), Records::of($kept));
+        self::assertCount(2, self::table());
+    }
+
+    public function testReadsFewRecordsForAProcessThatResolvesEachMessageOnce(): void
+    {
+        $parser = new Parser();
+
+        for ($at = 0; $at < 4000; $at += 1) {
+            self::assertSame("{$at} A", $parser->resolve("{$at} {{a}}", ['a' => 'A']));
+        }
+
+        // One message in 16 until 64 lookups in a row found nothing, and
+        // one in 16 of the one lookup in 64 made after them.
+        self::assertGreaterThan(0, Records::kept()[0]);
+        self::assertLessThan(64, Records::kept()[0]);
+
+        for ($at = 0; $at < 40000; $at += 1) {
+            $parser->resolve('{{a}} often', ['a' => 'A']);
+        }
+
+        self::assertNotNull(Records::admit('{{b}}'));
+        self::assertNotNull(Records::of('{{a}} often'));
+    }
+
+    public function testLetsGoOfTheOldestRecordsWhereANewOneDoesNotFit(): void
+    {
+        $text = static fn(int $at): string => str_pad("{$at} {{count:plural; one:{{count}} item; other:{{count}} items}}", 80);
+        $first = Records::admit($text(0));
+
+        self::assertNotNull($first);
+
+        $each = $first->charge;
+        $fit = intdiv(Records::KEPT_BUDGET, $each);
+
+        for ($at = 1; $at < $fit; $at += 1) {
+            Records::admit($text($at));
+        }
+
+        self::assertSame([$fit, $fit * $each], Records::kept());
+        self::assertSame($first, Records::of($text(0)));
+
+        Records::admit($text($fit));
+
+        self::assertSame([$fit, $fit * $each], Records::kept());
+        self::assertSame($text(1), self::table()[0]->text);
+        self::assertSame($text($fit), self::table()[$fit - 1]->text);
+
+        for ($at = 0; $at < 5 * $fit; $at += 1) {
+            Records::admit("again {$at} {{a}} {{b; c:d}}");
+            self::assertLessThanOrEqual(Records::KEPT_BUDGET, Records::kept()[1]);
+        }
+
+        self::assertSame(array_sum(array_map(static fn(Record $record): int => $record->charge, self::table())), Records::kept()[1]);
+    }
+
+    /** @return iterable<string, array{\Closure(int): string}> */
+    public static function shapes(): iterable
+    {
+        yield 'one placeholder' => [static fn(int $at): string => "{$at} {{n}}"];
+        yield 'a selection' => [static fn(int $at): string => "{$at} {{v:eq; a:A; b:B; c:C}}"];
+        yield 'a plural' => [static fn(int $at): string => "{$at} {{count:plural; one:{{count}} item; other:{{count}} items; default:none}}"];
+        yield 'placeholders in a row' => [static fn(int $at): string => "{$at} " . str_repeat('{{a}} ', 16)];
+        yield 'many options' => [static fn(int $at): string => "{$at} {{v; " . implode('; ', array_map(static fn(int $key): string => "k{$key}:v", range(1, 12))) . '}}'];
+        yield 'nested defaults' => [static fn(int $at): string => "{$at} " . str_repeat('{{a; b:', 6) . 'x' . str_repeat('}}', 6)];
+        yield 'long names' => [static fn(int $at): string => "{$at} {{" . str_repeat('k', 200) . ':' . str_repeat('m', 100) . '; ' . str_repeat('o', 300) . ':x}}'];
+        yield 'a long text' => [static fn(int $at): string => "{$at} {{a}} " . str_repeat('t', 3200)];
+        yield 'a text of the longest kept' => [static fn(int $at): string => str_pad("{$at} {{a}}", Records::KEPT_LENGTH, ' ')];
+
+        yield 'placeholders settled from the inside' => [static fn(int $at): string => "{$at} " . str_repeat('{{a; b:{{c; d:{{e}}}}}} ', 2)];
+
+        // Offsets that leave PHP's table at twice what their count needs: a
+        // dense run that grows it, one offset that doubles it, and one far
+        // enough to turn it into a hash of the size it reached.
+        foreach ([16, 32, 64] as $size) {
+            yield "a table of offsets left at {$size} slots" => [static fn(int $at): string => str_pad(str_pad(str_repeat('{', intdiv($size, 2) + 2), $size) . '{{', 4 * $size + 1) . "{{ {$at}"];
+        }
+
+        // Arrays of offsets around the sizes at which PHP grows their table.
+        foreach ([9, 17, 33, 40] as $pairs) {
+            yield "{$pairs} opening pairs" => [static fn(int $at): string => "{$at} " . str_repeat('{{ ', $pairs)];
+        }
+    }
+
+    /** @param \Closure(int): string $shape */
+    #[DataProvider('shapes')]
+    public function testCountsARecordAsHoldingNoLessThanItHolds(\Closure $shape): void
+    {
+        $count = 300;
+        $texts = [];
+
+        for ($at = 0; $at < $count; $at += 1) {
+            $texts[] = $shape($at);
+        }
+
+        Records::admit($shape($count));
+        Records::clear();
+        gc_collect_cycles();
+
+        $before = memory_get_usage();
+
+        foreach ($texts as $text) {
+            Records::admit($text);
+        }
+
+        // A record holds its text, which this test holds too: PHP counts it
+        // once, and a record must count it as its own.
+        $held = memory_get_usage() - $before + array_sum(array_map(static fn(Record $record): int => strlen($record->text), self::table()));
+        [$kept, $counted] = Records::kept();
+
+        self::assertGreaterThan(0, $kept, 'The shape is one a record may hold.');
+        self::assertGreaterThanOrEqual($held, $counted);
+        self::assertLessThanOrEqual(Records::KEPT_BUDGET, $counted);
+    }
+
+    public function testCountsWhatItKeepsWhateverTheCollectorRunsMeanwhile(): void
+    {
+        $parser = new Parser();
+        $ran = 0;
+        $cycle = static function () use ($parser, &$ran): void {
+            $garbage = new class {
+                public ?object $self = null;
+
+                public ?\Closure $then = null;
+
+                public function __destruct()
+                {
+                    ($this->then ?? static fn(): null => null)();
+                }
+            };
+            $garbage->self = $garbage;
+            $garbage->then = static function () use ($parser, &$ran): void {
+                $ran += 1;
+
+                for ($at = 0; $at < 40; $at += 1) {
+                    $parser->resolve("{$ran} in a destructor {{a}}", ['a' => 'A']);
+                }
+
+                Records::admit("{$ran} admitted in a destructor {{a}}");
+            };
+        };
+
+        for ($at = 0; $at < 600; $at += 1) {
+            for ($cycles = 0; $cycles < 20; $cycles += 1) {
+                $cycle();
+            }
+
+            Records::admit("{$at} " . str_repeat('{{a; b:{{c}}}} ', 6));
+            self::assertSame("{$at} A", $parser->resolve("{$at} {{a}}", ['a' => 'A']));
+        }
+
+        gc_collect_cycles();
+
+        self::assertGreaterThan(0, $ran);
+        self::assertSame(array_sum(array_map(static fn(Record $record): int => $record->charge, self::table())), Records::kept()[1]);
+        self::assertLessThanOrEqual(Records::KEPT_BUDGET, Records::kept()[1]);
+    }
+
+    public function testKeepsNothingWhereTheSystemGivesNoRandomBytes(): void
+    {
+        self::assertSame(
+            ['outputs' => ['1 of A'], 'asked' => 1, 'kept' => [0, 0]],
+            self::apart('unseeded', '400', '128M'),
+        );
+    }
+
+    /** @return list<Record> the records kept, the oldest first */
+    private static function table(): array
+    {
+        $table = (new \ReflectionClass(Records::class))->getStaticPropertyValue('table');
+
+        self::assertIsArray($table);
+
+        return array_values(array_filter($table, static fn(mixed $record): bool => $record instanceof Record));
+    }
+}

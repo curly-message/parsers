@@ -13,6 +13,7 @@ use CurlyMessage\Conformance\Set;
 use CurlyMessage\Internal\Intl\Api;
 use CurlyMessage\Internal\Intl\Facility;
 use CurlyMessage\Internal\Intl\Options;
+use CurlyMessage\Internal\Records;
 use CurlyMessage\Props;
 
 /** The pinned set as this suite runs it, and the adapter it runs the set through. */
@@ -110,6 +111,24 @@ final class Pinned
             }
 
             return $answer;
+        });
+    }
+
+    /**
+     * The adapter over messages the process keeps a record of: each message
+     * is read whole and kept before it is resolved, where a record may hold
+     * it, so the resolution starts from what was kept.
+     */
+    public static function recorded(): Adapter
+    {
+        $fresh = self::adapter()->resolve(...);
+
+        return self::adapter()->with(resolve: static function (Resolution $input) use ($fresh): mixed {
+            if (is_string($input->message)) {
+                Records::admit($input->message);
+            }
+
+            return $fresh($input);
         });
     }
 
