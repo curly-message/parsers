@@ -2,8 +2,9 @@
 //! for the requests after them that would build them alike.
 //!
 //! A formatter is built from a locale tag, the numbering system and the
-//! calendar its request names, and what it is for, and from nothing else: the
-//! number, the instant and the zone are handed to it as it formats. So a kept
+//! calendar its request names, and what it is for (a [`Kind`], which holds
+//! every option it is built from), and from nothing else: the number, the
+//! instant and the zone are handed to it as it formats. So a kept
 //! formatter formats as one built afresh would, and a request finds it by
 //! those alone. A thread keeps at most [`FORMATTERS`] of them, built for at
 //! most [`BYTES`] of tags, numbering systems and calendars between them, and
@@ -14,11 +15,15 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use icu_datetime::DateTimeFormatter;
-use icu_datetime::fieldsets::enums::CompositeDateTimeFieldSet;
+use icu_datetime::fieldsets::enums::{CompositeDateTimeFieldSet, CompositeFieldSet};
 use icu_decimal::DecimalFormatter;
+use icu_experimental::dimension::currency::formatter::CurrencyFormatter;
+use icu_experimental::dimension::percent::formatter::PercentFormatter;
+use icu_experimental::relativetime::RelativeTimeFormatter;
 use icu_plurals::PluralRules;
 
 use crate::ecma::Grouping;
+use crate::intl::Unit;
 
 /// The most formatters a thread keeps.
 pub(crate) const FORMATTERS: usize = 16;
@@ -32,7 +37,25 @@ pub(crate) const BYTES: usize = 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Decimal(Grouping),
-    Plural { ordinal: bool },
+    Currency {
+        code: [u8; 3],
+        display: &'static str,
+        accounting: bool,
+    },
+    Percent {
+        grouping: Grouping,
+        explicit_sign: bool,
+    },
+    Relative {
+        style: &'static str,
+        unit: Unit,
+        always: bool,
+    },
+    Plural {
+        ordinal: bool,
+    },
+    /// The date and time styles, which choose the field set, and with it
+    /// whether the formatter shows the zone.
     Date(Option<&'static str>, Option<&'static str>),
 }
 
@@ -70,7 +93,11 @@ impl Probe<'_> {
 pub(crate) enum Formatter {
     Decimal(Rc<DecimalFormatter>),
     Plural(Rc<PluralRules>),
+    Currency(Rc<CurrencyFormatter<DecimalFormatter>>),
+    Percent(Rc<PercentFormatter<DecimalFormatter>>),
+    Relative(Rc<RelativeTimeFormatter>),
     Date(Rc<DateTimeFormatter<CompositeDateTimeFieldSet>>),
+    Zoned(Rc<DateTimeFormatter<CompositeFieldSet>>),
 }
 
 struct Entry {
@@ -278,6 +305,15 @@ mod tests {
                 kind: Kind::Date(None, None),
                 ..kept
             },
+            Probe { kind: EURO, ..kept },
+            Probe {
+                kind: Kind::Percent {
+                    grouping: Grouping::Auto,
+                    explicit_sign: false,
+                },
+                ..kept
+            },
+            Probe { kind: DAYS, ..kept },
         ] {
             assert!(find(&near).is_none(), "{near:?}");
         }
@@ -285,6 +321,70 @@ mod tests {
         keep(&kept, rules());
 
         assert_eq!(held(), (1, 13));
+    }
+
+    const EURO: Kind = currency(*b"EUR", "symbol", false);
+    const DAYS: Kind = relative("long", Unit::Day, false);
+
+    const fn currency(code: [u8; 3], display: &'static str, accounting: bool) -> Kind {
+        Kind::Currency {
+            code,
+            display,
+            accounting,
+        }
+    }
+
+    const fn relative(style: &'static str, unit: Unit, always: bool) -> Kind {
+        Kind::Relative {
+            style,
+            unit,
+            always,
+        }
+    }
+
+    // A kind is told apart by every option its formatter is built from.
+    #[test]
+    fn a_kind_is_found_by_every_option_it_was_built_from() {
+        clear();
+
+        let kinds = [
+            EURO,
+            currency(*b"USD", "symbol", false),
+            currency(*b"EUR", "code", false),
+            currency(*b"EUR", "symbol", true),
+            Kind::Percent {
+                grouping: Grouping::Auto,
+                explicit_sign: false,
+            },
+            Kind::Percent {
+                grouping: Grouping::Never,
+                explicit_sign: false,
+            },
+            Kind::Percent {
+                grouping: Grouping::Auto,
+                explicit_sign: true,
+            },
+            DAYS,
+            relative("short", Unit::Day, false),
+            relative("long", Unit::Hour, false),
+            relative("long", Unit::Day, true),
+            Kind::Date(Some("medium"), Some("long")),
+            Kind::Date(Some("medium"), Some("full")),
+        ];
+
+        for (at, kind) in kinds.iter().enumerate() {
+            let probe = Probe {
+                kind: *kind,
+                ..probe("en")
+            };
+
+            assert!(find(&probe).is_none(), "{kind:?}");
+
+            keep(&probe, rules());
+
+            assert!(find(&probe).is_some(), "{kind:?}");
+            assert_eq!(held().0, at.saturating_add(1));
+        }
     }
 
     #[test]

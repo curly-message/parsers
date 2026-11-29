@@ -9,6 +9,12 @@
   formatted to one or three fraction digits as `1,658,206,780,088,562.3`
   where `{{n}}` wrote `1658206780088562.2` and Node formats `.2`. Both now
   read a double's digits through one choice, the even one at a tie.
+* **`IcuIntl` keeps every kind of formatter it builds.** The formatters of
+  percents, currencies and relative times, and date formatters showing a
+  zone, are kept on each thread beside the others, within the same bounds,
+  each found by every option it is built from. Resolving one of them again
+  takes a third to a half less time than it did. What a message resolves
+  to does not change.
 * **A date reads less where it can.** A `date` no layer configures skips
   the reading of its options, and a date's zone is looked up only where
   its offset needs it and parsed only where the field set shows it: about

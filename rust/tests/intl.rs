@@ -16,8 +16,8 @@ use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex};
 
 use curly_message_parser::{
-    Api, Context, IcuIntl, Level, MAX_NESTING, MAX_REENTRY, ModifierError, ModifierInput, Object,
-    Parser, ReentryLimit, Report, UNEXPRESSIBLE, Value,
+    Api, Context, IcuIntl, Input, Intl, Level, MAX_NESTING, MAX_REENTRY, ModifierError,
+    ModifierInput, Object, Parser, ReentryLimit, Report, Request, UNEXPRESSIBLE, Value,
 };
 
 fn recording() -> (Parser, Arc<Mutex<Vec<&'static str>>>) {
@@ -94,11 +94,11 @@ fn a_number_formats_alike_with_and_without_props_saying_nothing_new() {
     assert!(reports.lock().unwrap().is_empty());
 }
 
-// `IcuIntl` keeps the formatters it built last on each thread. Each request
-// here is resolved twice in a row on one thread, among requests that differ
-// from it in one thing a formatter is built from, past as many as are kept and
-// with a tag longer than is kept, and once on a thread of its own, where
-// nothing is kept yet.
+// `IcuIntl` keeps the formatters it built last on each thread, of every kind.
+// Each request here is resolved twice in a row on one thread, among requests
+// that differ from it in one thing a formatter is built from, past as many as
+// are kept and with a tag longer than is kept, and once on a thread of its
+// own, where nothing is kept yet.
 #[test]
 fn a_request_formats_alike_whatever_the_thread_formatted_before() {
     let date = |options: Object| Object::new().with("date", options);
@@ -108,6 +108,15 @@ fn a_request_formats_alike_whatever_the_thread_formatted_before() {
             .with("dateStyle", "medium")
             .with("timeStyle", "short")
     };
+    let zoned = || {
+        Object::new()
+            .with("dateStyle", "medium")
+            .with("timeStyle", "long")
+    };
+    let currency = |options: Object| Object::new().with("currency", options);
+    let euro = || Object::new().with("currency", "EUR");
+    let percent = || Object::new().with("style", "percent");
+    let ago = |options: Object| Object::new().with("ago", options);
     let long_tag = format!("en-x{}", "-abcdefgh".repeat(120));
     let mut requests: Vec<(String, &str, Object)> = vec![
         ("en".into(), "{{n:number}}", Object::new()),
@@ -186,6 +195,99 @@ fn a_request_formats_alike_whatever_the_thread_formatted_before() {
             date(Object::new().with("timeStyle", "full")),
         ),
         (long_tag, "{{when:date}}", date(short())),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(zoned().with("timeZone", "Asia/Tokyo")),
+        ),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(zoned().with("timeZone", "America/New_York")),
+        ),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(zoned().with("timeZone", "+05:30")),
+        ),
+        ("en".into(), "{{when:date}}", date(zoned())),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(zoned().with("timeStyle", "full")),
+        ),
+        (
+            "en".into(),
+            "{{when:date}}",
+            date(
+                zoned()
+                    .with("timeStyle", "full")
+                    .with("calendar", "japanese"),
+            ),
+        ),
+        ("en".into(), "{{n:currency}}", currency(euro())),
+        ("de".into(), "{{n:currency}}", currency(euro())),
+        (
+            "en".into(),
+            "{{n:currency}}",
+            currency(Object::new().with("currency", "USD")),
+        ),
+        (
+            "en".into(),
+            "{{n:currency}}",
+            currency(euro().with("currencyDisplay", "code")),
+        ),
+        (
+            "en".into(),
+            "{{n:currency}}",
+            currency(euro().with("currencyDisplay", "name")),
+        ),
+        (
+            "en".into(),
+            "{{m:currency}}",
+            currency(euro().with("currencySign", "accounting")),
+        ),
+        ("en".into(), "{{m:currency}}", currency(euro())),
+        (
+            "en".into(),
+            "{{n:currency}}",
+            currency(euro().with("numberingSystem", "arab")),
+        ),
+        (
+            "en".into(),
+            "{{n:number}}",
+            number(percent().with("signDisplay", "always")),
+        ),
+        (
+            "en".into(),
+            "{{n:number}}",
+            number(percent().with("useGrouping", false)),
+        ),
+        ("de".into(), "{{n:number}}", number(percent())),
+        ("en".into(), "{{days:ago}}", Object::new()),
+        ("en".into(), "{{hours:ago}}", Object::new()),
+        ("de".into(), "{{days:ago}}", Object::new()),
+        (
+            "en".into(),
+            "{{days:ago}}",
+            ago(Object::new().with("style", "short")),
+        ),
+        (
+            "en".into(),
+            "{{days:ago}}",
+            ago(Object::new().with("style", "narrow")),
+        ),
+        (
+            "en".into(),
+            "{{yesterday:ago}}",
+            ago(Object::new().with("numeric", "always")),
+        ),
+        ("en".into(), "{{yesterday:ago}}", Object::new()),
+        (
+            "en".into(),
+            "{{days:ago}}",
+            ago(Object::new().with("numberingSystem", "arab")),
+        ),
     ];
 
     for tag in [
@@ -197,8 +299,12 @@ fn a_request_formats_alike_whatever_the_thread_formatted_before() {
 
     let payload = Object::new()
         .with("n", 1234.5678)
+        .with("m", -1234.5678)
         .with("c", 2)
-        .with("when", "2024-03-05T22:45:00Z");
+        .with("when", "2024-03-05T22:45:00Z")
+        .with("days", -259_200_000)
+        .with("hours", -7_200_000)
+        .with("yesterday", -86_400_000);
     let resolve = |(tag, message, props): &(String, &str, Object)| {
         let (parser, reports) = recording();
         let context = Context::new().payload(&payload).locale(tag).props(props);
@@ -234,6 +340,19 @@ fn a_request_formats_alike_whatever_the_thread_formatted_before() {
     assert_eq!(afresh[13], "Mar 5, 2024, 5:45\u{202f}PM");
     assert_eq!(afresh[14], "Mar 6, 2024, 4:15\u{202f}AM");
     assert_eq!(afresh[19], afresh[11]);
+    assert_eq!(afresh[20], "Mar 6, 2024, 7:45:00\u{202f}AM GMT+9");
+    assert_eq!(afresh[21], "Mar 5, 2024, 5:45:00\u{202f}PM EST");
+    assert_eq!(afresh[22], "Mar 6, 2024, 4:15:00\u{202f}AM GMT+5:30");
+    assert_eq!(afresh[23], "Mar 5, 2024, 10:45:00\u{202f}PM UTC");
+    assert_eq!(afresh[26], "\u{20ac}1,234.57");
+    assert_eq!(afresh[31], "(\u{20ac}1,234.57)");
+    assert_eq!(afresh[32], "-\u{20ac}1,234.57");
+    assert_eq!(afresh[34], "+123,456.78%");
+    assert_eq!(afresh[35], "123456.78%");
+    assert_eq!(afresh[37], "3 days ago");
+    assert_eq!(afresh[38], "2 hours ago");
+    assert_eq!(afresh[42], "1 day ago");
+    assert_eq!(afresh[43], "yesterday");
 }
 
 #[test]
@@ -380,6 +499,26 @@ fn a_request_the_facility_refuses_takes_the_chain() {
         std::mem::take(&mut *reports.lock().unwrap()),
         vec!["failed-modifier"; 4]
     );
+}
+
+// A request with a tag that is no locale and a number that is not finite is
+// refused for its tag, in every style, as Node refuses it.
+#[test]
+fn a_request_is_refused_for_its_tag_before_its_number() {
+    for style in ["decimal", "percent", "currency"] {
+        let options = Object::new().with("style", style).with("currency", "EUR");
+        let refusal = |number: f64| {
+            IcuIntl::new()
+                .format(
+                    "not a tag",
+                    &Request::new(Api::NumberFormat, &options, Input::Number(number)),
+                )
+                .unwrap_err()
+                .to_string()
+        };
+
+        assert_eq!(refusal(f64::NAN), refusal(1.0), "{style}");
+    }
 }
 
 // Section 11.2: a property the facility cannot express formats with what it
