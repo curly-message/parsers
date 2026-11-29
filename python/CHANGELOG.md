@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+* **An Intl modifier whose layers compose no props for it reads its request
+  once for the process**, not once per resolution: the request is decided by
+  the props alone and nothing writes it once read, so one is kept for each of
+  `number`, `currency`, `date`, `plural` and `ordinal` (`{{n:number}}`: about
+  37 µs to 27 µs). What a message resolves to and what it reports do not
+  change.
+
 ## 1.0.1
 
 * **A parser keeps what a message's text settles across its resolutions**:

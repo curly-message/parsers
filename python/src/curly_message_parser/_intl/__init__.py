@@ -72,6 +72,17 @@ def _shown_digits(props: Mapping[str, object]) -> dict[str, object]:
     return {**props, "maximumFractionDigits": _js_value(widened)}
 
 
+_UNCONFIGURED: Final[dict[object, object]] = {}
+"""What each request reads of props that hold nothing, one answer per read, kept for the process.
+
+Nothing writes an answer once it is read: ``offer`` records a copy of the
+options, and a spec's attributes are set by its constructor alone. So one
+answer serves every resolution, on every thread, whose layers compose
+nothing for the modifier; the reads are this module's few functions, so it
+holds at most one entry for each.
+"""
+
+
 def _prepared(config: ModifierInput, read: Callable[[Mapping[str, object]], _Read]) -> _Read:
     # What a request reads of the props is decided by them alone, and the walk
     # hands every placeholder over the same layers one composition of them,
@@ -81,7 +92,14 @@ def _prepared(config: ModifierInput, read: Callable[[Mapping[str, object]], _Rea
         return read(config.props)
     found = kept.get(read, MISSING)
     if found is MISSING:
-        found = kept[read] = read(config.props)
+        props = config.props
+        if props:
+            found = read(props)
+        else:
+            found = _UNCONFIGURED.get(read, MISSING)
+            if found is MISSING:
+                found = _UNCONFIGURED[read] = read(props)
+        kept[read] = found
     return cast("_Read", found)
 
 

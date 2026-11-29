@@ -947,6 +947,45 @@ def test_the_props_of_a_request_are_read_once_for_the_placeholders_they_compose_
     assert resolved(message, empty, **props) == (output * 3, reported * 3, once)
 
 
+@pytest.mark.parametrize(
+    ("modifier", "props"),
+    [
+        ("number", {"number": {"minimumFractionDigits": 3}}),
+        ("plural; one:A; other:B", {"number": {"minimumFractionDigits": 3}}),
+        ("ordinal; two:A; other:B", {"ordinal": {"minimumIntegerDigits": 3}}),
+        ("currency", {"currency": {"currency": "USD"}}),
+        ("date", {"date": {"timeZone": "UTC"}}),
+    ],
+)
+def test_a_request_over_no_props_is_read_once_for_the_process(
+    modifier: str, props: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    intl = importlib.import_module("curly_message_parser._intl")
+    made: list[object] = []
+    request = intl._request
+
+    def spy(spec: Callable[..., object], options: dict[str, object]) -> object:
+        made.append(spec)
+        return request(spec, options)
+
+    message = f"{{{{v:{modifier}}}}}"
+    first = resolve(message, {"v": 2})
+    monkeypatch.setattr(intl, "_request", spy)
+    assert [resolve(message, {"v": 2}) for _ in range(3)] == [first] * 3
+    assert made == []
+    # Props that configure the modifier are read for each resolution.
+    for _ in range(3):
+        resolve(message, {"v": 2}, **props)
+    assert len(made) == 3
+
+
+def test_a_request_kept_for_the_process_is_recorded_as_a_copy() -> None:
+    made = requests("{{v:number}}", {"v": 2})
+    made[0]["options"]["maximumFractionDigits"] = 9
+    assert resolve("{{v:number}}", {"v": 2.125}) == ("2.13", [])
+    assert requests("{{v:number}}", {"v": 2})[0]["options"] == {"maximumFractionDigits": 2}
+
+
 def requests(message: str, payload: dict[str, Any], **props: dict[str, Any]) -> list[Any]:
     with record() as made:
         resolve(message, payload, **props)
