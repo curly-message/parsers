@@ -2,7 +2,7 @@
 //! list `golden.mjs` performs on Node:
 //!
 //! ```text
-//! cargo run -p curly-message-conformance --bin requests | node conformance/golden.mjs > conformance/set/golden-4.2.0.json
+//! cargo run -p curly-message-conformance --bin requests | node conformance/golden.mjs > conformance/set/golden-4.3.0.json
 //! ```
 
 use std::collections::HashSet;

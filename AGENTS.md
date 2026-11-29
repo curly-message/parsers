@@ -471,7 +471,7 @@ The rules of `js/` above hold here, in their Rust form:
   `conformance.rs` for the set and the audit.
 - With `intl`, the set and the audit run twice: on the requests the parser
   exposes, and on the text, against Node's answers recorded in
-  `conformance/set/golden-4.2.0.json`. `CURLY_EXPECT_INTL` holds a leg to the
+  `conformance/set/golden-4.3.0.json`. `CURLY_EXPECT_INTL` holds a leg to the
   level it means to test.
 - The Packaged job of `tests-cargo.yml` tests the `.crate` a release ships:
   its own tests from the unpacked archive, and `tests/` in a project that

@@ -91,7 +91,7 @@ struct RawAnswer {
     error: Option<String>,
 }
 
-const RECORDED: &str = include_str!("../set/golden-4.2.0.json");
+const RECORDED: &str = include_str!("../set/golden-4.3.0.json");
 
 fn options_or_empty(options: &Value) -> Value {
     match options {

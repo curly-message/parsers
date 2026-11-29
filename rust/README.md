@@ -570,7 +570,7 @@ resolution resolves.
 
 The specification is normative: where this implementation and the
 specification disagree, this implementation is wrong. The specification's
-conformance set holds it to that. The set's release 4.2.0 is vendored in the
+conformance set holds it to that. The set's release 4.3.0 is vendored in the
 repository, as the archive attached to that release, checked against its
 digest before it is read, and
 `cargo test -p curly-message-parser` runs its cases through the adapter of
@@ -579,9 +579,9 @@ each reading below, the cases the table counts as left out aside:
 
 | Level | Cases | Without `intl` | With `intl` |
 | --- | --- | --- | --- |
-| Core | 479, 16 of them built from the limits | 479 passed | 479 passed |
+| Core | 484, 16 of them built from the limits | 484 passed | 484 passed |
 | Extensions | 70, 8 of them built from the bound on counted reads | 59 passed, 11 left out | 59 passed, 11 left out |
-| Intl | 219 | left out: the parser claims no Intl level | 215 passed, 4 left out |
+| Intl | 222 | left out: the parser claims no Intl level | 218 passed, 4 left out |
 | The tree of `CST.md` | 44 | 44 passed | 44 passed |
 
 The adapter states what the runner builds and leaves out by. It states a
@@ -614,7 +614,7 @@ ways with `intl`, and passes on both. On the first, the parser exposes the
 requests it made and each is compared with the one the case states: the
 facility, the properties and the input. On the second, the output is held to
 the text Node 22.23.5 (ICU 78.3, CLDR 48.0) made of the case's request,
-recorded in `conformance/set/golden-4.2.0.json` by `conformance/golden.mjs`.
+recorded in `conformance/set/golden-4.3.0.json` by `conformance/golden.mjs`.
 Of the set's requests that `IcuIntl` can express, one is spelled otherwise
 by ICU4X than by V8: in
 `intl/date-layers-compose`, CLDR writes a narrow no-break space before `AM`,

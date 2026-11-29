@@ -186,6 +186,31 @@
       }
     },
     {
+      "name": "intl/number-is-a-double",
+      "locale": "en",
+      "api": "NumberFormat",
+      "options": {
+        "maximumFractionDigits": 2
+      },
+      "input": 9007199254740992,
+      "answer": {
+        "text": "9,007,199,254,740,992"
+      }
+    },
+    {
+      "name": "intl/currency-product-is-a-double",
+      "locale": "en",
+      "api": "NumberFormat",
+      "options": {
+        "style": "currency",
+        "currency": "USD"
+      },
+      "input": 12345679764197524,
+      "answer": {
+        "text": "$12,345,679,764,197,524.00"
+      }
+    },
+    {
       "name": "intl/date-digits-are-a-timestamp",
       "locale": "en",
       "api": "DateTimeFormat",

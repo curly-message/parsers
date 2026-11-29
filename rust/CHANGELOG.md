@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1 (Unreleased)
+
+* **The suite runs the conformance set 4.3.0**, vendored with its digest,
+  and the text reading holds its requests to Node's answers recorded in
+  `conformance/set/golden-4.3.0.json`. The set pins that a number is a
+  double (section 4 of the specification) in the numeric comparisons, the
+  number key of `plural` and the number a formatting modifier is handed.
+  What a message resolves to does not change.
+
 ## 1.0.0
 
 * **First release.** Implements `curly-message-3`: Core and Extensions, and

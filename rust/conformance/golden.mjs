@@ -3,7 +3,7 @@
 // text reading, and the requests of `IcuIntl`'s parity test:
 //
 //   cargo run -p curly-message-conformance --bin requests \
-//     | node conformance/golden.mjs > conformance/set/golden-4.2.0.json
+//     | node conformance/golden.mjs > conformance/set/golden-4.3.0.json
 //   node conformance/golden.mjs < tests/intl/requests.json > tests/intl/golden.json
 //
 // Each request is performed as the JavaScript runner's `format()` performs
