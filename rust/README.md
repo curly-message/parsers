@@ -220,15 +220,14 @@ hands it each one with the locale as the caller wrote it.
   data, aliases or fallback differ from another host's,
   `IcuIntl` answers as ICU4X does, and its output differs by locale data
   alone (section 11.2).
-* **Formatters are kept.** Each thread keeps the decimal formatters, plural
-  rules and date formatters without a zone that `IcuIntl` built last, at
-  most 16 of them, built for at most 1 KiB of locale tags, numbering systems
-  and calendars between them, and lets go of the one used longest ago
-  first; a request whose tag, numbering system and calendar come to more
-  than 1 KiB together keeps nothing. A request for what one of them was
-  built for formats with it, and reads no locale data, so ICU4X logs
-  nothing for it again. A date formatter showing a zone, and a
-  percent or currency formatter, is built at each request.
+* **Formatters are kept.** Each thread keeps the formatters `IcuIntl` built
+  last, of numbers, percents, currencies, plural rules, dates and relative
+  times, at most 16 of them, built for at most 1 KiB of locale tags,
+  numbering systems and calendars between them, and lets go of the one used
+  longest ago first; a request whose tag, numbering system and calendar come
+  to more than 1 KiB together keeps nothing. A request for what one of them
+  was built for formats with it, and reads no locale data, so ICU4X logs
+  nothing for it again.
 * **Dates** are read as a timestamp first, as section 11.2 orders it, and
   otherwise by this grammar: `YYYY[-MM[-DD]]`, or `+YYYYYY[-MM[-DD]]` or
   `-YYYYYY[-MM[-DD]]`; then optionally `T`, `t` or one space and

@@ -6,7 +6,7 @@ use fixed_decimal::{
 };
 use icu_datetime::DateTimeFormatter;
 use icu_datetime::fieldsets::enums::{
-    CompositeDateTimeFieldSet, DateAndTimeFieldSet, DateFieldSet, TimeFieldSet,
+    CompositeDateTimeFieldSet, CompositeFieldSet, DateAndTimeFieldSet, DateFieldSet, TimeFieldSet,
 };
 use icu_datetime::fieldsets::{T, YMD, YMDE, YMDET, YMDT, zone};
 use icu_datetime::options::{Length, TimePrecision, YearStyle};
@@ -48,14 +48,14 @@ use kept::{Formatter, Kind, Probe};
 /// is refused. What ICU4X cannot express is listed in [`UNEXPRESSIBLE`]: a
 /// request naming it formats with what is expressed.
 ///
-/// Each thread keeps the decimal formatters, plural rules and date formatters
-/// without a zone it built last, at most 16 of them, built for at most 1 KiB
-/// of locale tags, numbering systems and calendars between them, and lets go
-/// of the one used longest ago first; a request whose tag, numbering system
-/// and calendar come to more than 1 KiB together keeps nothing. A request for
-/// what one of them was built for formats with it, as one built afresh would
-/// format. The facility itself holds nothing, and is `Send`, `Sync` and
-/// `Copy`.
+/// Each thread keeps the formatters it built last, of numbers, percents,
+/// currencies, plural rules, dates and relative times, at most 16 of them,
+/// built for at most 1 KiB of locale tags, numbering systems and calendars
+/// between them, and lets go of the one used longest ago first; a request
+/// whose tag, numbering system and calendar come to more than 1 KiB together
+/// keeps nothing. A request for what one of them was built for formats with
+/// it, as one built afresh would format. The facility itself holds nothing,
+/// and is `Send`, `Sync` and `Copy`.
 ///
 /// ```
 /// use curly_message_parser::{Context, IcuIntl, Object, Parser};
@@ -383,25 +383,12 @@ fn sign_display(sign: ecma::Sign) -> SignDisplay {
 
 #[inline(never)]
 fn format_number(tag: &str, read: &NumberOptions, number: f64) -> Result<String, Refusal> {
-    let probe = Probe {
+    let probe = |kind| Probe {
         tag,
         numbering_system: read.numbering_system.as_deref(),
         calendar: None,
-        kind: Kind::Decimal(read.grouping),
+        kind,
     };
-    let decimal_style = matches!(read.style, Style::Decimal | Style::Unit);
-
-    if decimal_style && let Some(Formatter::Decimal(formatter)) = kept::find(&probe) {
-        let mut value = decimal(number)?;
-
-        round(&mut value, &read.digits);
-        value.apply_sign_display(sign_display(read.sign));
-
-        return Ok(formatter.format(&value).to_string());
-    }
-
-    let locale = parse_locale(tag, read.numbering_system.as_deref(), None)?;
-    let mut value = decimal(number)?;
     let grouping = match read.grouping {
         Grouping::Auto => GroupingStrategy::Auto,
         Grouping::Always => GroupingStrategy::Always,
@@ -409,69 +396,137 @@ fn format_number(tag: &str, read: &NumberOptions, number: f64) -> Result<String,
         Grouping::Never => GroupingStrategy::Never,
     };
 
-    if let Style::Currency {
-        code,
-        display,
-        accounting,
-    } = &read.style
-    {
-        let code = CurrencyType::try_from_str(code).map_err(refused)?;
-        let usage = if *accounting {
-            CurrencyUsage::Accounting
-        } else {
-            CurrencyUsage::Standard
-        };
-        let prefs = (&locale).into();
+    match &read.style {
+        Style::Decimal | Style::Unit => {
+            let probe = probe(Kind::Decimal(read.grouping));
+            let rounded = || {
+                let mut value = decimal(number)?;
 
-        value.apply_sign_display(sign_display(read.sign));
+                round(&mut value, &read.digits);
+                value.apply_sign_display(sign_display(read.sign));
 
-        let formatter = match *display {
-            "code" => CurrencyFormatter::try_new_code(prefs, code, usage.into()),
-            "narrowSymbol" => CurrencyFormatter::try_new_symbol_narrow(prefs, code, usage.into()),
-            "name" => CurrencyFormatter::try_new_name(prefs, code),
-            _ => CurrencyFormatter::try_new_symbol(prefs, code, usage.into()),
+                Ok::<_, Refusal>(value)
+            };
+
+            if let Some(Formatter::Decimal(formatter)) = kept::find(&probe) {
+                return Ok(formatter.format(&rounded()?).to_string());
+            }
+
+            let locale = parse_locale(tag, read.numbering_system.as_deref(), None)?;
+            let value = rounded()?;
+            let formatter =
+                DecimalFormatter::try_new((&locale).into(), grouping.into()).map_err(refused)?;
+            let formatted = formatter.format(&value).to_string();
+
+            kept::keep(&probe, Formatter::Decimal(Rc::new(formatter)));
+
+            Ok(formatted)
         }
-        .map_err(refused)?;
+        Style::Currency {
+            code,
+            display,
+            accounting,
+        } => {
+            let mut key = [0; 3];
 
-        return Ok(formatter.format_fixed_decimal(&value).to_string());
+            key.iter_mut()
+                .zip(code.bytes())
+                .for_each(|(slot, byte)| *slot = byte);
+
+            let probe = probe(Kind::Currency {
+                code: key,
+                display,
+                accounting: *accounting,
+            });
+            let signed = || {
+                let mut value = decimal(number)?;
+
+                value.apply_sign_display(sign_display(read.sign));
+
+                Ok::<_, Refusal>(value)
+            };
+
+            if let Some(Formatter::Currency(formatter)) = kept::find(&probe) {
+                return Ok(formatter.format_fixed_decimal(&signed()?).to_string());
+            }
+
+            let locale = parse_locale(tag, read.numbering_system.as_deref(), None)?;
+            let value = signed()?;
+            let code = CurrencyType::try_from_str(code).map_err(refused)?;
+            let usage = if *accounting {
+                CurrencyUsage::Accounting
+            } else {
+                CurrencyUsage::Standard
+            };
+            let prefs = (&locale).into();
+            let formatter = match *display {
+                "code" => CurrencyFormatter::try_new_code(prefs, code, usage.into()),
+                "narrowSymbol" => {
+                    CurrencyFormatter::try_new_symbol_narrow(prefs, code, usage.into())
+                }
+                "name" => CurrencyFormatter::try_new_name(prefs, code),
+                _ => CurrencyFormatter::try_new_symbol(prefs, code, usage.into()),
+            }
+            .map_err(refused)?;
+            let formatted = formatter.format_fixed_decimal(&value).to_string();
+
+            kept::keep(&probe, Formatter::Currency(Rc::new(formatter)));
+
+            Ok(formatted)
+        }
+        Style::Percent => {
+            // The percent pattern shows a plus sign only where it is asked
+            // to, and writes the number without its sign, except a plus sign,
+            // which would then show twice.
+            let signed = decimal(number).map(|mut value| {
+                value.multiply_pow10(2);
+                round(&mut value, &read.digits);
+                value.apply_sign_display(sign_display(read.sign));
+
+                let explicit_sign = value.sign == Sign::Positive;
+
+                if explicit_sign {
+                    value.sign = Sign::None;
+                }
+
+                (value, explicit_sign)
+            });
+            let percent = |explicit_sign| {
+                probe(Kind::Percent {
+                    grouping: read.grouping,
+                    explicit_sign,
+                })
+            };
+
+            if let Ok((value, explicit_sign)) = &signed
+                && let Some(Formatter::Percent(formatter)) = kept::find(&percent(*explicit_sign))
+            {
+                return Ok(formatter.format(value).to_string());
+            }
+
+            let locale = parse_locale(tag, read.numbering_system.as_deref(), None)?;
+            let (value, explicit_sign) = signed?;
+            let probe = percent(explicit_sign);
+            let decimal_formatter =
+                DecimalFormatter::try_new((&locale).into(), grouping.into()).map_err(refused)?;
+            let display = if explicit_sign {
+                Display::ExplicitSign
+            } else {
+                Display::Standard
+            };
+            let formatter = PercentFormatter::try_new_with_decimal_formatter(
+                (&locale).into(),
+                decimal_formatter,
+                display.into(),
+            )
+            .map_err(refused)?;
+            let formatted = formatter.format(&value).to_string();
+
+            kept::keep(&probe, Formatter::Percent(Rc::new(formatter)));
+
+            Ok(formatted)
+        }
     }
-
-    if read.style == Style::Percent {
-        value.multiply_pow10(2);
-    }
-
-    round(&mut value, &read.digits);
-    value.apply_sign_display(sign_display(read.sign));
-
-    let formatter =
-        DecimalFormatter::try_new((&locale).into(), grouping.into()).map_err(refused)?;
-
-    if decimal_style {
-        let formatted = formatter.format(&value).to_string();
-
-        kept::keep(&probe, Formatter::Decimal(Rc::new(formatter)));
-
-        return Ok(formatted);
-    }
-
-    // The percent pattern shows a plus sign only where it is asked to, and
-    // writes the number without its sign, except a plus sign, which would
-    // then show twice.
-    let display = if value.sign == Sign::Positive {
-        value.sign = Sign::None;
-
-        Display::ExplicitSign
-    } else {
-        Display::Standard
-    };
-    let formatter = PercentFormatter::try_new_with_decimal_formatter(
-        (&locale).into(),
-        formatter,
-        display.into(),
-    )
-    .map_err(refused)?;
-
-    Ok(formatter.format(&value).to_string())
 }
 
 // The digits `Intl.RelativeTimeFormat` shows a count with: its number
@@ -505,16 +560,35 @@ fn format_relative(
     count: f64,
     unit: Unit,
 ) -> Result<String, Refusal> {
-    let locale = parse_locale(tag, read.numbering_system.as_deref(), None)?;
-    let mut value = decimal(count)?;
+    let probe = Probe {
+        tag,
+        numbering_system: read.numbering_system.as_deref(),
+        calendar: None,
+        kind: Kind::Relative {
+            style: read.style,
+            unit,
+            always: read.always,
+        },
+    };
+    let counted = || {
+        let mut value = decimal(count)?;
 
-    round(&mut value, &COUNT_DIGITS);
+        round(&mut value, &COUNT_DIGITS);
 
-    // Where words are allowed, zero is "now" on either side of it.
-    if !read.always && value.absolute.is_zero() {
-        value.sign = Sign::None;
+        // Where words are allowed, zero is "now" on either side of it.
+        if !read.always && value.absolute.is_zero() {
+            value.sign = Sign::None;
+        }
+
+        Ok::<_, Refusal>(value)
+    };
+
+    if let Some(Formatter::Relative(formatter)) = kept::find(&probe) {
+        return Ok(formatter.format(counted()?).to_string());
     }
 
+    let locale = parse_locale(tag, read.numbering_system.as_deref(), None)?;
+    let value = counted()?;
     let formatter_options = RelativeTimeFormatterOptions::default().with_numeric(if read.always {
         Numeric::Always
     } else {
@@ -578,8 +652,11 @@ fn format_relative(
         ),
     )
     .map_err(refused)?;
+    let formatted = formatter.format(value).to_string();
 
-    Ok(formatter.format(value).to_string())
+    kept::keep(&probe, Formatter::Relative(Rc::new(formatter)));
+
+    Ok(formatted)
 }
 
 // The milliseconds jiff's time zone rules reach, and the 400-year cycle the
@@ -649,13 +726,10 @@ fn format_date(tag: &str, read: &DateOptions, time: f64) -> Result<String, Refus
         calendar: read.calendar.as_deref(),
         kind: Kind::Date(read.date_style, read.time_style),
     };
-    let kept = match kept::find(&probe) {
-        Some(Formatter::Date(formatter)) => Some(formatter),
-        _ => None,
-    };
+    let kept = kept::find(&probe);
     let locale = match kept {
-        Some(_) => Locale::UNKNOWN,
-        None => parse_locale(
+        Some(Formatter::Date(_) | Formatter::Zoned(_)) => Locale::UNKNOWN,
+        _ => parse_locale(
             tag,
             read.numbering_system.as_deref(),
             read.calendar.as_deref(),
@@ -677,13 +751,13 @@ fn format_date(tag: &str, read: &DateOptions, time: f64) -> Result<String, Refus
         }
     };
 
-    // A formatter of a composite field set takes no zone, so the one kept
-    // for a request formats the instant in whatever zone the next names.
+    // A formatter takes the instant and the zone as it formats, so the one
+    // kept for a request formats them in whatever zone the next names.
     macro_rules! composite {
         ($set:expr) => {
             match kept {
-                Some(formatter) => Ok(formatter.format(&date_time).to_string()),
-                None => DateTimeFormatter::try_new(prefs, $set).map(|formatter| {
+                Some(Formatter::Date(formatter)) => Ok(formatter.format(&date_time).to_string()),
+                _ => DateTimeFormatter::try_new(prefs, $set).map(|formatter| {
                     let formatted = formatter.format(&date_time).to_string();
 
                     kept::keep(&probe, Formatter::Date(Rc::new(formatter)));
@@ -695,8 +769,16 @@ fn format_date(tag: &str, read: &DateOptions, time: f64) -> Result<String, Refus
 
     macro_rules! zoned {
         ($set:expr) => {
-            DateTimeFormatter::try_new(prefs, $set)
-                .map(|formatter| formatter.format(&zoned()).to_string())
+            match kept {
+                Some(Formatter::Zoned(formatter)) => Ok(formatter.format(&zoned()).to_string()),
+                _ => DateTimeFormatter::try_new(prefs, $set).map(|formatter| {
+                    let formatter = formatter.cast_into_fset::<CompositeFieldSet>();
+                    let formatted = formatter.format(&zoned()).to_string();
+
+                    kept::keep(&probe, Formatter::Zoned(Rc::new(formatter)));
+                    formatted
+                }),
+            }
         };
     }
 
