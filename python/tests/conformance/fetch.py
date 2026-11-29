@@ -1,6 +1,6 @@
 """Fetch a release of the conformance set beside this file, refused unless its digest is stated.
 
-    python tests/conformance/fetch.py 4.2.0 <the SHA-256 the release notes state>
+    python tests/conformance/fetch.py 4.3.0 <the SHA-256 the release notes state>
 
 The archive is written here as the release attached it, and nothing else is:
 the suite reads it in place. A bump is that archive and the ``PIN`` line of
