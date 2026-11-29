@@ -1,6 +1,6 @@
 # Changelog
 
-### 3.2.2 (Unreleased)
+## 3.2.2
 
 * **`eq`'s table of option keys lives with the placeholder it describes.**
   The lowercased keys `eq` compares against were kept in a table of the
