@@ -1,3 +1,5 @@
+use std::fmt::{self, Write as _};
+
 use crate::convert::display;
 use crate::scan::is_blank;
 use crate::value::Value;
@@ -54,11 +56,9 @@ pub fn to_js_string(number: f64) -> String {
         return (number as i64).to_string();
     }
 
-    let scientific = format!("{:e}", number.abs());
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let exponent: i64 = exponent.parse().unwrap_or(0);
-    let digits = even_at_a_tie(number.abs(), digits, exponent);
+    let shortest = Shortest::of(number);
+    let digits = shortest.digits();
+    let exponent = shortest.exponent;
     // `k` digits with the decimal point after the `n`th, as ECMAScript names
     // them.
     let k = digits.len() as i64;
@@ -76,7 +76,7 @@ pub fn to_js_string(number: f64) -> String {
     }
 
     if k <= n && n <= 21 {
-        text.push_str(&digits);
+        text.push_str(digits);
         zeros(&mut text, n - k);
     } else if 0 < n && n <= 21 {
         let (whole, fraction) = digits.split_at(usize::try_from(n).unwrap_or(0).min(digits.len()));
@@ -87,7 +87,7 @@ pub fn to_js_string(number: f64) -> String {
     } else if -6 < n && n <= 0 {
         text.push_str("0.");
         zeros(&mut text, -n);
-        text.push_str(&digits);
+        text.push_str(digits);
     } else {
         let (first, rest) = digits.split_at(1.min(digits.len()));
 
@@ -106,51 +106,150 @@ pub fn to_js_string(number: f64) -> String {
     text
 }
 
-// Of two shortest digit strings equally close to the double, ECMAScript's
-// `Number::toString` takes the even one, where Rust's `{:e}` takes the upper.
-// They tie only where the double's exact decimal expansion is the shortest
-// digits and one more, a 5; that expansion is read off the double exactly,
-// and the even string is taken where it reads back as the double.
-fn even_at_a_tie(number: f64, digits: String, exponent: i64) -> String {
-    let Some(exact) = exact_digits(number) else {
-        return digits;
-    };
+// Text written on the stack, up to `N` bytes; a write past them fails.
+pub(crate) struct StackText<const N: usize> {
+    bytes: [u8; N],
+    len: usize,
+}
 
-    // Decided before anything is allocated, since most numbers written, the
-    // integers and short decimals, are their own shortest digits.
-    let one_digit_more = exact
-        .checked_ilog10()
-        .and_then(|log| usize::try_from(log).ok())
-        == Some(digits.len());
-
-    if !one_digit_more || exact.checked_rem(10) != Some(5) {
-        return digits;
+impl<const N: usize> StackText<N> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            bytes: [0; N],
+            len: 0,
+        }
     }
 
-    let truncated = exact.checked_div(10).unwrap_or(0);
-    let even = if truncated.checked_rem(2) == Some(0) {
-        Some(truncated)
-    } else {
-        truncated.checked_add(1)
-    };
-    let shortest = digits.parse::<u128>().ok();
-    let is_candidate = shortest == Some(truncated) || shortest == truncated.checked_add(1);
-    let places = i64::try_from(digits.len())
-        .ok()
-        .and_then(|k| exponent.checked_sub(k)?.checked_add(1));
+    pub(crate) fn as_str(&self) -> &str {
+        self.bytes
+            .get(..self.len)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .unwrap_or("")
+    }
+}
 
-    match (even, places) {
-        (Some(even), Some(places)) if is_candidate && shortest != Some(even) => {
-            let even = even.to_string();
+impl<const N: usize> fmt::Write for StackText<N> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = self.len.checked_add(text.len()).ok_or(fmt::Error)?;
 
-            if even.len() == digits.len() && format!("{even}e{places}").parse::<f64>() == Ok(number)
-            {
-                even
-            } else {
-                digits
-            }
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(text.as_bytes());
+        self.len = end;
+
+        Ok(())
+    }
+}
+
+// The shortest digits that read back as a finite double's magnitude, as
+// ECMAScript's `Number::toString` chooses them, and the decimal exponent of
+// the first: what the ordinary string conversion lays out and what the Intl
+// level formats, so the two never read a double as different decimals.
+pub(crate) struct Shortest {
+    digits: [u8; 17],
+    len: usize,
+    pub(crate) exponent: i64,
+}
+
+impl Shortest {
+    pub(crate) fn of(number: f64) -> Self {
+        let mut scientific = StackText::<32>::new();
+        // The longest a double's magnitude writes, `1.2345678901234567e-308`,
+        // fits.
+        let _ = write!(scientific, "{:e}", number.abs());
+        let text = scientific.as_str();
+        let (mantissa, exponent) = text.split_once('e').unwrap_or((text, "0"));
+        let mut shortest = Self {
+            digits: [b'0'; 17],
+            len: 0,
+            exponent: exponent.parse().unwrap_or(0),
+        };
+
+        for digit in mantissa.bytes().filter(u8::is_ascii_digit) {
+            shortest.push(digit);
         }
-        _ => digits,
+
+        shortest.even_at_a_tie(number.abs());
+
+        shortest
+    }
+
+    pub(crate) fn digits(&self) -> &str {
+        self.digits
+            .get(..self.len)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .unwrap_or("")
+    }
+
+    // The decimal exponent of the last digit.
+    pub(crate) fn places(&self) -> i64 {
+        i64::try_from(self.len)
+            .ok()
+            .and_then(|k| self.exponent.checked_sub(k)?.checked_add(1))
+            .unwrap_or(0)
+    }
+
+    fn push(&mut self, digit: u8) {
+        if let Some(slot) = self.digits.get_mut(self.len) {
+            *slot = digit;
+            self.len = self.len.saturating_add(1);
+        }
+    }
+
+    // Of two shortest digit strings equally close to the double, ECMAScript's
+    // `Number::toString` takes the even one, where Rust's `{:e}` takes the
+    // upper. They tie only where the double's exact decimal expansion is the
+    // shortest digits and one more, a 5; that expansion is read off the
+    // double exactly, and the even string is taken where it reads back as the
+    // double.
+    fn even_at_a_tie(&mut self, number: f64) {
+        let Some(exact) = exact_digits(number) else {
+            return;
+        };
+
+        // Decided first, since most numbers written, the integers and short
+        // decimals, are their own shortest digits.
+        let one_digit_more = exact
+            .checked_ilog10()
+            .and_then(|log| usize::try_from(log).ok())
+            == Some(self.len);
+
+        if !one_digit_more || exact.checked_rem(10) != Some(5) {
+            return;
+        }
+
+        let truncated = exact.checked_div(10).unwrap_or(0);
+        let even = if truncated.checked_rem(2) == Some(0) {
+            Some(truncated)
+        } else {
+            truncated.checked_add(1)
+        };
+        let shortest = self.digits().parse::<u128>().ok();
+        let is_candidate = shortest == Some(truncated) || shortest == truncated.checked_add(1);
+
+        let Some(even) = even.filter(|&even| is_candidate && shortest != Some(even)) else {
+            return;
+        };
+        let mut written = StackText::<40>::new();
+
+        if write!(written, "{even}").is_err() || written.len != self.len {
+            return;
+        }
+
+        let mut candidate = StackText::<48>::new();
+
+        if write!(candidate, "{even}e{}", self.places()).is_err()
+            || candidate.as_str().parse::<f64>() != Ok(number)
+        {
+            return;
+        }
+
+        let digits = written.bytes.get(..written.len).unwrap_or_default();
+
+        if let Some(slots) = self.digits.get_mut(..digits.len()) {
+            slots.copy_from_slice(digits);
+        }
     }
 }
 
