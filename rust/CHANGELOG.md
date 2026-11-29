@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.0.1 (Unreleased)
+## 1.0.1
 
 * **`IcuIntl` keeps the formatters it built last.** Each thread keeps the
   decimal formatters, plural rules and date formatters without a zone that
