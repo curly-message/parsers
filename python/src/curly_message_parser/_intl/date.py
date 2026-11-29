@@ -239,16 +239,18 @@ def _locale_cycle(locale: Locale) -> str:
     return "h23"
 
 
-def _hour_cycle(spec: DateSpec, locale: Locale, tag_cycle: str | None) -> str:
+def _hour_cycle(
+    hour12: bool | None, hour_cycle: str | None, locale: Locale, tag_cycle: str | None
+) -> str:
     # ``hour12`` reads the cycle the tag asks for as the default it departs
     # from, as V8 resolves it: twelve hours are ``h12`` unless that default
     # is ``h11``, and twenty-four ``h23`` unless it is ``h24``.
     default = tag_cycle or _locale_cycle(locale)
-    if spec.hour12 is True:
+    if hour12 is True:
         return "h11" if default == "h11" else "h12"
-    if spec.hour12 is False:
+    if hour12 is False:
         return "h24" if default == "h24" else "h23"
-    return spec.hour_cycle or default
+    return hour_cycle or default
 
 
 def _pattern_cycle(pattern: str) -> str | None:
@@ -300,13 +302,36 @@ def _requested(components: dict[str, str], letter: str, twelve: bool) -> str:
 
 def date_pattern(spec: DateSpec, locale: Locale, tag_cycle: str | None) -> str:
     """The pattern a request shows a time in."""
-    cycle = _hour_cycle(spec, locale, tag_cycle)
+    return _pattern(
+        locale,
+        tag_cycle,
+        (
+            tuple(sorted(spec.components.items())),
+            spec.date_style,
+            spec.time_style,
+            spec.hour12,
+            spec.hour_cycle,
+        ),
+    )
+
+
+_Asked = tuple[tuple[tuple[str, str], ...], str | None, str | None, bool | None, str | None]
+"""What a request asks a pattern for: its components, its two styles, ``hour12`` and its cycle."""
+
+
+@functools.lru_cache(maxsize=1024)
+def _pattern(locale: Locale, tag_cycle: str | None, asked: _Asked) -> str:
+    # Cached by what decides the pattern, each a value: an application asks
+    # for the few it shows over and over, and building one tokenizes the
+    # locale's patterns and the one chosen several times.
+    components, date_style, time_style, hour12, hour_cycle = asked
+    cycle = _hour_cycle(hour12, hour_cycle, locale, tag_cycle)
     letter = _HOUR_LETTERS[cycle]
-    if spec.date_style is None and spec.time_style is None:
-        request = skeleton(_requested(spec.components, letter, cycle in _TWELVE))
+    if date_style is None and time_style is None:
+        request = skeleton(_requested(dict(components), letter, cycle in _TWELVE))
         return _with_hour(best_pattern(locale, request), letter)
-    date = None if spec.date_style is None else str(locale.date_formats[spec.date_style].pattern)
-    time = None if spec.time_style is None else str(locale.time_formats[spec.time_style].pattern)
+    date = None if date_style is None else str(locale.date_formats[date_style].pattern)
+    time = None if time_style is None else str(locale.time_formats[time_style].pattern)
     if time is not None and tag_cycle is not None and _pattern_cycle(time) != tag_cycle:
         # ICU asks for a style's time again in the cycle the tag names, the
         # hour as wide as the locale writes it, and keeps its date.
@@ -315,7 +340,7 @@ def date_pattern(spec: DateSpec, locale: Locale, tag_cycle: str | None) -> str:
         time = _with_hour(best_pattern(locale, again, hour_length=False), tag_letter)
     pattern = date or time or ""
     if date is not None and time is not None:
-        glue = str(locale.datetime_formats[spec.date_style or "short"])
+        glue = str(locale.datetime_formats[date_style or "short"])
         pattern = glue.replace("{1}", date).replace("{0}", time)
     if time is not None and _pattern_cycle(time) != cycle:
         # V8 then asks for the whole pattern again in the cycle the options

@@ -11,6 +11,11 @@
 * **A date asks for the instant's day period only where its pattern writes
   a flexible one** (`dayPeriod`, CLDR's `B`), the one field that reads it
   (`{{d:date}}`: about 60 µs to 53 µs).
+* **The process keeps the date patterns it builds**, at most 1 024, each
+  keyed by the values that decide it: the locale, the components, the two
+  styles, `hour12`, `hourCycle` and the hour cycle the tag names
+  (`{{d:date}}`: about 53 µs to 36 µs). The time, its zone and the payload
+  are no part of a key, so what a message resolves to does not change.
 
 ## 1.0.1
 

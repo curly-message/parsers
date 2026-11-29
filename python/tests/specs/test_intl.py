@@ -1005,6 +1005,36 @@ def test_the_day_period_is_asked_only_of_a_pattern_that_writes_a_flexible_one(
     assert len(asked) == 1
 
 
+def test_a_date_pattern_is_built_once_for_what_decides_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    date = importlib.import_module("curly_message_parser._intl.date")
+    built: list[str] = []
+    requested = date._requested
+
+    def spy(components: dict[str, str], letter: str, twelve: bool) -> str:
+        built.append(letter)
+        return str(requested(components, letter, twelve))
+
+    monkeypatch.setattr(date, "_requested", spy)
+    date._pattern.cache_clear()
+    props = {**UTC, "hour": "numeric", "minute": "2-digit"}
+    once = resolve("{{v:date}}", {"v": MARCH_5}, date=props)
+    assert once == ("3:00 PM", [])
+    assert len(built) == 1
+    # Asked again, with the same components written in another order, from
+    # another resolution, the pattern is the one built.
+    swapped = {"minute": "2-digit", "hour": "numeric", **UTC}
+    assert resolve("{{v:date}}", {"v": MARCH_5}, date=swapped) == once
+    assert len(built) == 1
+    # Each value that decides it is a key of its own.
+    assert resolve("{{v:date}}", {"v": MARCH_5}, date={**props, "hour12": False}) == ("15:00", [])
+    assert resolve("{{v:date}}", {"v": MARCH_5}, "en-GB", date=props) == ("15:00", [])
+    assert resolve("{{v:date}}", {"v": MARCH_5}, "en-u-hc-h23", date=props) == ("15:00", [])
+    assert len(built) == 4
+    assert date._pattern.cache_info().maxsize == 1024
+
+
 def requests(message: str, payload: dict[str, Any], **props: dict[str, Any]) -> list[Any]:
     with record() as made:
         resolve(message, payload, **props)
