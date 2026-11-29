@@ -647,7 +647,7 @@ satisfies **Core** and **Extensions** on every host, and **Intl** where
 ext-intl is loaded: `Parser::levels()` answers which.
 
 Its suite runs the specification's conformance set,
-`@curly-message/conformance` 4.2.0, fetched and checked against its published
+`@curly-message/conformance` 4.3.0, fetched and checked against its published
 SHA-256 digest, through a runner of its own, with ext-intl and without it, and
 over the set's tree cases. The runner leaves out the cases whose inputs hold
 values that refuse to be read, since what PHP hands the parser to read is

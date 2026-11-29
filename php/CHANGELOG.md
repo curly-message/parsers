@@ -30,6 +30,10 @@
   resolve it, where it resolved to `A Y`. Nor does host code that assigns
   a variable the registry holds an entry by reference to
   (`'up' => &$up`). The next resolution reads the registry as it then is.
+* **The suite runs the conformance set 4.3.0**, whose new cases pin that a
+  number is a double (SPEC.md section 4) in the numeric comparisons, the
+  number key of `plural` and the number a formatting modifier is handed,
+  as this release reads it.
 
 ## 1.0.0
 

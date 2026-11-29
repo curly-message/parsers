@@ -61,7 +61,7 @@ final class SetTest extends TestCase
     {
         $set = Set::pinned();
 
-        self::assertSame('4.2.0', $set->version);
+        self::assertSame('4.3.0', $set->version);
         self::assertCount(34, $set->defects);
     }
 
