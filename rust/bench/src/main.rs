@@ -113,6 +113,24 @@ const BARE: &str = "{{name}}";
 const NUMBER: &str = "{{amount:number}}";
 const DATES: &str = "{{a:date}} - {{b:date}}, due {{due:date}}";
 
+// One placeholder of each kind a catalogue repeats, over `single()`.
+const EQ: &str = "{{gender:eq; male:He; female:She; other:They; none:-; unknown:?; default:They}}";
+const PLURAL: &str = "{{count:plural; one:file; other:files}}";
+const DATE: &str = "{{due:date}}";
+const CURRENCY: &str = "{{amount:currency}}";
+const PERCENT: &str = "{{ratio:number}}";
+const AGO: &str = "{{delta:ago}}";
+
+fn single() -> Object {
+    Object::new()
+        .with("gender", "Unknown")
+        .with("count", 3)
+        .with("due", DUE)
+        .with("amount", 1234.5)
+        .with("ratio", 0.25)
+        .with("delta", -259_200_000)
+}
+
 fn dates() -> Object {
     Object::new()
         .with("a", DUE - 86_400_000)
@@ -488,6 +506,79 @@ const ROWS: &[Row] = &[
                     Object::new().with("date", Object::new().with("dateStyle", "medium")),
                 )
             },
+        },
+    },
+    Row {
+        name: "resolve: eq over five options",
+        measure: Measure::Time {
+            batch: 100_000,
+            setup: || resolving(Parser::new(), EQ.to_owned(), single()),
+        },
+    },
+    Row {
+        name: "resolve: a plural without props",
+        measure: Measure::Time {
+            batch: 10_000,
+            setup: || formatting(PLURAL, single(), Object::new()),
+        },
+    },
+    Row {
+        name: "resolve: a date without props",
+        measure: Measure::Time {
+            batch: 10_000,
+            setup: || formatting(DATE, single(), Object::new()),
+        },
+    },
+    Row {
+        name: "resolve: a date showing its zone",
+        measure: Measure::Time {
+            batch: 1_000,
+            setup: || {
+                formatting(
+                    DATE,
+                    single(),
+                    Object::new().with(
+                        "date",
+                        Object::new()
+                            .with("dateStyle", "medium")
+                            .with("timeStyle", "long")
+                            .with("timeZone", "Europe/Prague"),
+                    ),
+                )
+            },
+        },
+    },
+    Row {
+        name: "resolve: a currency",
+        measure: Measure::Time {
+            batch: 1_000,
+            setup: || {
+                formatting(
+                    CURRENCY,
+                    single(),
+                    Object::new().with("currency", Object::new().with("currency", "EUR")),
+                )
+            },
+        },
+    },
+    Row {
+        name: "resolve: a percent",
+        measure: Measure::Time {
+            batch: 1_000,
+            setup: || {
+                formatting(
+                    PERCENT,
+                    single(),
+                    Object::new().with("number", Object::new().with("style", "percent")),
+                )
+            },
+        },
+    },
+    Row {
+        name: "resolve: a relative time",
+        measure: Measure::Time {
+            batch: 1_000,
+            setup: || formatting(AGO, single(), Object::new()),
         },
     },
     Row {
