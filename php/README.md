@@ -528,6 +528,43 @@ machine takes a few times as long.
   wrapper of 100 000 properties take what they take over one of 10. A host
   modifier pays for what it reads: `toArray` and `foreach` walk every layer.
 
+### What is kept
+
+What a message's text settles alone is kept from one resolution to the next:
+where each of its opening pairs closes, and what each placeholder declares.
+The records are the process's, shared by every parser in it, in a static
+property as the formatters are, so a parser holds nothing more and serializes
+as it did.
+
+- Nothing is kept of the first 16 messages with a placeholder that a process
+  resolves. After them one message in 16 of those not kept, at gaps drawn at
+  random, is read whole and kept, so a message is kept in proportion to how
+  often it is resolved.
+- A process that resolves each message once is spared the records: once 64
+  messages in a row are looked up and none is found kept, one message in 64
+  is looked up and the others are resolved as if nothing were kept, until
+  one is found. Such a process pays a counter decrement for each message
+  passed over, and a hash and a lookup for one in 64: a bare placeholder in a
+  text new to the process took about what 1.0.1 took, and a line of a
+  catalogue what it took. A process that turns to resolving messages again
+  takes a few thousand resolutions to keep them, more for a few hundred
+  messages.
+- The records are counted as holding 1 MiB at most, each by more than PHP
+  holds for it, and the oldest make room. A message longer than 8 KiB is not
+  kept. Of one whose record would be counted past 16 KiB, which about 20
+  bare placeholders come to, or one placeholder of 16 options, the text
+  alone is kept, so that it is not read for a record again. A megabyte
+  holds the records of some 200 to 350 lines of a catalogue. A resolution in
+  progress holds its record until it returns, kept or not.
+- A message is found by a hash of its text under a secret drawn once for the
+  process, so no author of messages chooses texts that are found slowly.
+  Where the system gives no random bytes, nothing is kept.
+
+A record changes nothing a message resolves to or reports. It serves a
+message a process resolves again: a long-running worker, or the rows of one
+request. Under PHP-FPM or mod_php the records last one request, as every
+static property does. `Cst::parse` reads each message afresh.
+
 ### Memory
 
 The limits bound what a resolution does by its message, as section 13 asks,
@@ -537,7 +574,9 @@ is free. PHP ends a process that passes `memory_limit` with a fatal error no
 ending the process, as it would for any code, and a host sizes `memory_limit`
 for what it resolves. What a resolution holds is bounded by its message, by
 `MAX_NESTING`, by `MAX_TEXT_LENGTH` and by the re-entry bound, and none of it
-grows with anything outside the call; within those bounds, these end a process
+grows with anything outside the call; beside it the process holds the records
+of [what is kept](#what-is-kept), a megabyte at most, which a host that sizes
+`memory_limit` closely counts in. Within those bounds, these end a process
 at PHP's default `memory_limit` of 128M, measured on PHP 8.3 by
 [`tools/memory.php`](tools/memory.php) in the shape each row names, which it
 runs at another limit too. Another shape holds what its row says it holds, and
@@ -548,8 +587,8 @@ ends the process where that comes to 128M:
 | a message declaring many options, each held as the placeholder resolves: about 1.6 KB for each | 83 000 options in one placeholder, a message of about 415 KB; less where resolutions re-enter, each holding its own |
 | a value whose JSON is long, which the parser writes before it measures what it places: a string shared many times, or a key of characters that escape | 124 MiB of JSON, as one string of 1 MiB shared 124 times, or a key of 13 MiB of control characters, each written as six |
 | a long text a level below the message places with text around it, held about three times over as the level writes it (what it places, the level's own text, and the text the level returns) at any depth | an answer, or a value, of about 42 MiB; an answer placed with nothing around it is held once, and ends it from about 124 MiB |
-| a recursion that resolves each level in a fiber of its own, which no bound the parser keeps reaches and the host bounds (see [Re-entry](#re-entry)), each level holding its fiber, its own message, what its placeholders declare and the options it hands a host modifier | a message of one option that includes itself so: about 5 000 levels through a host modifier it hands its options to, and about 5 800 through a value that resolves it again |
-| a recursion that resolves its levels by turns in a fiber of its own and beneath the one before on its stack, which no bound the parser keeps reaches either, each pair of levels holding one fiber and what two levels hold of the message | a message of one option that includes itself so through a value that resolves it again: about 9 200 levels |
+| a recursion that resolves each level in a fiber of its own, which no bound the parser keeps reaches and the host bounds (see [Re-entry](#re-entry)), each level holding its fiber, its own message and the options it hands a host modifier, and what its placeholders declare only until the message is [kept](#what-is-kept) | a message of one option that includes itself so: about 4 900 levels through a host modifier it hands its options to, and about 6 100 through a value that resolves it again |
+| a recursion that resolves its levels by turns in a fiber of its own and beneath the one before on its stack, which no bound the parser keeps reaches either, each pair of levels holding one fiber and what two levels hold of the message | a message of one option that includes itself so through a value that resolves it again: about 10 200 levels |
 | host code that reads options it kept one inside another, each in a fiber of its own, while the resolution is in progress, which no bound the parser keeps reaches and the host bounds, as it does the fibers: about 24 KB for each | about 5 300 options, a message of about 74 KB |
 | fibers the host keeps, which the parser does not count | about 7 600 fibers, at about 17 KB each, the host's alone |
 | a list an Intl modifier's props hold, which it reads as text, as ECMAScript's `String()` joins one, up to `MAX_TEXT_LENGTH` | 124 MiB of text, as one string of 1 MiB shared 124 times |

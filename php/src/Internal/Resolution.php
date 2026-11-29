@@ -67,6 +67,10 @@ final class Resolution
         'read-limit' => 'Resolution read more than ' . Parser::MAX_READ_LENGTH . ' bytes of value text, so this placeholder resolved to the empty string.',
     ];
 
+    // What an earlier resolution of this message read of its text, where
+    // that was kept.
+    private readonly ?Record $record;
+
     private readonly Scanner $scanner;
 
     private readonly Layers $layers;
@@ -114,7 +118,8 @@ final class Resolution
         private readonly bool $recognizeWrappers,
         private readonly Conversion $conversion,
     ) {
-        $this->scanner = new Scanner($message);
+        $this->record = Records::of($message);
+        $this->scanner = new Scanner($message, $this->record === null ? [] : $this->record->verdicts);
         $this->layers = new Layers([$modifierDefaults, $props]);
         $this->numbers = new Numbers();
 
@@ -222,7 +227,7 @@ final class Resolution
             return null;
         }
 
-        $placeholder = Placeholder::parse($this->message, $open, $close, $this->scanner);
+        $placeholder = $this->record?->placeholders[$open] ?? Placeholder::parse($this->message, $open, $close, $this->scanner);
         $raised = fn() => $this->report(ReportCode::UnserializableValue, $open, $close);
         $key = $placeholder->key;
         $entry = $this->layers->own($this->payload, $key);

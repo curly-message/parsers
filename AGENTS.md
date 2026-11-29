@@ -652,6 +652,7 @@ Map of `php/`:
 | `src/Internal/Conversion.php` | a value as text (section 4), the JSON written and bounded here |
 | `src/Internal/Layers.php` | reads of the payload, wrappers and props layers, by own entries only |
 | `src/Internal/Scanner.php`, `src/Internal/Text.php` | the placeholder scanner, `LINE_TERM` and the pure text helpers |
+| `src/Internal/Records.php`, `src/Internal/Record.php` | what the process keeps of the messages it resolves often: the scan's verdicts and what the placeholders declare, admitted at random, within a budget of 1 MiB |
 | `src/Internal/Guard.php`, `src/Internal/Contained.php` | the re-entry bound, and the containment of host code |
 | `src/Internal/Comparisons.php`, `src/Internal/Intl/` | the format's comparisons, and its Intl modifiers over ext-intl |
 | `src/Internal/Excerpt.php` | the escaped text a report carries |
@@ -676,6 +677,18 @@ The rules of `js/` hold here, with these readings:
   Nothing a resolution keeps for a placeholder or a key may grow with what a
   shared layer holds, and a modifier of the format reads its props by name,
   never by walking them.
+- **What a message's text settles is kept for the process**, not for a
+  parser: `Parser` gains no property, since one serialized by 1.0.0 must
+  unserialize. `Records` is a static table every parser shares, read-only to
+  a resolution and never needed for a right answer: a record missing or
+  incomplete is read afresh. Its bounds, `KEPT_BUDGET`, `KEPT_RECORD` and
+  `KEPT_LENGTH`, are load-bearing, a record is counted at no less than PHP
+  holds for it, which `RecordsTest` measures on the running PHP, and what
+  joins a record is counted there. An admission runs no host code and one
+  at a time. A process that resolves each message once pays for no record:
+  past `MISSED` lookups in a row that find nothing it makes one in as many,
+  and the bench rows of messages new to the process hold that path to what
+  a parser with no records costs.
 - **The resolution limits** are `Parser::MAX_OUTPUT_LENGTH`,
   `MAX_READ_LENGTH`, `MAX_CONVERSION_NODES` and `MAX_NESTING`, held to the
   same values and the same rules as `js/`'s, counted in bytes. Two bounds of
@@ -709,11 +722,13 @@ The rules of `js/` hold here, with these readings:
 - `php/tests/Unit/`: resolution (`ParserTest.php`), host modifiers
   (`ModifiersTest.php`), re-entry (`ReentryTest.php`), the limits, the
   conversion of values, the tree (`CstTest.php`), the Intl modifiers with
-  ext-intl and without, and `Internal/` for the pure helpers. What has to run
+  ext-intl and without, and `Internal/` for the pure helpers and the records
+  (`RecordsTest.php`, which admits a message by `Records::admit` where the
+  parser draws). What has to run
   in a process of its own, at a memory limit of its own, is a script in
   `tests/Scripts/`.
 - `php/tests/Conformance/`: every case of the set through `adapter.php`,
-  and the audit of the runner against the set's defects; `tests/Runner/`
+  once more with each message kept before it is resolved, and the audit of the runner against the set's defects; `tests/Runner/`
   tests the runner itself.
 - `php/tests/Types/surface.php`: the public surface as a consumer's analysis
   reads it, analysed by PHPStan against the source and against the archive's

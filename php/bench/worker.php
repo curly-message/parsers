@@ -62,6 +62,18 @@ function operation(string $row): Closure
                 $parser->resolve($message, $payload, locale: 'en');
             }
         },
+        // What a message costs that the process resolves once: each is new
+        // to it, so nothing kept of one before serves it.
+        'fresh' => (static function () use ($parser, $payload): Closure {
+            $met = 0;
+
+            return static function () use ($parser, $payload, &$met): void {
+                foreach (MESSAGES as $message) {
+                    $met += 1;
+                    $parser->resolve("{$met} {$message}", $payload, locale: 'en');
+                }
+            };
+        })(),
         'placeholders' => (static function () use ($parser): Closure {
             $message = flat(5000);
 
@@ -198,6 +210,17 @@ function operation(string $row): Closure
         })(),
         'plain' => static fn(): string => $parser->resolve('Your changes were saved.', $payload, locale: 'en'),
         'bare' => static fn(): string => $parser->resolve('Hello, {{name}}.', ['name' => 'Ada'], locale: 'en'),
+        // The same placeholder in a text new to the process at each call:
+        // what a process pays that resolves each of its messages once.
+        'bare-fresh' => (static function () use ($parser): Closure {
+            $met = 0;
+
+            return static function () use ($parser, &$met): string {
+                $met += 1;
+
+                return $parser->resolve("{$met} Hello, {{name}}.", ['name' => 'Ada'], locale: 'en');
+            };
+        })(),
         // A list of records, each a map holding a list, written as JSON.
         'serialized' => (static function () use ($parser): Closure {
             $records = [];
