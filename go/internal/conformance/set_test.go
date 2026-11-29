@@ -97,7 +97,7 @@ func TestSet(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if set.Version != "4.2.0" || len(set.Fixtures) != 19 || caseCount(set) != 812 || len(set.Defects) != 34 {
+		if set.Version != "4.3.0" || len(set.Fixtures) != 19 || caseCount(set) != 820 || len(set.Defects) != 34 {
 			t.Errorf("got %s, %d files, %d cases, %d defects", set.Version, len(set.Fixtures), caseCount(set), len(set.Defects))
 		}
 	})
@@ -138,16 +138,16 @@ func TestSet(t *testing.T) {
 
 	t.Run("reads the directory the environment names, and the release without one", func(t *testing.T) {
 		dir := unpacked(t)
-		rewrite(t, dir, "index.json", `"version": "4.2.0"`, `"version": "4.3.0-dev"`)
+		rewrite(t, dir, "index.json", `"version": "4.3.0"`, `"version": "4.4.0-dev"`)
 		t.Setenv(Environment, dir)
 
-		if set, err := FromEnvironment(); err != nil || set.Version != "4.3.0-dev" {
+		if set, err := FromEnvironment(); err != nil || set.Version != "4.4.0-dev" {
 			t.Errorf("got %v, %v", set, err)
 		}
 
 		t.Setenv(Environment, "")
 
-		if set, err := FromEnvironment(); err != nil || set.Version != "4.2.0" {
+		if set, err := FromEnvironment(); err != nil || set.Version != "4.3.0" {
 			t.Errorf("got %v, %v", set, err)
 		}
 
@@ -203,7 +203,7 @@ func TestSet(t *testing.T) {
 			t.Errorf("got %d cases", caseCount(without))
 		}
 
-		if caseCount(set) != 812 {
+		if caseCount(set) != 820 {
 			t.Error("leaving out changed the set it was taken from")
 		}
 	})

@@ -14,6 +14,10 @@
   among them, is refused before Go's float parser is asked, which allocated
   an error for each: a plural of three categories allocates 19 times where
   it allocated 25. What a message resolves to does not change.
+- The suite runs the conformance set 4.3.0, which pins that a number is a
+  double (SPEC.md section 4) in the numeric comparisons, the number key of
+  `plural` and the number a formatting modifier is handed. What a message
+  resolves to does not change.
 
 ## 1.0.0
 

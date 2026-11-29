@@ -17,11 +17,11 @@ import (
 )
 
 // The set this runner vendors, the archive attached to its release
-// conformance-v4.2.0, and the sha256 that release's notes state.
+// conformance-v4.3.0, and the sha256 that release's notes state.
 const (
-	archivePath   = "set/conformance-4.2.0.zip"
-	archiveRoot   = "conformance-4.2.0/"
-	archiveDigest = "5a8a9ef985fa83d4afa5017002c619f23bed9a14da40178d2393efdb0cfedd12"
+	archivePath   = "set/conformance-4.3.0.zip"
+	archiveRoot   = "conformance-4.3.0/"
+	archiveDigest = "0c1d17bddd0d03058eecf185c059ae961894ffed4199424b16e33328ce6b75db"
 )
 
 // Environment names the variable that points a run at a set under
@@ -33,7 +33,7 @@ const Environment = "CURLY_CONFORMANCE_FIXTURES"
 // format is the versioned identifier of the format this set reads.
 const format = "curly-message-3"
 
-//go:embed set/conformance-4.2.0.zip
+//go:embed set/conformance-4.3.0.zip
 var vendored embed.FS
 
 // Fixture is one fixture file of the set, as JSON decodes it, under the name
