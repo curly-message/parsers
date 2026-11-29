@@ -303,6 +303,12 @@ func emptyLayer(count int) (string, curly.Options, curly.Context) {
 	}
 }
 
+// plural is a plural among category keys, none of them a number.
+const plural = "{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}"
+
+// between is a number interpolated between words.
+const between = "You have {{v}} points left."
+
 func valued(v any) curly.Context {
 	return curly.Context{Payload: map[string]any{"v": v}}
 }
@@ -401,12 +407,26 @@ var rows = []row{
 
 		return math.Round((allocs(1100) - allocs(100)) / 1000)
 	}},
+	{name: "allocations: resolving a plural among category keys with a stand-in Intl", count: func() float64 {
+		context := curly.Context{Payload: map[string]any{"v": 3.0}, Locale: &english}
+		p := warm(curly.New(curly.Options{Intl: standIn{}}), plural, context)
+
+		return testing.AllocsPerRun(100, func() { p.Resolve(plural, context) })
+	}},
+	{name: "allocations: resolving a number between words", count: func() float64 {
+		context := valued(1234.5)
+		p := warm(curly.New(curly.Options{}), between, context)
+
+		return testing.AllocsPerRun(100, func() { p.Resolve(between, context) })
+	}},
 	{name: "resolve: five catalogue messages with a stand-in Intl", batch: 1000, setup: func() func() {
 		p := curly.New(curly.Options{Intl: standIn{}})
 
 		return func() { catalogue(p) }
 	}},
 	{name: "resolve: a short plain message", batch: 10000, setup: resolving(messages[0], curly.Options{}, curly.Context{Payload: payload})},
+	{name: "resolve: a plural among category keys with a stand-in Intl", batch: 10000, setup: resolving(plural, curly.Options{Intl: standIn{}}, curly.Context{Payload: map[string]any{"v": 3.0}, Locale: &english})},
+	{name: "resolve: a number between words", batch: 10000, setup: resolving(between, curly.Options{}, valued(1234.5))},
 	{name: "resolve: a message with no placeholder", batch: 10000, setup: resolving("Hello, world.", curly.Options{}, curly.Context{Payload: payload})},
 	{name: "resolve: a selection among 20 options", batch: 10000, setup: resolving(selection(20), curly.Options{}, valued("k19"))},
 	{name: "resolve: an lt comparison among 20 keys", batch: 10000, setup: resolving(ordered(20), curly.Options{}, valued(1.5))},
