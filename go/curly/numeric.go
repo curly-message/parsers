@@ -26,6 +26,20 @@ func appendFloat(dst []byte, x float64, bits int) []byte {
 		return append(dst, '0')
 	}
 
+	// A float64 holding an integer no larger than 2^53 is written by its
+	// digits: every integer up to there is a float64 of its own, so the
+	// shortest digits that read back as one are its own, and all of them
+	// are below 1e21, where the spelling is plain decimal.
+	if bits == 64 && x == math.Trunc(x) && math.Abs(x) <= 1<<53 {
+		return strconv.AppendInt(dst, int64(x), 10)
+	}
+
+	return appendDigits(dst, x, bits)
+}
+
+// appendDigits is appendFloat for a finite x that is not zero, over the
+// digits strconv finds.
+func appendDigits(dst []byte, x float64, bits int) []byte {
 	if x < 0 {
 		dst = append(dst, '-')
 		x = -x

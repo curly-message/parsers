@@ -32,10 +32,10 @@ func TestResolveAllocations(t *testing.T) {
 	}{
 		{"Hello!", nil, nil, 1, 1},
 		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, nil, 6, 5},
-		{"You have {{v}} points left.", map[string]any{"v": 1234.5}, nil, 8, 7},
-		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 9, 7},
-		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 9, 7},
-		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 18, 15},
+		{"You have {{v}} points left.", map[string]any{"v": 1234.5}, nil, 7, 6},
+		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 7, 5},
+		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 8, 6},
+		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 16, 13},
 		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, nil, 21, 19},
 	} {
 		context := curly.Context{Payload: c.payload, Locale: &locale}
