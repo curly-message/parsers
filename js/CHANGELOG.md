@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.1 (Unreleased)
+
+* **The package tests against the conformance set 4.3.0**, which pins that a
+  number is a double (section 4 of the specification): in the numeric
+  comparisons, the number key of `plural`, and the number a formatting
+  modifier is handed. What a message resolves to does not change.
+
 ## 3.2.0
 
 * **A message can be compiled once and resolved many times.** What
