@@ -986,6 +986,25 @@ def test_a_request_kept_for_the_process_is_recorded_as_a_copy() -> None:
     assert requests("{{v:number}}", {"v": 2})[0]["options"] == {"maximumFractionDigits": 2}
 
 
+def test_the_day_period_is_asked_only_of_a_pattern_that_writes_a_flexible_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    date = importlib.import_module("curly_message_parser._intl.date")
+    asked: list[object] = []
+    period = date.get_period_id
+
+    def spy(*args: Any, **kwargs: Any) -> str:
+        asked.append(args)
+        return str(period(*args, **kwargs))
+
+    monkeypatch.setattr(date, "get_period_id", spy)
+    assert resolve("{{v:date}}", {"v": "0"}, date=UTC) == ("1/1/1970", [])
+    assert asked == []
+    flexible = {**UTC, "hour": "numeric", "dayPeriod": "short"}
+    assert resolve("{{v:date}}", {"v": "0"}, "de-u-hc-h12", date=flexible) == ("12 nachts", [])
+    assert len(asked) == 1
+
+
 def requests(message: str, payload: dict[str, Any], **props: dict[str, Any]) -> list[Any]:
     with record() as made:
         resolve(message, payload, **props)
