@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.0.1 (Unreleased)
+## 1.0.1
 
 * **A parser keeps what a message's text settles across its resolutions**:
   where each of its placeholders closes and what each declares. It keeps a
