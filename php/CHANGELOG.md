@@ -1,5 +1,12 @@
 # Changelog
 
+### 1.0.2 (Unreleased)
+
+* **The key a kept Intl formatter is found under is spelled once**, by
+  `serialize`, for each placeholder an Intl modifier formats, where two
+  passes of `var_export` spelled it part by part. What is kept, and for how
+  long, is unchanged.
+
 ## 1.0.1
 
 * **A number is a double** (SPEC.md section 4), as the other parsers of the
