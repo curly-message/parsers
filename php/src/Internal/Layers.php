@@ -169,6 +169,11 @@ final class Layers
         foreach ($layers as $layer) {
             $slice = $this->own($layer, $name);
 
+            // Most layers hold nothing under most names.
+            if ($slice === Undefined::Value) {
+                continue;
+            }
+
             if ($only !== null) {
                 foreach ($only as $property) {
                     $value = $this->own($slice, $property);
