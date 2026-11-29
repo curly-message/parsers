@@ -117,6 +117,41 @@ final class Layers
     }
 
     /**
+     * Every entry of a container as it holds it now, an entry that is a
+     * reference to a variable read as the value the variable holds, so that
+     * assigning the variable later changes nothing of what is returned. A
+     * spread, `array_merge` or `+` would copy it bound.
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function values(mixed $container): array
+    {
+        $values = [];
+
+        foreach (self::entries($container) as $key => $value) {
+            $values[$key] = $value;
+        }
+
+        return $values;
+    }
+
+    /**
+     * Whether an entry of the array is a reference to a variable.
+     *
+     * @param array<array-key, mixed> $entries
+     */
+    public static function holdsReference(array $entries): bool
+    {
+        foreach ($entries as $key => $_) {
+            if (\ReflectionReference::fromArrayElement($entries, $key) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The properties each layer holds under `$name`, composed in order: a
      * layer overrides only what it names, and a property it holds
      * `Undefined::Value` under it does not name. Where `$only` names the properties, those alone are read,
@@ -179,8 +214,7 @@ final class Layers
      * placeholder first composed it.
      *
      * What is kept is kept by what was composed, the name and what lies
-     * beneath, never by who asked: a modifier a host registers while the
-     * resolution is in progress is handed what its own asking composes.
+     * beneath, never by who asked.
      *
      * @param array{string, list<string>}|null $beneath
      */

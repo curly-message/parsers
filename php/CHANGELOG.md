@@ -20,6 +20,16 @@
   and `currency` a negative amount of zero.
   Keys that mix the two shapes past 2^53, which PHP's own comparison could
   put in no order, are ordered as the doubles they are.
+* **The modifier registry is read once for each resolution, before the
+  walk** (SPEC.md section 14.3). A host modifier, a value's `__toString` or
+  any other host code that registers, replaces or removes an entry of a
+  `stdClass` registry while a resolution is in progress no longer changes
+  what a later placeholder of that resolution names: `{{a:add}}
+  {{b:up; default:D}}` resolves to `A D` and reports `unknown-modifier` where
+  `add` registers `up` as it runs, as the JavaScript and Python parsers
+  resolve it, where it resolved to `A Y`. Nor does host code that assigns
+  a variable the registry holds an entry by reference to
+  (`'up' => &$up`). The next resolution reads the registry as it then is.
 
 ## 1.0.0
 
