@@ -632,9 +632,10 @@ fn format_date(tag: &str, read: &DateOptions, time: f64) -> Result<String, Refus
         reason = "TimeClip keeps the instant far inside an i64"
     )]
     let time = time.trunc() as i64;
-    let (seconds, zone) = match &read.zone {
-        Zone::Offset(seconds) => (*seconds, TimeZone::UNKNOWN),
-        Zone::Named(name) => (zone_offset(name, time)?, IanaParser::new().parse(name)),
+    let seconds = match &read.zone {
+        Zone::Utc => 0,
+        Zone::Offset(seconds) => *seconds,
+        Zone::Named(name) => zone_offset(name, time)?,
     };
     let offset = UtcOffset::try_from_seconds(seconds).map_err(refused)?;
     let local = ZonedDateTime::from_epoch_milliseconds_and_utc_offset(time, offset);
@@ -661,10 +662,19 @@ fn format_date(tag: &str, read: &DateOptions, time: f64) -> Result<String, Refus
         )?,
     };
     let prefs = (&locale).into();
-    let zoned = ZonedDateTime {
-        date: date_time.date,
-        time: date_time.time,
-        zone: zone.with_offset(Some(offset)).at_date_time(date_time),
+    // Only a field set that shows the zone reads which zone it is.
+    let zoned = || {
+        let zone = match &read.zone {
+            Zone::Utc => IanaParser::new().parse("UTC"),
+            Zone::Offset(_) => TimeZone::UNKNOWN,
+            Zone::Named(name) => IanaParser::new().parse(name),
+        };
+
+        ZonedDateTime {
+            date: date_time.date,
+            time: date_time.time,
+            zone: zone.with_offset(Some(offset)).at_date_time(date_time),
+        }
     };
 
     // A formatter of a composite field set takes no zone, so the one kept
@@ -686,7 +696,7 @@ fn format_date(tag: &str, read: &DateOptions, time: f64) -> Result<String, Refus
     macro_rules! zoned {
         ($set:expr) => {
             DateTimeFormatter::try_new(prefs, $set)
-                .map(|formatter| formatter.format(&zoned).to_string())
+                .map(|formatter| formatter.format(&zoned()).to_string())
         };
     }
 
