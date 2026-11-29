@@ -1,7 +1,15 @@
 # Changelog
 
-## 1.0.1 (Unreleased)
+### 1.0.1 (Unreleased)
 
+* **A parser keeps what a message's text settles across its resolutions**:
+  where each of its placeholders closes and what each declares. It keeps a
+  record only of a message that holds a placeholder's opening pair and is at
+  most 8 192 code points long, charged at most 16 KiB a record and 4 MiB a
+  parser, and only for one in 16 of the resolutions that may keep, drawn at
+  random, once the parser's first 16 have kept nothing; nothing kept is let
+  go. Neither the payload nor any option is kept, so what a message resolves
+  to and what it reports do not change.
 * **A message that writes neither `:` nor `;` reads no modifier registry.**
   No placeholder of it can name a modifier or hold options, so it no longer
   pays for every entry of `custom_modifiers` on each resolution (`Hello,
