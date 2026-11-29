@@ -463,7 +463,8 @@ def _as_icu_writes(pattern: str, instant: datetime, locale: Locale, by_offset: b
     # a second later. A specific zone name the locale has no name for is
     # written in the localized GMT format.
     names = locale.day_periods.get("format", {})
-    midnight = get_period_id(instant, locale=locale) == "midnight"
+    # Asked only of a pattern that writes a flexible period.
+    midnight: bool | None = None
     tokens: Tokens = []
     for kind, value in tokenize_pattern(pattern):
         if kind == "field" and isinstance(value, tuple):
@@ -474,10 +475,14 @@ def _as_icu_writes(pattern: str, instant: datetime, locale: Locale, by_offset: b
                 if name:
                     tokens.append(("chars", str(name)))
                     continue
-            elif letter == "B" and midnight:
-                later = instant + timedelta(seconds=1)
-                tokens.append(("chars", str(format_datetime(later, "B" * width, locale=locale))))
-                continue
+            elif letter == "B":
+                if midnight is None:
+                    midnight = get_period_id(instant, locale=locale) == "midnight"
+                if midnight:
+                    later = instant + timedelta(seconds=1)
+                    text = str(format_datetime(later, "B" * width, locale=locale))
+                    tokens.append(("chars", text))
+                    continue
             elif letter == "z":
                 tokens.append(("chars", _zone_name(instant, width, locale, by_offset)))
                 continue

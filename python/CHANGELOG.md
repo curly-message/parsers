@@ -8,6 +8,9 @@
   `number`, `currency`, `date`, `plural` and `ordinal` (`{{n:number}}`: about
   37 µs to 27 µs). What a message resolves to and what it reports do not
   change.
+* **A date asks for the instant's day period only where its pattern writes
+  a flexible one** (`dayPeriod`, CLDR's `B`), the one field that reads it
+  (`{{d:date}}`: about 60 µs to 53 µs).
 
 ## 1.0.1
 
