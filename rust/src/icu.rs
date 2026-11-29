@@ -26,6 +26,7 @@ use icu_plurals::{PluralCategory, PluralRules};
 use icu_time::zone::iana::IanaParser;
 use icu_time::zone::{TimeZone, UtcOffset};
 use icu_time::{DateTime, ZonedDateTime};
+use std::fmt::Write as _;
 use std::rc::Rc;
 
 use crate::ecma::{
@@ -33,6 +34,7 @@ use crate::ecma::{
     Zone,
 };
 use crate::intl::{Api, Category, Input, Intl, Refusal, Request, Unexpressible, Unit};
+use crate::number::{Shortest, StackText};
 
 mod kept;
 
@@ -231,15 +233,21 @@ fn parse_locale(
     Ok(locale)
 }
 
-// A double as the decimal its shortest round-trip digits write, which is the
-// decimal ECMA-402's implementations format: 1.005 is 1.005, and rounds to
-// 1.01.
+// A double as the decimal its shortest round-trip digits write, chosen as
+// the string conversion chooses them, which is the decimal ECMA-402's
+// implementations format: 1.005 is 1.005, and rounds to 1.01.
 fn decimal(number: f64) -> Result<Decimal, Refusal> {
     if !number.is_finite() {
         return Err(Refusal::new("the number is not finite"));
     }
 
-    Decimal::try_from_str(&format!("{number:e}")).map_err(refused)
+    let shortest = Shortest::of(number);
+    let sign = if number.is_sign_negative() { "-" } else { "" };
+    let mut text = StackText::<32>::new();
+
+    write!(text, "{sign}{}e{}", shortest.digits(), shortest.places()).map_err(refused)?;
+
+    Decimal::try_from_str(text.as_str()).map_err(refused)
 }
 
 fn rounding_mode(mode: Mode) -> SignedRoundingMode {

@@ -1,5 +1,15 @@
 # Changelog
 
+### 1.0.2 (Unreleased)
+
+* **`IcuIntl` formats the double the string conversion writes.** Where two
+  shortest digit strings read back as a double, `IcuIntl` took the upper
+  one, as Rust's `{:e}` writes it, while the string conversion takes the
+  even one, as ECMAScript's `Number::toString` does: 1658206780088562.2
+  formatted to one or three fraction digits as `1,658,206,780,088,562.3`
+  where `{{n}}` wrote `1658206780088562.2` and Node formats `.2`. Both now
+  read a double's digits through one choice, the even one at a tie.
+
 ## 1.0.1
 
 * **`IcuIntl` keeps the formatters it built last.** Each thread keeps the
