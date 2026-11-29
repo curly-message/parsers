@@ -584,7 +584,7 @@ ends the process where that comes to 128M:
 
 | What | Ends the process at 128M from about |
 | --- | --- |
-| a message declaring many options, each held as the placeholder resolves: about 1.6 KB for each | 83 000 options in one placeholder, a message of about 415 KB; less where resolutions re-enter, each holding its own |
+| a message declaring many options, each held as the placeholder resolves: about 0.7 KB for each | 182 000 options in one placeholder, a message of about 910 KB; less where resolutions re-enter, each holding its own |
 | a value whose JSON is long, which the parser writes before it measures what it places: a string shared many times, or a key of characters that escape | 124 MiB of JSON, as one string of 1 MiB shared 124 times, or a key of 13 MiB of control characters, each written as six |
 | a long text a level below the message places with text around it, held about three times over as the level writes it (what it places, the level's own text, and the text the level returns) at any depth | an answer, or a value, of about 42 MiB; an answer placed with nothing around it is held once, and ends it from about 124 MiB |
 | a recursion that resolves each level in a fiber of its own, which no bound the parser keeps reaches and the host bounds (see [Re-entry](#re-entry)), each level holding its fiber, its own message and the options it hands a host modifier, and what its placeholders declare only until the message is [kept](#what-is-kept) | a message of one option that includes itself so: about 4 900 levels through a host modifier it hands its options to, and about 6 100 through a value that resolves it again |
