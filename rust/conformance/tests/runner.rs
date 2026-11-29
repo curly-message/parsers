@@ -1891,8 +1891,8 @@ fn the_behaviours_answer_as_the_catalogue_states() {
     );
 }
 
-// The set vendored holds 812 cases: 479 at the Core level, 70 at the
-// Extensions level, 219 at the Intl level, and 44 that pin the tree; 24 of
+// The set vendored holds 820 cases: 484 at the Core level, 70 at the
+// Extensions level, 222 at the Intl level, and 44 that pin the tree; 24 of
 // them are built from the adapter's limits or its bound on counted reads.
 #[test]
 fn the_vendored_set_is_the_release() {
@@ -1917,9 +1917,9 @@ fn the_vendored_set_is_the_release() {
     assert_eq!(
         counts,
         HashMap::from([
-            ("core", 479),
+            ("core", 484),
             ("extensions", 70),
-            ("intl", 219),
+            ("intl", 222),
             ("tree", 44)
         ])
     );
@@ -1972,8 +1972,8 @@ fn every_request_of_the_set_has_its_recorded_answer() {
         .collect();
 
     assert!(recorded.iter().all(|name| names.contains(name)));
-    assert_eq!(names.len(), 157);
-    assert_eq!(recorded.len(), 123);
+    assert_eq!(names.len(), 159);
+    assert_eq!(recorded.len(), 125);
     assert_eq!(
         (host.node(), host.icu(), host.cldr()),
         ("22.23.5", "78.3", "48.0")

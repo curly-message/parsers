@@ -14,13 +14,13 @@ use crate::RunError;
 pub const FORMAT: &str = "curly-message-3";
 
 /// The release of the set this runner carries, as its manifest names it.
-pub const VERSION: &str = "4.2.0";
+pub const VERSION: &str = "4.3.0";
 
-/// The sha256 of the vendored `conformance-4.2.0.zip`, the archive attached
-/// to the set's release 4.2.0, as its release notes state it.
-pub const DIGEST: &str = "5a8a9ef985fa83d4afa5017002c619f23bed9a14da40178d2393efdb0cfedd12";
+/// The sha256 of the vendored `conformance-4.3.0.zip`, the archive attached
+/// to the set's release 4.3.0, as its release notes state it.
+pub const DIGEST: &str = "0c1d17bddd0d03058eecf185c059ae961894ffed4199424b16e33328ce6b75db";
 
-const ARCHIVE: &[u8] = include_bytes!("../set/conformance-4.2.0.zip");
+const ARCHIVE: &[u8] = include_bytes!("../set/conformance-4.3.0.zip");
 
 /// A conformance set: its fixture files, sorted by name, and the catalogue of
 /// defects a runner is audited against.
