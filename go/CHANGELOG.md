@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.0.1 (Unreleased)
+## 1.0.1
 
 - A `Parser` keeps a record of messages it resolves often, what their scan
   settled and what each placeholder declares, and a later resolution of the
