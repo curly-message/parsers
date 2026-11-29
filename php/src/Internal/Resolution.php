@@ -407,7 +407,7 @@ final class Resolution
      */
     private function intl(string $name, ModifierInput $input, Declared $declared, \Closure $default): string
     {
-        $answer = Modifiers::call($name, $input, $this->observe(...), $this->numbers);
+        $answer = Modifiers::call($name, $input, $this->onRequest === null ? null : $this->observe(...), $this->numbers);
 
         if (!$answer instanceof ReportCode) {
             return $answer;

@@ -41,9 +41,9 @@ final class Modifiers
      * The modifier's text, or the code of the condition that kept it from
      * answering.
      *
-     * @param \Closure(Request): void $observe told of every request made, once its facility answered or refused
+     * @param (\Closure(Request): void)|null $observe told of every request made, once its facility answered or refused, where anything observes
      */
-    public static function call(string $name, ModifierInput $input, \Closure $observe, Numbers $numbers): string|ReportCode
+    public static function call(string $name, ModifierInput $input, ?\Closure $observe, Numbers $numbers): string|ReportCode
     {
         $locale = $input->locale;
 
@@ -81,16 +81,16 @@ final class Modifiers
         return $number;
     }
 
-    /** @param \Closure(Request): void $observe */
-    private static function number(ModifierInput $input, string $locale, \Closure $observe, Numbers $numbers): string
+    /** @param (\Closure(Request): void)|null $observe */
+    private static function number(ModifierInput $input, string $locale, ?\Closure $observe, Numbers $numbers): string
     {
         $number = self::formattable($input->value);
 
         return self::ask(Api::NumberFormat, $locale, new Options($input->props, self::shownDigits($input->props, $numbers)), $number, $observe, $numbers);
     }
 
-    /** @param \Closure(Request): void $observe */
-    private static function date(ModifierInput $input, string $locale, \Closure $observe, Numbers $numbers): string
+    /** @param (\Closure(Request): void)|null $observe */
+    private static function date(ModifierInput $input, string $locale, ?\Closure $observe, Numbers $numbers): string
     {
         $text = $input->value;
         $number = Comparisons::number($text);
@@ -103,8 +103,8 @@ final class Modifiers
         return self::ask(Api::DateTimeFormat, $locale, new Options($input->props), $instant, $observe, $numbers);
     }
 
-    /** @param \Closure(Request): void $observe */
-    private static function currency(ModifierInput $input, string $locale, \Closure $observe, Numbers $numbers): string
+    /** @param (\Closure(Request): void)|null $observe */
+    private static function currency(ModifierInput $input, string $locale, ?\Closure $observe, Numbers $numbers): string
     {
         $amount = self::formattable($input->value);
         $props = $input->props;
@@ -138,8 +138,8 @@ final class Modifiers
         };
     }
 
-    /** @param \Closure(Request): void $observe */
-    private static function ago(ModifierInput $input, string $locale, \Closure $observe, Numbers $numbers): string
+    /** @param (\Closure(Request): void)|null $observe */
+    private static function ago(ModifierInput $input, string $locale, ?\Closure $observe, Numbers $numbers): string
     {
         $milliseconds = self::formattable($input->value);
         $props = $input->props;
@@ -235,10 +235,10 @@ final class Modifiers
      * key that is a number selects the value it equals before any category
      * is asked for, so the facility is asked only where none does.
      *
-     * @param \Closure(Request): void $observe
+     * @param (\Closure(Request): void)|null $observe
      * @param 'cardinal'|'ordinal' $type
      */
-    private static function byCategory(ModifierInput $input, string $locale, \Closure $observe, Numbers $numbers, string $type): string
+    private static function byCategory(ModifierInput $input, string $locale, ?\Closure $observe, Numbers $numbers, string $type): string
     {
         $number = self::formattable($input->value);
 
@@ -297,22 +297,26 @@ final class Modifiers
 
     /**
      * The facility's answer to one request, observed once it answered or
-     * refused; the refusal goes on to the modifier.
+     * refused, where anything observes; the refusal goes on to the modifier.
      *
      * @param int|float|array{int|float, string} $request
-     * @param \Closure(Request): void $observe
+     * @param (\Closure(Request): void)|null $observe
      */
-    private static function ask(Api $api, string $locale, Options $options, int|float|array $request, \Closure $observe, Numbers $numbers): string
+    private static function ask(Api $api, string $locale, Options $options, int|float|array $request, ?\Closure $observe, Numbers $numbers): string
     {
         try {
             $answer = Facility::perform($api, $locale, $options, $request, $numbers);
         } catch (\Throwable $refusal) {
-            $observe(new Request($api, $options, $request));
+            if ($observe !== null) {
+                $observe(new Request($api, $options, $request));
+            }
 
             throw $refusal;
         }
 
-        $observe(new Request($api, $options, $request, $api === Api::PluralRules ? $answer : null));
+        if ($observe !== null) {
+            $observe(new Request($api, $options, $request, $api === Api::PluralRules ? $answer : null));
+        }
 
         return $answer;
     }
