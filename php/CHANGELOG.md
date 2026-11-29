@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.1 (Unreleased)
+
+* **A number is a double** (SPEC.md section 4), as the other parsers of the
+  family read it. `lt`, `gt`, `lte`, `gte` and the Intl modifiers read
+  integer text as the double it rounds to, where 1.0.0 read it as a PHP
+  integer, and these results change with that. An integer past 2^53 is the
+  double nearest it: `{{v:lt; 9007199254740993:A; 9007199254740992:B}}`
+  resolves to `A` over `0`, its two keys being one number that ties in
+  source order, where it resolved to `B`; a value of `9007199254740993` is
+  neither less nor greater than a key of `9007199254740992`; and
+  `{{v:number}}` writes `9,007,199,254,740,992` for it, where it wrote
+  `9,007,199,254,740,993`, and `ordinal` puts it in the category of
+  `...992`, `two` at `en`, where it took `few`. A PHP integer in the payload
+  is read the same way. `currency` multiplies doubles, so
+  an amount of `123456789` at a ratio of `100000007` is
+  `12,345,679,764,197,524`, where it was `...523`. And `-0` keeps its sign
+  as `-0.0` does: `{{v:number}}` writes `-0` for it, where it wrote `0`,
+  and `currency` a negative amount of zero.
+  Keys that mix the two shapes past 2^53, which PHP's own comparison could
+  put in no order, are ordered as the doubles they are.
+
 ## 1.0.0
 
 * **The first release of the PHP implementation.** `CurlyMessage\Parser`

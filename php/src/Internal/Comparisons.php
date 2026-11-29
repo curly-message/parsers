@@ -46,21 +46,23 @@ final class Comparisons
     /**
      * The number a text is, by PHP's numeric strings: the whitespace class
      * of section 6 removed from both ends, since `is_numeric` skips only
-     * ASCII whitespace, then `is_numeric` and the number it reads as. A text
-     * that is none compares false, never as zero. The unary plus keeps the
-     * sign of `-0.0`, which adding to zero drops.
+     * ASCII whitespace, then `is_numeric` and the double it reads as. A text
+     * that is none compares false, never as zero. The number is a double
+     * whatever the text (section 4): PHP reads integer text as an integer,
+     * which holds what no double does, drops the sign of `-0` and has no
+     * order with a float past 2^53.
      */
-    public static function number(string $text): int|float|null
+    public static function number(string $text): ?float
     {
         // What `is_numeric` skips is the class's ASCII members, so only a
         // text it refuses can hold padding it does not skip.
         if (is_numeric($text)) {
-            return +$text;
+            return (float) $text;
         }
 
         $body = Text::unpadded($text);
 
-        return is_numeric($body) ? +$body : null;
+        return is_numeric($body) ? (float) $body : null;
     }
 
     /**
@@ -161,7 +163,7 @@ final class Comparisons
      *
      * @param list<string> $keys
      *
-     * @return list<array{int|float, int}>
+     * @return list<array{float, int}>
      */
     private static function ordered(array $keys, int $direction): array
     {

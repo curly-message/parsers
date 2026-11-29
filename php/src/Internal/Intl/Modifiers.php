@@ -70,11 +70,11 @@ final class Modifiers
      * blank text, which is no number, and a number past the finite refused,
      * as section 11.2 refuses them.
      */
-    private static function formattable(string $text): int|float
+    private static function formattable(string $text): float
     {
         $number = Comparisons::number($text);
 
-        if ($number === null || !is_finite((float) $number)) {
+        if ($number === null || !is_finite($number)) {
             throw new \ValueError('The value is not a number to format');
         }
 
@@ -94,7 +94,7 @@ final class Modifiers
     {
         $text = $input->value;
         $number = Comparisons::number($text);
-        $instant = $number !== null && is_finite((float) $number) ? $number : DateText::parse($text);
+        $instant = $number !== null && is_finite($number) ? $number : DateText::parse($text);
 
         if ($instant === null) {
             throw new \ValueError('The value is not a date');
@@ -111,7 +111,7 @@ final class Modifiers
         $ratio = $props->has('ratio') ? self::ratio($props->get('ratio')) : 1;
         $product = $amount * $ratio;
 
-        if (!is_finite((float) $product)) {
+        if (!is_finite($product)) {
             throw new \ValueError('The amount at its ratio is not a number to format');
         }
 
@@ -152,7 +152,7 @@ final class Modifiers
             throw new \ValueError('The format names no rung of the ladder');
         }
 
-        return self::ask(Api::RelativeTimeFormat, $locale, new Options($props, ['numeric' => $numeric], ['format' => true]), self::climbed((float) $milliseconds, $format), $observe, $numbers);
+        return self::ask(Api::RelativeTimeFormat, $locale, new Options($props, ['numeric' => $numeric], ['format' => true]), self::climbed($milliseconds, $format), $observe, $numbers);
     }
 
     /**
@@ -243,14 +243,14 @@ final class Modifiers
         $number = self::formattable($input->value);
 
         // An ordinal of a fraction names no position.
-        if ($type === 'ordinal' && floor((float) $number) !== (float) $number) {
+        if ($type === 'ordinal' && floor($number) !== $number) {
             throw new \ValueError('An ordinal is a whole number');
         }
 
         foreach ($input->options as $option) {
             $key = Comparisons::number($option->key);
 
-            if ($key !== null && (float) $key === (float) $number) {
+            if ($key === $number) {
                 return $option->value();
             }
         }
