@@ -1,7 +1,15 @@
 # Changelog
 
-## 1.0.1 (Unreleased)
+### 1.0.1 (Unreleased)
 
+* **`IcuIntl` keeps the formatters it built last.** Each thread keeps the
+  decimal formatters, plural rules and date formatters without a zone that
+  `IcuIntl` built last, at most 16 of them, built for at most 1 KiB of
+  locale tags, numbering systems and calendars between them, and a request
+  for what one of them was built for formats with it and reads no locale
+  data. A date formatter showing a zone, and a percent or currency
+  formatter, is built at each request as before. What a message resolves
+  to does not change.
 * **The suite runs the conformance set 4.3.0**, vendored with its digest,
   and the text reading holds its requests to Node's answers recorded in
   `conformance/set/golden-4.3.0.json`. The set pins that a number is a
