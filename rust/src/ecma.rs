@@ -630,6 +630,21 @@ pub(crate) fn offset(text: &str) -> Option<i32> {
 /// read, and reading the system's would make a message's text depend on
 /// the machine it is resolved on.
 pub(crate) fn date_options(options: &Props<'_>) -> Result<DateOptions, Refusal> {
+    // What `date` reads where no layer names a property: every default.
+    if options.unlayered() && options.is_empty() {
+        return Ok(DateOptions {
+            calendar: None,
+            numbering_system: None,
+            zone: Zone::Utc,
+            date_style: None,
+            time_style: None,
+        });
+    }
+
+    read_date_options(options)
+}
+
+fn read_date_options(options: &Props<'_>) -> Result<DateOptions, Refusal> {
     choice(options, "localeMatcher", &LOCALE_MATCHERS, "best fit")?;
 
     let calendar = match string(options, "calendar")? {
@@ -791,6 +806,23 @@ mod tests {
 
         assert_eq!(never.grouping, Grouping::Never);
         assert_eq!(never.digits, bare.digits);
+    }
+
+    // The options `date` reads where no layer names a property are every
+    // default, as the full reading gives them, and an empty layer is read
+    // as none.
+    #[test]
+    fn bare_date_options_are_read_as_any_other() {
+        let empty = Object::new();
+
+        assert_eq!(
+            super::date_options(&Props::default()).unwrap(),
+            super::read_date_options(&Props::default()).unwrap()
+        );
+        assert_eq!(
+            super::date_options(&Props::from(&empty)).unwrap(),
+            super::date_options(&Props::default()).unwrap()
+        );
     }
 
     #[test]
