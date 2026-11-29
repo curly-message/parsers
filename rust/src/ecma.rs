@@ -551,6 +551,8 @@ fn is_unit(unit: &str) -> bool {
 /// The zone a `DateTimeFormat` request formats in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Zone {
+    /// UTC, which no request has to look up.
+    Utc,
     /// A fixed offset from UTC, in seconds.
     Offset(i32),
     /// A zone of the IANA database, by a name not yet looked up.
@@ -640,7 +642,7 @@ pub(crate) fn date_options(options: &Props<'_>) -> Result<DateOptions, Refusal> 
     optional_choice(options, "hourCycle", &["h11", "h12", "h23", "h24"])?;
 
     let zone = match string(options, "timeZone")? {
-        None => Zone::Named("UTC".to_owned()),
+        None => Zone::Utc,
         Some(name) => match offset(&name) {
             Some(seconds) => Zone::Offset(seconds),
             // The names ECMA-402 canonicalizes to UTC.
@@ -648,7 +650,7 @@ pub(crate) fn date_options(options: &Props<'_>) -> Result<DateOptions, Refusal> 
                 .iter()
                 .any(|utc| name.eq_ignore_ascii_case(utc)) =>
             {
-                Zone::Named("UTC".to_owned())
+                Zone::Utc
             }
             None => Zone::Named(name.into_owned()),
         },
