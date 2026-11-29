@@ -395,6 +395,8 @@ export type Placeholder = {
   modifier: string,
   options: { key: string, value: Span }[],
   inlineDefault?: Span,
+  /** Each option's key lowercased, to the first option holding it: `eq`'s table, built on its first comparison. */
+  lowered: Map<string, number> | undefined,
 };
 
 /**
@@ -434,6 +436,7 @@ const read = (source: string, scan: Scanner, { from, to }: Span): Parts => {
       modifier,
       options: options.map((option) => ({ key: option.key, value: spanOf(option.value) })),
       inlineDefault: inlineDefault && spanOf(inlineDefault),
+      lowered: undefined,
     });
     at = close;
   }
