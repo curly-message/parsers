@@ -58,6 +58,9 @@ name it.
 
 parser = create_parser()
 wrapped = create_parser(custom_modifiers={"test": lambda given: given.value})
+crowded = create_parser(
+    custom_modifiers={f"m{index}": lambda given: given.value for index in range(1000)}
+)
 
 
 def nested(depth: int) -> str:
@@ -154,6 +157,24 @@ def props_entries_enumerated() -> int:
     setattr(_resolve, "own_items", spy)  # noqa: B010
     try:
         parser.resolve(message, payload, locale="en")
+    finally:
+        setattr(_resolve, "own_items", own_items)  # noqa: B010
+    return entries
+
+
+def registry_entries_read() -> int:
+    own_items = _utils.own_items
+    entries = 0
+
+    def spy(container: object) -> list[tuple[str, object]]:
+        nonlocal entries
+        found = own_items(container)
+        entries += len(found)
+        return found
+
+    setattr(_resolve, "own_items", spy)  # noqa: B010
+    try:
+        crowded.resolve("Hello, {{name}}!", {"name": "Ada"}, locale="en")
     finally:
         setattr(_resolve, "own_items", own_items)  # noqa: B010
     return entries
@@ -329,6 +350,10 @@ VALUES: dict[str, tuple[str, Callable[[], int]]] = {
         props_entries_enumerated,
     ),
     "frames on the stack: one more read in progress": ("count", frames_of_a_read),
+    "registry entries read: a flat message, with 1 000 host modifiers registered": (
+        "count",
+        registry_entries_read,
+    ),
     "props texts converted: 100 numbers and 100 plurals over call props": (
         "count",
         props_texts_converted,
@@ -375,6 +400,10 @@ TIMES: dict[str, tuple[int, Callable[[], Callable[[], object]]]] = {
     "resolve: a flat message, with host modifiers registered": (
         200,
         lambda: lambda: wrapped.resolve("Hello, {{name}}!", {"name": "Ada"}, locale="en"),
+    ),
+    "resolve: a flat message, with 1 000 host modifiers registered": (
+        200,
+        lambda: lambda: crowded.resolve("Hello, {{name}}!", {"name": "Ada"}, locale="en"),
     ),
     "resolve: a list of 1 000 distinct leaves": (
         5,
