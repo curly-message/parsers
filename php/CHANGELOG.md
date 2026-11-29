@@ -8,6 +8,8 @@
   long, is unchanged.
 * **A layer of props that holds nothing under a modifier's name is passed
   over** where the props are composed, before anything is read of it.
+* **An Intl modifier builds no record of its request where nothing observes
+  it**, which is every resolution outside the conformance adapter.
 
 ## 1.0.1
 
