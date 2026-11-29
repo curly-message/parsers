@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1 (Unreleased)
+
+* **A message that writes neither `:` nor `;` reads no modifier registry.**
+  No placeholder of it can name a modifier or hold options, so it no longer
+  pays for every entry of `custom_modifiers` on each resolution (`Hello,
+  {{name}}!` beside 1 000 host modifiers: about 120 µs to 4 µs). Any other
+  message reads the registry as before, once, before the walk. What a
+  message resolves to and what it reports do not change.
+
 ## 1.0.0
 
 * **The package is `curly-message-parser`, imported as

@@ -950,6 +950,22 @@ def test_the_registry_and_the_defaults_are_read_again_on_each_resolution() -> No
     assert parser.resolve(message, {"v": "x"}) == "k=1"
 
 
+def test_the_registry_is_read_before_the_walk() -> None:
+    # What host code registers while the walk runs, before the first
+    # placeholder that names a modifier, waits for the next resolution.
+    registry: dict[str, Modifier] = {}
+
+    class Registering:
+        def __str__(self) -> str:
+            registry["up"] = lambda config: config.value.upper()
+            return "x"
+
+    message = "{{a}} {{b:up; default:D}}"
+    output, reports = with_modifiers(message, {"a": Registering(), "b": "y"}, registry)
+    assert (output, codes(reports)) == ("x D", ["unknown-modifier"])
+    assert with_modifiers(message, {"a": "x", "b": "y"}, registry) == ("x Y", [])
+
+
 def test_props_compose_per_property_under_the_modifier_s_own_name() -> None:
     def show(config: ModifierInput) -> str:
         return f"{config.value}|{props_of(config)}"

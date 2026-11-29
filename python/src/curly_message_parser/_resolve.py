@@ -755,10 +755,15 @@ class _Parser:
         if found is None:
             return unesc(source)
         # An entry that cannot be called is not one a message can name, and
-        # shadows nothing the format defines under its name.
-        registry = {
-            name: entry for name, entry in own_items(self._custom_modifiers) if callable(entry)
-        }
+        # shadows nothing the format defines under its name. Only a placeholder
+        # that names a modifier or holds options looks one up, and either
+        # writes a colon or a semicolon; reading the table runs no host code,
+        # so a message with neither skips it unobserved.
+        registry: dict[str, object] = (
+            {name: entry for name, entry in own_items(self._custom_modifiers) if callable(entry)}
+            if ":" in source or ";" in source
+            else {}
+        )
         walk = _Walk(
             source,
             scan,

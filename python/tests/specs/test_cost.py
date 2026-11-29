@@ -374,6 +374,20 @@ def enumerated(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return entries
 
 
+def test_a_message_that_can_look_up_no_modifier_reads_no_registry(enumerated: list[int]) -> None:
+    # A placeholder looks a modifier up only where it writes a colon or a
+    # semicolon, so a message with neither pays nothing for the table's width.
+    width = 40
+    parser = create_parser(custom_modifiers={f"m{index}": str for index in range(width)})
+    assert parser.resolve("{{v}} {{w}}" * 50, {"v": "a"}) == "a " * 50
+    assert sum(enumerated) == 0
+    # A colon or a semicolon anywhere reads it whole, once, as before.
+    for message in ("{{v}} {{w; default:D}}", "{{v}}:", "{{v}};"):
+        enumerated.clear()
+        parser.resolve(message, {"v": "a"})
+        assert sum(enumerated) == width
+
+
 @pytest.mark.parametrize("name", ["eq", "host"])
 def test_a_props_layer_is_enumerated_once_however_many_placeholders_name_its_modifier(
     name: str, enumerated: list[int]
