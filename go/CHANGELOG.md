@@ -1,5 +1,16 @@
 # Changelog
 
+### 1.0.1 (Unreleased)
+
+- A `Parser` keeps a record of messages it resolves often, what their scan
+  settled and what each placeholder declares, and a later resolution of the
+  same text reads it instead of scanning again: at most 1 MiB for a
+  `Parser` and 4 KiB for one message, which a message of about 30
+  placeholders, or about 20 with options, passes, though texts that pass it
+  spend that megabyte too, slowly, a few dozen bytes for each one marked,
+  until the `Parser` keeps nothing more; and nothing kept is let go.
+  What a message resolves to and what it reports do not change.
+
 ## 1.0.0
 
 - The first release: `curly.CST`, the concrete syntax tree of a message, and

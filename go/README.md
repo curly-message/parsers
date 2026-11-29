@@ -25,7 +25,17 @@ p.Resolve("Hello, {{name; default:Guest;}}!", curly.Context{
 }) // "Hello, Alice!"
 ```
 
-A `Parser` is immutable once `New` returns it and safe for concurrent use.
+A `Parser`'s configuration is fixed once `New` returns it, and it is safe for
+concurrent use. It keeps a record of messages it resolves often, so that a
+later resolution of the same text reads what each placeholder declares
+instead of scanning the text again: at most 1 MiB of records and 4 KiB for
+one message, which a message of about 30 placeholders, or about 20 with
+options, passes and is then never kept, though texts that pass it spend that
+megabyte too, slowly, a few dozen bytes for each one marked, until the
+`Parser` keeps nothing more; and nothing it keeps is let go while the
+`Parser` is reachable. A program that resolves a catalogue makes one `Parser`
+and keeps it; one that would hold no memory between resolutions makes a
+`Parser` for each.
 `Resolve` never panics on a message or a payload: a defect resolves the
 placeholder it is in, and `Options.OnReport` is told about it.
 

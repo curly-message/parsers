@@ -144,22 +144,54 @@ func TestScanRecordGrowsWithItsPairs(t *testing.T) {
 	}
 }
 
+// spelled is a declaration with every name as the text it answers to.
+type spelled struct {
+	hasKey, hasDefault bool
+	key, modifier      string
+	inline             [2]int
+	options            []spelledOption
+}
+
+type spelledOption struct {
+	key   string
+	value [2]int
+}
+
+// spell is the declaration d of the message src, its names spelled out.
+func spell(src string, d declaration) spelled {
+	out := spelled{
+		hasKey: d.hasKey, hasDefault: d.hasDefault, inline: d.inline,
+		key: d.text(src, d.key), modifier: d.text(src, d.modifier),
+	}
+
+	for _, o := range d.options {
+		out.options = append(out.options, spelledOption{d.text(src, o.key), o.value})
+	}
+
+	return out
+}
+
 // dividedPlaceholder is what the placeholder between open and close
 // declares, read by dividing it into its parts first.
-func dividedPlaceholder(s string, open, close int, sc *scanner) declaration {
+func dividedPlaceholder(s string, open, close int, sc *scanner) spelled {
 	segments := separated(s, open+2, close-2, ';', sc)
 	selector := segments[0]
 	key := separated(s, selector[0], selector[1], ':', nil)[0]
+	unescaped := func(from, to int) (string, bool) {
+		start, end := trimmed(s, from, to)
 
-	var d declaration
+		return unesc(s[start:end]), start == end
+	}
 
-	name, empty := named(s, key[0], key[1])
+	var d spelled
+
+	name, empty := unescaped(key[0], key[1])
 	d.hasKey, d.key = !empty, name
-	d.modifier, _ = named(s, min(key[1]+1, selector[1]), selector[1])
+	d.modifier, _ = unescaped(min(key[1]+1, selector[1]), selector[1])
 
 	for _, seg := range segments[1:] {
 		optionKey := separated(s, seg[0], seg[1], ':', sc)[0]
-		k, _ := named(s, optionKey[0], optionKey[1])
+		k, _ := unescaped(optionKey[0], optionKey[1])
 
 		if k == "" {
 			continue
@@ -181,7 +213,7 @@ func dividedPlaceholder(s string, open, close int, sc *scanner) declaration {
 			continue
 		}
 
-		d.options = append(d.options, segment{key: k, value: [2]int{start, end}})
+		d.options = append(d.options, spelledOption{key: k, value: [2]int{start, end}})
 	}
 
 	return d
@@ -225,7 +257,7 @@ func TestParsePlaceholderReadsWhatDividingRead(t *testing.T) {
 				continue
 			}
 
-			got, want := parsePlaceholder(s, open, close, sc), dividedPlaceholder(s, open, close, sc)
+			got, want := spell(s, parsePlaceholder(s, open, close, sc)), dividedPlaceholder(s, open, close, sc)
 
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("%q at %d: read %+v, divided %+v", s, open, got, want)

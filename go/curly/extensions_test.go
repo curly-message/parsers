@@ -545,7 +545,7 @@ func TestExtensionsPropsAreComposedOnce(t *testing.T) {
 		}
 	}
 
-	p := curly.New(curly.Options{
+	p := curly.Forgetful(curly.Options{
 		ModifierDefaults: map[string]any{"m": map[string]any{"a": "defaults"}, "o": map[string]any{"a": "other"}},
 		CustomModifiers: map[string]curly.Modifier{
 			"m": func(in curly.Input) (any, error) {

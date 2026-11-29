@@ -25,7 +25,7 @@ func sortedNumeric(s *slot, descending bool) (int, bool) {
 	var keys []keyed
 
 	for i, o := range s.d.options {
-		if n, ok := toNumber(o.key); ok {
+		if n, ok := toNumber(s.name(o.key)); ok {
 			keys = append(keys, keyed{n, i})
 		}
 	}
@@ -76,7 +76,7 @@ func TestNumericIsTheSortedOrder(t *testing.T) {
 		b.WriteString("}}")
 
 		message := b.String()
-		s := &slot{d: parsePlaceholder(message, 0, len(message), newScanner(message))}
+		s := &slot{w: &walk{src: message}, d: parsePlaceholder(message, 0, len(message), newScanner(message))}
 		s.value = keys[r.IntN(len(keys))]
 
 		for _, descending := range []bool{false, true} {
