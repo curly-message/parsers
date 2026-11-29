@@ -87,6 +87,17 @@ final class Resolution
     private bool $closed = false;
 
     /**
+     * The host's registry as it held its entries as the call began: it is
+     * read once for the call, before the walk (SPEC.md section 14.3), so
+     * what host code writes to it while the walk is in progress reaches the
+     * next call and no placeholder of this one. An entry held by reference
+     * is read as its variable held it then.
+     *
+     * @var array<array-key, mixed>
+     */
+    private array $registry = [];
+
+    /**
      * @param mixed $id the id reports carry, null where none
      */
     public function __construct(
@@ -95,7 +106,8 @@ final class Resolution
         private readonly mixed $props,
         private readonly ?string $locale,
         private readonly mixed $id,
-        private readonly mixed $customModifiers,
+        mixed $customModifiers,
+        bool $referenced,
         private readonly mixed $modifierDefaults,
         private readonly ?\Closure $onReport,
         private readonly ?\Closure $onRequest,
@@ -105,6 +117,13 @@ final class Resolution
         $this->scanner = new Scanner($message);
         $this->layers = new Layers([$modifierDefaults, $props]);
         $this->numbers = new Numbers();
+
+        // Only a placeholder that names a modifier or declares an option
+        // asks the registry, and either writes a colon or a semicolon. Each
+        // is looked for alone: `strpbrk` compares every byte with each.
+        if (str_contains($message, ':') || str_contains($message, ';')) {
+            $this->registry = $referenced ? Layers::values($customModifiers) : Layers::entries($customModifiers);
+        }
     }
 
     public function run(): string
@@ -275,9 +294,7 @@ final class Resolution
         $hosted = $this->hosted($name);
 
         // A placeholder naming no modifier and declaring no option places
-        // the value it has, whoever registered `eq`. The registry is read
-        // first all the same, so what reading it holds is let go when it is
-        // for any other placeholder.
+        // the value it has, whoever registered `eq`.
         if ($modifier === '' && $placeholder->options === [] && $declared->valueText !== null) {
             return $declared->valueText;
         }
@@ -431,7 +448,7 @@ final class Resolution
      */
     private function hosted(string $name): ?object
     {
-        $entry = $this->layers->own($this->customModifiers, $name);
+        $entry = $this->layers->own($this->registry, $name);
 
         return is_object($entry) && is_callable($entry) ? $entry : null;
     }
@@ -621,6 +638,12 @@ final class Resolution
      */
     private function release(): void
     {
+        if ($this->registry !== []) {
+            $registry = $this->registry;
+            $this->registry = [];
+            Contained::release($registry);
+        }
+
         $this->layers->release();
         $this->conversion->release();
     }

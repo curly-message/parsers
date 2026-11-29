@@ -67,6 +67,96 @@ final class ModifiersTest extends TestCase
         self::assertSame(['unknown-modifier'], $this->codes());
     }
 
+    /** @return iterable<string, array{bool}> */
+    public static function registryChanges(): iterable
+    {
+        yield 'by a host modifier' => [true];
+        yield 'by a value converting' => [false];
+    }
+
+    /**
+     * The registry is read once for the call, before the walk (SPEC.md
+     * section 14.3): what host code does to it while the call is in
+     * progress reaches the next call, never a later placeholder of this one.
+     */
+    #[DataProvider('registryChanges')]
+    public function testReadsTheRegistryOnceBeforeTheWalk(bool $byModifier): void
+    {
+        $table = new \stdClass();
+        $change = static function () use ($table): void {
+            $table->up = static fn(ModifierInput $in): string => 'Y';
+            unset($table->gone);
+        };
+        $table->add = static function (ModifierInput $in) use ($change, $byModifier): string {
+            if ($byModifier) {
+                $change();
+            }
+
+            return 'A';
+        };
+        $table->gone = static fn(ModifierInput $in): string => 'G';
+        $value = $byModifier ? 'x' : new class ($change) {
+            public function __construct(private readonly \Closure $change) {}
+
+            public function __toString(): string
+            {
+                ($this->change)();
+
+                return 'x';
+            }
+        };
+        $parser = $this->parser(customModifiers: $table);
+
+        self::assertSame('A x D G', $parser->resolve('{{a:add}} {{s}} {{b:up; default:D}} {{c:gone}}', ['a' => 1, 's' => $value, 'b' => 2, 'c' => 3]));
+        self::assertSame(['unknown-modifier'], $this->codes());
+        self::assertSame('Y D', $parser->resolve('{{b:up}} {{c:gone; default:D}}', ['b' => 2, 'c' => 3]));
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function registryKinds(): iterable
+    {
+        yield 'an array' => [true];
+        yield 'a stdClass' => [false];
+    }
+
+    /**
+     * An entry the registry holds by reference is read as the variable held
+     * it as the call began: host code that assigns the variable meanwhile
+     * reaches the next call.
+     */
+    #[DataProvider('registryKinds')]
+    public function testReadsAnEntryHeldByReferenceAsItWasBeforeTheWalk(bool $array): void
+    {
+        $up = static fn(ModifierInput $in): string => 'X';
+        $swap = static function (ModifierInput $in) use (&$up): string {
+            $up = static fn(ModifierInput $in): string => 'Y';
+
+            return 'S';
+        };
+        $registry = new \stdClass();
+        $registry->up = &$up;
+        $registry->swap = $swap;
+        $parser = $this->parser(customModifiers: $array ? ['up' => &$up, 'swap' => $swap] : $registry);
+
+        self::assertSame('S X', $parser->resolve('{{a:swap}} {{b:up}}', ['a' => 1, 'b' => 2]));
+        self::assertSame('Y', $parser->resolve('{{b:up}}', ['b' => 2]));
+        self::assertSame([], $this->codes());
+    }
+
+    /** A parser 1.0.0 serialized, which `unserialize` makes without its constructor, reads its registry as any other. */
+    public function testReadsTheRegistryOfAParserSerializedBy100(): void
+    {
+        $serialized = 'O:19:"CurlyMessage\Parser":4:{'
+            . "s:36:\"\0CurlyMessage\\Parser\0customModifiers\";a:1:{s:5:\"shout\";O:32:\"CurlyMessage\\Tests\\Unit\\Shouting\":0:{}}"
+            . "s:37:\"\0CurlyMessage\\Parser\0modifierDefaults\";a:0:{}"
+            . "s:29:\"\0CurlyMessage\\Parser\0onReport\";N;"
+            . "s:38:\"\0CurlyMessage\\Parser\0recognizeWrappers\";b:1;}";
+        $parser = unserialize($serialized);
+
+        self::assertInstanceOf(Parser::class, $parser);
+        self::assertSame('X one', $parser->resolve('{{a:shout}} {{b:eq; 1:one}}', ['a' => 'x', 'b' => 1]));
+    }
+
     public function testLetsAHostReplaceASelectionThatThenAnswersFromNoOptions(): void
     {
         $parser = $this->parser(customModifiers: ['eq' => static fn(ModifierInput $in): string => 'host:' . count($in->options)]);
@@ -775,12 +865,12 @@ final class ModifiersTest extends TestCase
         self::assertSame($codes, $this->codes());
     }
 
-    // What is composed is kept by what was composed, not by who asked: a
-    // host that registers its own `plural` while a resolution is in
-    // progress is handed what the layers hold under `plural`, without the
-    // digits of `number` that lie beneath the format's own.
+    // A host that registers its own `plural` while a resolution is in
+    // progress leaves the format's answering in it, and is handed in the
+    // next what the layers hold under `plural`, without the digits of
+    // `number` that lie beneath the format's own.
     #[RequiresPhpExtension('intl')]
-    public function testHandsAModifierRegisteredMeanwhileThePropsOfItsOwnName(): void
+    public function testHandsAModifierRegisteredMeanwhileThePropsOfItsOwnNameInTheNextResolution(): void
     {
         $registry = new \stdClass();
         $seen = [];
@@ -796,8 +886,11 @@ final class ModifiersTest extends TestCase
         $parser = $this->parser(customModifiers: $registry, modifierDefaults: ['number' => ['minimumFractionDigits' => 2], 'plural' => ['a' => 1]]);
         $payload = ['n' => 1, 'w' => ['value' => 1, 'props' => ['number' => ['minimumFractionDigits' => 3], 'plural' => ['b' => 2]]]];
 
-        self::assertSame('bbRPP', $parser->resolve('{{n:plural; one:a; other:b}}{{w:plural; one:a; other:b}}{{n:reg}}{{n:plural; one:a; other:b}}{{w:plural; one:a; other:b}}', $payload, null, 'en'));
-        self::assertSame([['a' => 1], ['a' => 1, 'b' => 2]], $seen);
+        $message = '{{n:plural; one:a; other:b}}{{w:plural; one:a; other:b}}{{n:reg}}{{n:plural; one:a; other:b}}{{w:plural; one:a; other:b}}';
+
+        self::assertSame('bbRbb', $parser->resolve($message, $payload, null, 'en'));
+        self::assertSame('PPRPP', $parser->resolve($message, $payload, null, 'en'));
+        self::assertSame([['a' => 1], ['a' => 1, 'b' => 2], ['a' => 1], ['a' => 1, 'b' => 2]], $seen);
     }
 
     public function testKeepsWhatAModifierReordersToItsOwnCall(): void

@@ -402,7 +402,12 @@ suspend a rendering, so it never meets this. Every read after the one
 rendering finished answers its text. A `ModifierInput` is built for one call,
 so a modifier may sort `options`, which reaches nothing else; `props` it
 reads and does not write (see **Props** under [Values](#values)). A function name or an array callable is not a modifier and registers
-nothing; `shout(...)` makes a `Closure` of a named function.
+nothing; `shout(...)` makes a `Closure` of a named function. The registry
+is read once for each `resolve`, before the walk (section 14.3): a modifier
+host code registers, replaces or removes while a resolution is in progress
+reaches the next one, never a later placeholder of the one in progress. An
+entry held by reference (`'up' => &$up`) is read as its variable held it as
+the call began.
 
 A modifier that throws takes the fallback chain and reports `failed-modifier`,
 and so does one whose answer, or anything it hangs on its `ModifierInput`,

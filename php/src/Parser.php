@@ -8,6 +8,7 @@ use CurlyMessage\Internal\Contained;
 use CurlyMessage\Internal\Conversion;
 use CurlyMessage\Internal\Guard;
 use CurlyMessage\Internal\Intl\Available;
+use CurlyMessage\Internal\Layers;
 use CurlyMessage\Internal\Requests;
 use CurlyMessage\Internal\Resolution;
 use CurlyMessage\Internal\Text;
@@ -55,7 +56,15 @@ final class Parser
     public const MAX_REENTRY = 32;
 
     /**
-     * @param array<array-key, mixed>|\stdClass $customModifiers the modifiers the host defines, by name, each a `\Closure` or an object with `__invoke`; an entry of any other kind registers nothing and shadows nothing
+     * Whether the registry may hold an entry by reference, which each
+     * resolution reads as its variable holds it as the call begins. Set by
+     * the constructor alone; a parser `unserialize` makes of what 1.0.0
+     * serialized is never constructed, and keeps the default.
+     */
+    private bool $referenced = true;
+
+    /**
+     * @param array<array-key, mixed>|\stdClass $customModifiers the modifiers the host defines, by name, each a `\Closure` or an object with `__invoke`; an entry of any other kind registers nothing and shadows nothing; read once for each `resolve`, before the walk, an entry held by reference as its variable then holds it
      * @param array<array-key, mixed>|\stdClass $modifierDefaults the props each modifier is configured with, by its name
      * @param (\Closure(Report): mixed)|null $onReport called with each report, in walk order
      * @param bool $recognizeWrappers whether an entry holding only `value`, `default` and `props` configures its value (section 4.1)
@@ -65,7 +74,13 @@ final class Parser
         private readonly array|\stdClass $modifierDefaults = [],
         private readonly ?\Closure $onReport = null,
         private readonly bool $recognizeWrappers = true,
-    ) {}
+    ) {
+        // An array registry is the parser's own, so the entries it holds by
+        // reference are those it was built with: one that holds none is
+        // read as it is by every resolution. A `stdClass` is the host's, and
+        // may be given one at any time.
+        $this->referenced = !is_array($customModifiers) || Layers::holdsReference($customModifiers);
+    }
 
     /**
      * The levels this build satisfies on this host (SPEC.md section 2):
@@ -158,6 +173,7 @@ final class Parser
                 is_string($locale) ? $locale : null,
                 $id === Undefined::Value ? null : $id,
                 $this->customModifiers,
+                $this->referenced,
                 $this->modifierDefaults,
                 $this->onReport,
                 Requests::of($this),
