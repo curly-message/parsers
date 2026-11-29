@@ -115,33 +115,28 @@ final class Cache
     }
 
     /**
-     * The key a value is kept under, spelled from its parts, or null where a
-     * part is anything but a scalar or null, or is longer than a locale or an
-     * option is ever written. A part is measured as it is written, a string
-     * without the quotes and escapes its spelling adds.
+     * The key a formatter is kept under, or null where its locale, a
+     * property's name or a property's text is longer than a locale or an
+     * option is ever written, or a property is anything but a scalar or
+     * null. It is spelled by `serialize`, which writes each part with its
+     * type and each text with its length, so two requests share a key only
+     * where they are the same facility, the same locale and the same
+     * properties holding the same values in the same order.
      *
-     * @param array<array-key, mixed> $parts
+     * @param array<array-key, mixed> $options
      */
-    public static function key(array $parts): ?string
+    public static function key(string $api, string $locale, array $options): ?string
     {
-        $spelled = '';
-
-        foreach ($parts as $name => $part) {
-            // Spelling a string copies it several times over, so a long one
-            // is turned away before it is spelled.
-            if ((!is_scalar($part) && $part !== null) || strlen((string) $name) > self::KEY || (is_string($part) && strlen($part) > self::KEY)) {
-                return null;
-            }
-
-            $text = var_export($part, true);
-
-            if (!is_string($part) && strlen($text) > self::KEY) {
-                return null;
-            }
-
-            $spelled .= var_export($name, true) . '=' . $text . ';';
+        if (strlen($locale) > self::KEY) {
+            return null;
         }
 
-        return $spelled;
+        foreach ($options as $name => $option) {
+            if ((!is_scalar($option) && $option !== null) || strlen((string) $name) > self::KEY || (is_string($option) && strlen($option) > self::KEY)) {
+                return null;
+            }
+        }
+
+        return serialize([$api, $locale, $options]);
     }
 }

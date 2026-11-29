@@ -45,9 +45,7 @@ final class Facility
         // reads, however many properties the layers hold.
         $options = $asked->only(self::READS[$api->value]);
 
-        $head = Cache::key(['api' => $api->value, 'locale' => $locale]);
-        $rest = Cache::key($options);
-        $key = $head === null || $rest === null ? null : $head . $rest;
+        $key = Cache::key($api->value, $locale, $options);
 
         $built = Cache::formatter($key, static function () use ($api, $tag, $options, $numbers): NumberFormat|DateTimeFormat|RelativeTimeFormat|PluralRules {
             foreach (array_intersect_key($options, array_flip(self::NUMBERS)) as $name => $value) {
