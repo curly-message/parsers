@@ -1,6 +1,10 @@
 package curly
 
-import "math"
+import (
+	"cmp"
+	"math"
+	"slices"
+)
 
 // part is which part of a placeholder the scan is inside. Only a value admits
 // a nested placeholder (section 6, note 10), so the scan carries the part to
@@ -43,6 +47,10 @@ type scanner struct {
 	wide    map[int]int
 	stack   []frame
 	steps   int
+	// rec is what the parser keeps of the message, consulted before the
+	// record above: the parser's stand-in for "not looked up yet" until
+	// the scan first asks, then the message's record or nil.
+	rec *record
 }
 
 const (
@@ -55,6 +63,27 @@ func newScanner(s string) *scanner {
 }
 
 func (sc *scanner) known(open int) (int, bool) {
+	if r := sc.rec; r != nil {
+		if r.asks != nil {
+			var read *scanner
+
+			r, read = r.asks.of(sc.s)
+			sc.rec = r
+
+			// The scan is asked first before it settles anything, so a
+			// whole scan of the message is all it would have recorded.
+			if read != nil {
+				sc.verdict, sc.few, sc.nfew, sc.wide = read.verdict, read.few, read.nfew, read.wide
+			}
+		}
+
+		if r != nil {
+			if v, ok := r.find(open); ok {
+				return int(v.close), true
+			}
+		}
+	}
+
 	if sc.wide != nil {
 		v, ok := sc.wide[open]
 
@@ -359,47 +388,90 @@ func partEnd(s string, from, to int, sep byte, sc *scanner) int {
 	return to
 }
 
+// name is where a placeholder writes a name: in the message, or, where the
+// name is not its spelling, in the names its reading unescaped. It holds no
+// pointer, so neither does what a parser keeps of a message.
+type name struct {
+	from, to int32
+	own      bool
+}
+
 // segment is an option a placeholder declares, its value left as a span to
 // read: a value is message text that may hold a placeholder, and reading it is
 // work a modifier asks for rather than work collecting it does (section 9.4).
 type segment struct {
-	key   string
+	key   name
 	value [2]int
 }
 
-// declaration is what a placeholder declares. Every name arrives unescaped,
-// because a name answers to itself rather than to the spelling a message
-// needed to write it; every value arrives unread.
-type declaration struct {
-	hasKey     bool
-	key        string
-	modifier   string
-	options    []segment
-	hasDefault bool
-	inline     [2]int
+// head is what a placeholder declares beside its options.
+type head struct {
+	key, modifier      name
+	hasKey, hasDefault bool
+	inline             [2]int
 }
 
-func named(s string, from, to int) (string, bool) {
-	start, end := trimmed(s, from, to)
+// declaration is what a placeholder declares: its head, its options, and
+// the names it spells otherwise than the message does. Every name answers
+// unescaped, because a name answers to itself rather than to the spelling a
+// message needed to write it; every value arrives unread.
+type declaration struct {
+	head
+	options []segment
+	names   string
+}
 
-	return unesc(s[start:end]), start == end
+// text is the name n spells in a declaration of the message src.
+func (d *declaration) text(src string, n name) string {
+	if n.own {
+		return d.names[n.from:n.to]
+	}
+
+	return src[n.from:n.to]
+}
+
+// named is the name between from and to, unescaped into own where it is not
+// its spelling, and whether it is empty. Unescaping only ever drops bytes, so
+// a name as long as its spelling is that spelling.
+func named(s string, from, to int, own *[]byte) (name, bool) {
+	start, end := trimmed(s, from, to)
+	n := unesc(s[start:end])
+
+	if len(n) == end-start {
+		return name{from: int32(start), to: int32(end)}, start == end
+	}
+
+	at := len(*own)
+	*own = append(*own, n...)
+
+	return name{int32(at), int32(len(*own)), true}, false
 }
 
 // parsePlaceholder reads what the placeholder between open and close
+// declares.
+func parsePlaceholder(s string, open, close int, sc *scanner) declaration {
+	h, options, names := readPlaceholder(s, open, close, sc)
+
+	return declaration{h, options, names}
+}
+
+// readPlaceholder reads what the placeholder between open and close
 // declares, finding each part where it ends rather than dividing the
 // placeholder into a list of them first.
-func parsePlaceholder(s string, open, close int, sc *scanner) declaration {
+func readPlaceholder(s string, open, close int, sc *scanner) (h head, options []segment, names string) {
 	body, end := open+2, close-2
 	selector := partEnd(s, body, end, ';', sc)
 	// The selector's colon is the first one no escape claims, and everything
 	// after it is the modifier name (section 6, note 3).
 	key := partEnd(s, body, selector, ':', nil)
 
-	var d declaration
+	var own []byte
 
-	name, empty := named(s, body, key)
-	d.hasKey, d.key = !empty, name
-	d.modifier, _ = named(s, min(key+1, selector), selector)
+	var empty bool
+
+	h.key, empty = named(s, body, key, &own)
+	h.hasKey = !empty
+	h.modifier, _ = named(s, min(key+1, selector), selector, &own)
 
 	// The options are bounded first, so that they are held in one slice of
 	// at most the length they need, made by the first option kept.
@@ -420,9 +492,9 @@ func parsePlaceholder(s string, open, close int, sc *scanner) declaration {
 		}
 
 		optionKey := partEnd(s, from, at, ':', sc)
-		k, _ := named(s, from, optionKey)
+		k, empty := named(s, from, optionKey, &own)
 
-		if k == "" {
+		if empty {
 			continue
 		}
 
@@ -437,20 +509,44 @@ func parsePlaceholder(s string, open, close int, sc *scanner) declaration {
 
 		start, stop := trimmed(s, value[0], value[1])
 
-		if k == "default" {
-			if !d.hasDefault {
-				d.hasDefault, d.inline = true, [2]int{start, stop}
+		if !k.own && s[k.from:k.to] == "default" || k.own && string(own[k.from:k.to]) == "default" {
+			if !h.hasDefault {
+				h.hasDefault, h.inline = true, [2]int{start, stop}
 			}
 
 			continue
 		}
 
-		if d.options == nil {
-			d.options = make([]segment, 0, len(ends)-i)
+		if options == nil {
+			options = make([]segment, 0, len(ends)-i)
 		}
 
-		d.options = append(d.options, segment{key: k, value: [2]int{start, stop}})
+		options = append(options, segment{key: k, value: [2]int{start, stop}})
 	}
 
-	return d
+	return h, options, string(own)
+}
+
+// each calls f with every verdict the scan recorded, in the order of the
+// positions they were settled at. It is for a message whose offsets fit an
+// int32, the only kind a parser keeps.
+func (sc *scanner) each(f func(open int, v int32)) {
+	if sc.verdict == nil {
+		few := sc.few[:sc.nfew]
+		slices.SortFunc(few, func(a, b [2]int32) int { return cmp.Compare(a[0], b[0]) })
+
+		for _, v := range few {
+			f(int(v[0]), v[1])
+		}
+
+		return
+	}
+
+	for p, page := range sc.verdict {
+		for i, v := range page {
+			if v != 0 {
+				f(p<<pageBits|i, v)
+			}
+		}
+	}
 }

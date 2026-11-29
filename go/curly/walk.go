@@ -248,6 +248,11 @@ type slot struct {
 	busy     int32
 }
 
+// name is the name n of the placeholder's declaration.
+func (s *slot) name(n name) string {
+	return s.d.text(s.w.src, n)
+}
+
 // call is how far the call of a placeholder's modifier is.
 type call uint8
 
@@ -383,24 +388,30 @@ func (w *walk) wake() {
 // a value no conversion describes.
 func (w *walk) begin(open, close, depth int) slot {
 	s := slot{w: w, open: open, spelling: w.src[open:close], depth: depth}
-	s.d = parsePlaceholder(w.src, open, close, w.sc)
+
+	if v, ok := w.sc.rec.lookup(open); ok {
+		s.d = w.sc.rec.declaration(v)
+	} else {
+		s.d = parsePlaceholder(w.src, open, close, w.sc)
+	}
 
 	// A placeholder naming no key looks nothing up (section 9.2).
 	if !s.d.hasKey {
 		return s
 	}
 
-	entry, present := w.payload[s.d.key]
+	key := s.name(s.d.key)
+	entry, present := w.payload[key]
 
 	if present && isUndefinedValue(entry) {
 		present = false
 	}
 
-	at := site{w.payloadPtr, s.d.key}
+	at := site{w.payloadPtr, key}
 
 	// The payload's root default is the fallback itself, never
 	// configuration (section 4.1).
-	if present && !w.p.ignoreWrappers && s.d.key != "default" && isWrapper(entry) {
+	if present && !w.p.ignoreWrappers && key != "default" && isWrapper(entry) {
 		s.wrapper = entry
 		entry, at, present = member(entry, "value")
 	}
@@ -445,7 +456,7 @@ func (s *slot) links() (string, bool) {
 		}
 	}
 
-	if s.d.hasKey && s.d.key == "default" {
+	if s.d.hasKey && s.name(s.d.key) == "default" {
 		return s.value, s.has
 	}
 
@@ -546,7 +557,7 @@ func (w *walk) placeholder(open, close, depth int) string {
 		return ""
 	}
 
-	name := s.d.modifier
+	name := s.name(s.d.modifier)
 	custom, run, selection, known := w.p.lookup(name)
 
 	if name != "" && !known {
@@ -650,7 +661,7 @@ func (w *walk) call(s *slot, name string, m Modifier) string {
 		in.Options = make([]Option, len(s.d.options))
 
 		for i, o := range s.d.options {
-			in.Options[i] = Option{Key: o.key, s: s, i: i}
+			in.Options[i] = Option{Key: s.name(o.key), s: s, i: i}
 		}
 	}
 

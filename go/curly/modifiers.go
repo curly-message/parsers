@@ -39,7 +39,7 @@ func equal(s *slot, differ bool) (int, bool) {
 	needle := lower(s.value)
 
 	for i, o := range s.d.options {
-		if (lower(o.key) == needle) != differ {
+		if (lower(s.name(o.key)) == needle) != differ {
 			return i, true
 		}
 	}
@@ -70,7 +70,7 @@ func numeric(s *slot, descending bool) (int, bool) {
 	var nearest float64
 
 	for i, o := range s.d.options {
-		n, ok := toNumber(o.key)
+		n, ok := toNumber(s.name(o.key))
 
 		if !ok || descending && !(input > n) || !descending && !(input < n) {
 			continue

@@ -144,14 +144,27 @@ type Context struct {
 	ID string
 }
 
-// Parser resolves messages. It is immutable once New returns it, and safe
-// for concurrent use.
+// Parser resolves messages. Its configuration is fixed once New returns it,
+// and it is safe for concurrent use.
+//
+// A Parser keeps a record of messages it resolves often: what the scan of
+// the text settled and what each placeholder declares, which a later
+// resolution of the same text reads instead of scanning it again. The
+// records it keeps hold at most 1 MiB, one message's at most 4 KiB, which a
+// message of about 30 placeholders, or about 20 with options, passes and is
+// then never kept, though texts that pass it spend that megabyte too,
+// slowly, a few dozen bytes for each one marked, until the Parser keeps
+// nothing more; and nothing kept is let go: a Parser that keeps a
+// catalogue's messages resolves each faster, and one that meets only texts
+// it never meets again holds that megabyte for as long as it is reachable.
+// The zero Parser keeps nothing.
 type Parser struct {
 	custom         map[string]Modifier
 	defaults       map[string]map[string]any
 	onReport       func(Report, Resolver)
 	ignoreWrappers bool
 	intl           Intl
+	records        *records
 }
 
 // New returns a Parser configured by options.
@@ -160,6 +173,7 @@ func New(options Options) *Parser {
 		onReport:       options.OnReport,
 		ignoreWrappers: options.IgnoreWrappers,
 		intl:           options.Intl,
+		records:        newRecords(),
 	}
 
 	for name, m := range options.CustomModifiers {
@@ -464,6 +478,7 @@ func (p *Parser) resolve(message any, context Context, c *lineage) string {
 
 	w.src = source
 	w.sc = newScanner(source)
+	w.sc.rec = p.records.pending()
 
 	return w.render(0, len(source), 1)
 }

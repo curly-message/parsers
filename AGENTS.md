@@ -239,6 +239,7 @@ Map of `go/`:
 |------|------|
 | `curly/curly.go` | `New`, `Options`, `Context`, `Parser.Resolve`, the limits |
 | `curly/scan.go`, `curly/text.go` | the placeholder scanner and the format's text classes, `lineTerm` among them |
+| `curly/records.go` | what a parser keeps of the messages it resolves often: the scan's verdicts and the declarations, within a budget of 1 MiB |
 | `curly/walk.go`, `curly/layers.go`, `curly/modifiers.go` | the resolution walk, the property layers, the modifiers the format defines |
 | `curly/value.go`, `curly/jsonw.go`, `curly/fmtv.go`, `curly/numeric.go` | the value model: the JSON and `%v` writers, number text |
 | `curly/intl.go` | the `Intl` interface the Intl modifiers delegate to |

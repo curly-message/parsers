@@ -1,5 +1,5 @@
 //go:build !race
 
-package curly_test
+package curly
 
 const raceEnabled = false

@@ -8,6 +8,10 @@ import (
 	"github.com/curly-message/parsers/go/curly"
 )
 
+// The race detector allocates on its own account, so counts taken under it
+// say nothing about the parser.
+const raceEnabled = curly.RaceEnabled
+
 // What a resolution allocates on the shapes a catalogue writes most, held
 // to a ceiling so a change that adds to it is seen. A ceiling holds on every
 // Go the module declares it builds with: the compiler decides some of what
@@ -17,23 +21,33 @@ func TestResolveAllocations(t *testing.T) {
 		t.Skip("allocations are not the parser's under the race detector")
 	}
 
-	p := curly.New(curly.Options{})
-
 	for _, c := range []struct {
 		message string
 		payload map[string]any
 		ceiling float64
+		kept    float64
 	}{
-		{"Hello!", nil, 1},
-		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 7},
-		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 10},
-		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 10},
-		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, 22},
+		{"Hello!", nil, 1, 1},
+		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 7, 6},
+		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 10, 8},
+		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 10, 8},
+		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, 22, 20},
 	} {
 		context := curly.Context{Payload: c.payload}
+		// A parser that keeps nothing of the message allocates what one
+		// that has not kept it yet does; one that keeps it, less.
+		forgetful, keeping := curly.Forgetful(curly.Options{}), curly.New(curly.Options{})
 
-		if n := testing.AllocsPerRun(100, func() { p.Resolve(c.message, context) }); n > c.ceiling {
+		for range 1 << 10 {
+			keeping.Resolve(c.message, context)
+		}
+
+		if n := testing.AllocsPerRun(100, func() { forgetful.Resolve(c.message, context) }); n > c.ceiling {
 			t.Errorf("%q: %v allocations, ceiling %v", c.message, n, c.ceiling)
+		}
+
+		if n := testing.AllocsPerRun(100, func() { keeping.Resolve(c.message, context) }); n > c.kept {
+			t.Errorf("%q kept: %v allocations, ceiling %v", c.message, n, c.kept)
 		}
 	}
 }
@@ -84,7 +98,7 @@ func TestMapSortCostStopsAtTheBudget(t *testing.T) {
 
 		var codes []curly.Code
 
-		p := curly.New(curly.Options{OnReport: func(r curly.Report, _ curly.Resolver) { codes = append(codes, r.Code) }})
+		p := curly.Forgetful(curly.Options{OnReport: func(r curly.Report, _ curly.Resolver) { codes = append(codes, r.Code) }})
 		allocs := testing.AllocsPerRun(runs, func() {
 			codes = nil
 			out = p.Resolve("{{v; default:D}}", curly.Context{Payload: map[string]any{"v": v}})
@@ -157,7 +171,7 @@ func TestOptionsAllocateNothingEach(t *testing.T) {
 		t.Skip("allocations are not the parser's under the race detector")
 	}
 
-	p := curly.New(curly.Options{})
+	p := curly.Forgetful(curly.Options{})
 	context := curly.Context{Payload: map[string]any{"v": "none of them"}}
 	count := func(n int) float64 {
 		message := selection(n)
@@ -245,7 +259,7 @@ func TestUnaskedPlaceholderAllocatesNoSlot(t *testing.T) {
 			continue
 		}
 
-		p := curly.New(curly.Options{})
+		p := curly.Forgetful(curly.Options{})
 		one := testing.AllocsPerRun(100, func() { p.Resolve(c.message, context) })
 		many := testing.AllocsPerRun(100, func() { p.Resolve(eight, context) })
 
@@ -259,15 +273,15 @@ func TestUnaskedPlaceholderAllocatesNoSlot(t *testing.T) {
 	}
 }
 
-// The scan of a message that settles few openings records their verdicts
-// inline: four placeholders allocate what two do. The near miss, a fifth,
+// The scan of a message that settles few openings, by a parser that keeps
+// no record of it, records their verdicts inline: four placeholders allocate what two do. The near miss, a fifth,
 // makes the record of the message's length, once.
 func TestFewVerdictsMakeNoRecord(t *testing.T) {
 	if raceEnabled {
 		t.Skip("allocations are not the parser's under the race detector")
 	}
 
-	p := curly.New(curly.Options{})
+	p := curly.Forgetful(curly.Options{})
 	context := curly.Context{Payload: map[string]any{"a": "1"}}
 	count := func(n int) float64 {
 		message := strings.Repeat("{{a}}", n)

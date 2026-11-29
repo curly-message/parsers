@@ -560,7 +560,7 @@ func byCategory(s *slot, rules string) (string, Code) {
 	}
 
 	for i, o := range s.d.options {
-		if key, ok := formattable(o.key); ok && key == n {
+		if key, ok := formattable(s.name(o.key)); ok && key == n {
 			return s.option(i), ""
 		}
 	}
@@ -591,7 +591,7 @@ func byCategory(s *slot, rules string) (string, Code) {
 	}
 
 	for i, o := range s.d.options {
-		if o.key == string(category) {
+		if s.name(o.key) == string(category) {
 			return s.option(i), ""
 		}
 	}
