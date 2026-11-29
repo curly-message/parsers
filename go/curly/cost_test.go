@@ -21,22 +21,28 @@ func TestResolveAllocations(t *testing.T) {
 		t.Skip("allocations are not the parser's under the race detector")
 	}
 
+	locale := "en"
+
 	for _, c := range []struct {
 		message string
 		payload map[string]any
+		intl    curly.Intl
 		ceiling float64
 		kept    float64
 	}{
-		{"Hello!", nil, 1, 1},
-		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, 7, 6},
-		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, 10, 8},
-		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, 10, 8},
-		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, 22, 20},
+		{"Hello!", nil, nil, 1, 1},
+		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, nil, 7, 6},
+		{"You have {{v}} points left.", map[string]any{"v": 1234.5}, nil, 9, 8},
+		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 10, 8},
+		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 10, 8},
+		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 19, 16},
+		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, nil, 22, 20},
 	} {
-		context := curly.Context{Payload: c.payload}
+		context := curly.Context{Payload: c.payload, Locale: &locale}
 		// A parser that keeps nothing of the message allocates what one
 		// that has not kept it yet does; one that keeps it, less.
-		forgetful, keeping := curly.Forgetful(curly.Options{}), curly.New(curly.Options{})
+		options := curly.Options{Intl: c.intl}
+		forgetful, keeping := curly.Forgetful(options), curly.New(options)
 
 		for range 1 << 10 {
 			keeping.Resolve(c.message, context)

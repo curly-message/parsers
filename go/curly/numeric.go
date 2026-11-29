@@ -129,7 +129,7 @@ func trimBlank(s string) string {
 func toNumber(s string) (float64, bool) {
 	s = trimBlank(s)
 
-	if s == "" {
+	if s == "" || !numberLead(s) {
 		return 0, false
 	}
 
@@ -142,6 +142,20 @@ func toNumber(s string) (float64, bool) {
 	}
 
 	return x, !math.IsNaN(x)
+}
+
+// numberLead reports whether s, past one sign, starts the way a number
+// strconv.ParseFloat accepts does: with a digit or a point, or with the i of
+// inf and infinity in either case. ParseFloat refuses any other text, but
+// for nan, which is no number either, and allocates its error to say so.
+func numberLead(s string) bool {
+	c := s[0]
+
+	if (c == '+' || c == '-') && len(s) > 1 {
+		c = s[1]
+	}
+
+	return '0' <= c && c <= '9' || c == '.' || c|0x20 == 'i'
 }
 
 // lower is Unicode's full, locale-independent lower-case mapping, the one

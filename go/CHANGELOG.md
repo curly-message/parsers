@@ -10,6 +10,10 @@
   spend that megabyte too, slowly, a few dozen bytes for each one marked,
   until the `Parser` keeps nothing more; and nothing kept is let go.
   What a message resolves to and what it reports do not change.
+- Text that cannot start a number, an option key such as `one` or `other`
+  among them, is refused before Go's float parser is asked, which allocated
+  an error for each: a plural of three categories allocates 19 times where
+  it allocated 25. What a message resolves to does not change.
 
 ## 1.0.0
 
