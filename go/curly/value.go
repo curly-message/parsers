@@ -119,7 +119,9 @@ func (w *walk) convert(v any, s site) (string, bool) {
 	case string:
 		return x, true
 	case float64:
-		return string(appendFloat(nil, x, 64)), true
+		var buf [32]byte
+
+		return string(appendFloat(buf[:0], x, 64)), true
 	case int:
 		return strconv.Itoa(x), true
 	case bool:

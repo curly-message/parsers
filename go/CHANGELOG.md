@@ -6,6 +6,12 @@
   than beside it, so each one that reads a placeholder allocates once less:
   a selection among 20 options 7 times where it allocated 8. What a message
   resolves to does not change.
+- A number a payload holds is written as text into a buffer the resolution
+  does not allocate, and a whole number of at most 2^53 in magnitude as the
+  integer it is, without the search for its shortest digits: with the saving
+  above, a number between words allocates 5 times where it allocated 7, and a
+  plural selection among three forms 12 times where it allocated 15. The text
+  is the same, byte for byte.
 
 ## 1.0.1
 
