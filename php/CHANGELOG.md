@@ -6,6 +6,8 @@
   `serialize`, for each placeholder an Intl modifier formats, where two
   passes of `var_export` spelled it part by part. What is kept, and for how
   long, is unchanged.
+* **A layer of props that holds nothing under a modifier's name is passed
+  over** where the props are composed, before anything is read of it.
 
 ## 1.0.1
 
