@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1 (Unreleased)
+### 1.0.1 (Unreleased)
 
 * **A number is a double** (SPEC.md section 4), as the other parsers of the
   family read it. `lt`, `gt`, `lte`, `gte` and the Intl modifiers read
