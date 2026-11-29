@@ -101,7 +101,7 @@ def test_the_pinned_archive_holds_the_set_as_released() -> None:
     assert names == sorted(names)
     assert len(names) == 19
     counted = {fixture.name: len(fixture.file["cases"]) for fixture in shipped}  # type: ignore[arg-type]
-    assert sum(counted.values()) == 812
+    assert sum(counted.values()) == 820
     assert counted["cst.json"] == 44
 
 

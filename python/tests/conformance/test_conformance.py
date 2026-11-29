@@ -14,7 +14,7 @@ from runner.cases import shown
 
 PLAN = runner.plan(adapter)
 
-INTL = {"intl.json": 129, "plural.json": 88, "fallback-intl.json": 2}
+INTL = {"intl.json": 131, "plural.json": 89, "fallback-intl.json": 2}
 """The files of the Intl level, and how many cases each holds."""
 
 UNREACHABLE_WITHOUT_INTL = {
@@ -88,14 +88,14 @@ def test_the_cases_left_out_are_the_refusing_ones_and_the_intl_level_s_where_unc
     refusing = {(file, runner.REFUSING): count for file, count in REFUSING.items()}
     if expect_intl:
         assert left_out == refusing
-        assert len(PLAN.cases) == 807
+        assert len(PLAN.cases) == 815
         return
     # A refusing case of the Intl level is left out as the level's.
     assert left_out == {
         **{(file, unclaimed): count for file, count in INTL.items()},
         ("extensions.json", runner.REFUSING): REFUSING["extensions.json"],
     }
-    assert len(PLAN.cases) == 589
+    assert len(PLAN.cases) == 594
 
 
 def _audited(audited: Adapter) -> dict[str, str]:

@@ -8,6 +8,10 @@
   {{name}}!` beside 1 000 host modifiers: about 120 µs to 4 µs). Any other
   message reads the registry as before, once, before the walk. What a
   message resolves to and what it reports do not change.
+* **The suite runs the conformance set 4.3.0**, which pins that a number is
+  a double (section 4 of the specification) in the numeric comparisons, the
+  number key of `plural` and the number a formatting modifier is handed.
+  What a message resolves to does not change.
 
 ## 1.0.0
 

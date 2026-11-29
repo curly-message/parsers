@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 
 from .model import Fixture, SetError
 
-PIN: Final = ("4.2.0", "5a8a9ef985fa83d4afa5017002c619f23bed9a14da40178d2393efdb0cfedd12")
+PIN: Final = ("4.3.0", "0c1d17bddd0d03058eecf185c059ae961894ffed4199424b16e33328ce6b75db")
 """The release this suite runs, and the SHA-256 its release notes state for the archive."""
 
 FORMAT: Final = "curly-message-3"
