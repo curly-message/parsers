@@ -26,7 +26,7 @@ type walk struct {
 	mu         sync.Mutex
 	p          *Parser
 	src        string
-	sc         *scanner
+	sc         scanner
 	payload    map[string]any
 	payloadPtr uintptr
 	props      map[string]any
@@ -392,7 +392,7 @@ func (w *walk) begin(open, close, depth int) slot {
 	if v, ok := w.sc.rec.lookup(open); ok {
 		s.d = w.sc.rec.declaration(v)
 	} else {
-		s.d = parsePlaceholder(w.src, open, close, w.sc)
+		s.d = parsePlaceholder(w.src, open, close, &w.sc)
 	}
 
 	// A placeholder naming no key looks nothing up (section 9.2).

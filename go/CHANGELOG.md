@@ -1,5 +1,12 @@
 # Changelog
 
+### 1.0.2 (Unreleased)
+
+- A resolution keeps its scanner in the state it already allocates rather
+  than beside it, so each one that reads a placeholder allocates once less:
+  a selection among 20 options 7 times where it allocated 8. What a message
+  resolves to does not change.
+
 ## 1.0.1
 
 - A `Parser` keeps a record of messages it resolves often, what their scan
