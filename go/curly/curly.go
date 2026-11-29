@@ -477,7 +477,7 @@ func (p *Parser) resolve(message any, context Context, c *lineage) string {
 	}
 
 	w.src = source
-	w.sc = newScanner(source)
+	w.sc.s = source
 	w.sc.rec = p.records.pending()
 
 	return w.render(0, len(source), 1)
