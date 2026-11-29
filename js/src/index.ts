@@ -255,13 +255,12 @@ const shownDigitsOf = (layers: any[], onRaise?: () => void) => layers.reduce((fr
 // They are a constant of the module, so the registry is read off them once.
 const builtInModifiers = ownModifiers(defaultModifiers);
 
-const lowered = new WeakMap<Placeholder, Map<string, number>>();
 const loweredOf = (placeholder: Placeholder) => {
-  let table = lowered.get(placeholder);
+  let table = placeholder.lowered;
   if (!table) {
     table = new Map();
     placeholder.options.forEach(({ key }, index) => { const k = key.toLowerCase(); if (!table!.has(k)) table!.set(k, index); });
-    lowered.set(placeholder, table);
+    placeholder.lowered = table;
   }
   return table;
 };

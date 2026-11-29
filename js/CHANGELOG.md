@@ -1,5 +1,15 @@
 # Changelog
 
+### 3.2.2 (Unreleased)
+
+* **`eq`'s table of option keys lives with the placeholder it describes.**
+  The lowercased keys `eq` compares against were kept in a table of the
+  module, shared by every parser, whose memory followed the garbage
+  collector's high-water mark rather than the messages a parser keeps. The
+  table is now held by the placeholder it was built for, still on its first
+  comparison, and goes when that placeholder goes. What a message resolves
+  to does not change.
+
 ## 3.2.1
 
 * **The package tests against the conformance set 4.3.0**, which pins that a
