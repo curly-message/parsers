@@ -1,6 +1,6 @@
 # Changelog
 
-### 3.2.1 (Unreleased)
+## 3.2.1
 
 * **The package tests against the conformance set 4.3.0**, which pins that a
   number is a double (section 4 of the specification): in the numeric
