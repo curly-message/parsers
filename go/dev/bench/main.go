@@ -230,6 +230,79 @@ func resolving(message string, options curly.Options, context curly.Context) fun
 	}
 }
 
+// selection is a placeholder selecting among count options, the value
+// naming the last.
+func selection(count int) string {
+	var b strings.Builder
+
+	b.WriteString("{{v")
+
+	for i := range count {
+		fmt.Fprintf(&b, "; k%d:case %d", i, i)
+	}
+
+	b.WriteString("}}")
+
+	return b.String()
+}
+
+// ordered is an lt comparison among count keys, the nearest the last.
+func ordered(count int) string {
+	var b strings.Builder
+
+	b.WriteString("{{v:lt")
+
+	for i := range count {
+		fmt.Fprintf(&b, "; %d:case %d", count+1-i, i)
+	}
+
+	b.WriteString("; default:none}}")
+
+	return b.String()
+}
+
+// distinct is count catalogue messages, each its own text.
+func distinct(count int) []string {
+	out := make([]string, count)
+
+	for i := range out {
+		out[i] = "Message " + strconv.Itoa(i) + ": hello {{name}}, you have {{count; 0:none; 1:one; default:many}}."
+	}
+
+	return out
+}
+
+// warm resolves message often enough that the parser keeps it.
+func warm(p *curly.Parser, message string, context curly.Context) *curly.Parser {
+	for range 1 << 10 {
+		p.Resolve(message, context)
+	}
+
+	return p
+}
+
+// cycling resolves messages in turn, one an iteration.
+func cycling(messages []string) func() func() {
+	return func() func() {
+		p, context, i := curly.New(curly.Options{}), curly.Context{Payload: payload}, 0
+
+		return func() {
+			p.Resolve(messages[i%len(messages)], context)
+			i++
+		}
+	}
+}
+
+// emptyLayer is count number placeholders whose wrapper holds props that
+// are empty for the modifier.
+func emptyLayer(count int) (string, curly.Options, curly.Context) {
+	return strings.Repeat("{{a:number}}", count), curly.Options{Intl: standIn{}}, curly.Context{
+		Payload: map[string]any{"a": map[string]any{"value": 1.5, "props": map[string]any{"number": map[string]any{}}}},
+		Props:   map[string]any{"number": map[string]any{"useGrouping": false}},
+		Locale:  &english,
+	}
+}
+
 func valued(v any) curly.Context {
 	return curly.Context{Payload: map[string]any{"v": v}}
 }
@@ -237,17 +310,20 @@ func valued(v any) curly.Context {
 var rows = []row{
 	{name: "allocations: resolving five catalogue messages with a stand-in Intl", count: func() float64 {
 		p := curly.New(curly.Options{Intl: standIn{}})
+		for range 1 << 10 {
+			catalogue(p)
+		}
 
 		return testing.AllocsPerRun(100, func() { catalogue(p) })
 	}},
 	{name: "bytes allocated: resolving a short plain message", count: func() float64 {
 		const runs = 1000
 
-		p, context := curly.New(curly.Options{}), curly.Context{Payload: payload}
+		context := curly.Context{Payload: payload}
+		p := warm(curly.New(curly.Options{}), messages[0], context)
 
 		var before, after runtime.MemStats
 
-		p.Resolve(messages[0], context)
 		runtime.ReadMemStats(&before)
 
 		for range runs {
@@ -266,7 +342,8 @@ var rows = []row{
 		return float64(calls)
 	}},
 	{name: "allocations: resolving a message that reports, told to OnReport", count: func() float64 {
-		p, context := curly.New(reporting), valued("a")
+		context := valued("a")
+		p := warm(curly.New(reporting), "{{v:nope}}", context)
 
 		return testing.AllocsPerRun(100, func() { p.Resolve("{{v:nope}}", context) })
 	}},
@@ -297,12 +374,45 @@ var rows = []row{
 
 		return math.Round((allocs(1100) - allocs(100)) / 1000)
 	}},
+	{name: "allocations: resolving a message with no placeholder", count: func() float64 {
+		p, context := curly.New(curly.Options{}), curly.Context{Payload: payload}
+
+		return testing.AllocsPerRun(100, func() { p.Resolve("Hello, world.", context) })
+	}},
+	{name: "allocations: resolving a selection among 20 options", count: func() float64 {
+		message, context := selection(20), valued("k19")
+		p := warm(curly.New(curly.Options{}), message, context)
+
+		return testing.AllocsPerRun(100, func() { p.Resolve(message, context) })
+	}},
+	{name: "allocations: resolving an lt comparison among 20 keys", count: func() float64 {
+		message, context := ordered(20), valued(1.5)
+		p := warm(curly.New(curly.Options{}), message, context)
+
+		return testing.AllocsPerRun(100, func() { p.Resolve(message, context) })
+	}},
+	{name: "allocations: one placeholder more whose wrapper holds empty props", count: func() float64 {
+		allocs := func(count int) float64 {
+			message, options, context := emptyLayer(count)
+			p := curly.New(options)
+
+			return testing.AllocsPerRun(10, func() { p.Resolve(message, context) })
+		}
+
+		return math.Round((allocs(1100) - allocs(100)) / 1000)
+	}},
 	{name: "resolve: five catalogue messages with a stand-in Intl", batch: 1000, setup: func() func() {
 		p := curly.New(curly.Options{Intl: standIn{}})
 
 		return func() { catalogue(p) }
 	}},
 	{name: "resolve: a short plain message", batch: 10000, setup: resolving(messages[0], curly.Options{}, curly.Context{Payload: payload})},
+	{name: "resolve: a message with no placeholder", batch: 10000, setup: resolving("Hello, world.", curly.Options{}, curly.Context{Payload: payload})},
+	{name: "resolve: a selection among 20 options", batch: 10000, setup: resolving(selection(20), curly.Options{}, valued("k19"))},
+	{name: "resolve: an lt comparison among 20 keys", batch: 10000, setup: resolving(ordered(20), curly.Options{}, valued(1.5))},
+	{name: "resolve: 10 placeholders whose wrapper holds empty props", batch: 1000, setup: resolving(emptyLayer(10))},
+	{name: "resolve: 100 catalogue messages in turn", batch: 10000, setup: cycling(distinct(100))},
+	{name: "resolve: 100 000 catalogue messages in turn, each its own text", batch: 10000, setup: cycling(distinct(100000))},
 	{name: "resolve: a host modifier reading its option", batch: 10000, setup: resolving("{{name:test; a:Dear {{name}}}}", curly.Options{
 		CustomModifiers: map[string]curly.Modifier{"test": func(in curly.Input) (any, error) { return in.Options[0].Value(), nil }},
 	}, curly.Context{Payload: payload})},
