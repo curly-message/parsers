@@ -282,7 +282,8 @@ const MAX_REENTRY = 32;
 const MAX_REPORTED_LENGTH = 120;
 
 // The current modifier, named by the options of the placeholder it was called
-// for: the innermost call of a modifier that has not returned, the format's
+// for, or by that placeholder's read where the modifier is the format's own:
+// the innermost call of a modifier that has not returned, the format's
 // own or a host's alike, through whatever host code runs beneath that call.
 // Beside it, how many option values and defaults are being produced for a
 // reader the walk does not own. Both are the module's and not a resolution's:
@@ -295,6 +296,41 @@ let reentered = 0;
 // What a placeholder is producing the text of, innermost first: a span for an
 // option value, none for the default.
 type Producing = { slot: Span | undefined, below: Producing | undefined };
+
+// A placeholder's read of an option value or, given no span, of its default.
+type TextOf = (slot: Span | undefined, mine: boolean) => string;
+
+// What a modifier of the format is handed: the fields of the input a host's
+// modifier is handed, each text read through an accessor the class states
+// once. A read is the current modifier's where the placeholder that made the
+// object is the one whose modifier is current, which its own read names it
+// by, and nothing but `key` and the fields of the input is an entry.
+class OwnOption {
+  readonly #slot: Span;
+
+  readonly #textOf: TextOf;
+
+  constructor(readonly key: string, slot: Span, textOf: TextOf) {
+    this.#slot = slot;
+    this.#textOf = textOf;
+  }
+
+  get value() {
+    return this.#textOf(this.#slot, current === this.#textOf);
+  }
+}
+
+class OwnInput {
+  readonly #textOf: TextOf;
+
+  constructor(readonly value: string, readonly options: OwnOption[], readonly props: any, readonly locale: Locale | undefined, readonly parserOptions: Parser.Options<Modifier.Key, any> | undefined, textOf: TextOf) {
+    this.#textOf = textOf;
+  }
+
+  get defaultValue() {
+    return this.#textOf(undefined, current === this.#textOf);
+  }
+}
 
 // A cut that would fall between the halves of a surrogate pair stops one unit
 // short, so an excerpt ends on a whole character and not on an escaped half.
@@ -452,7 +488,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // these: it holds no place and answers what is kept.
     const produced = new Map<Span | undefined, string>();
     let producing: Producing | undefined;
-    const textOf = (slot: Span | undefined, mine: boolean) => {
+    const textOf: TextOf = (slot, mine) => {
       const known = produced.get(slot);
 
       if (known !== undefined) return known;
@@ -615,10 +651,14 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
         return answer;
       }
 
-      const options = optionsOf();
-      const input = { value: valueText, options, props: modifierProps, get defaultValue() { return textOf(undefined, current === options); }, locale, parserOptions };
+      // `OwnInput` mirrors the fields of the literal a host's modifier is handed.
+      const own = modifier === builtInModifiers[modifierName];
+      const options = own ? segments.map((segment) => new OwnOption(segment.key, segment.value, textOf)) : optionsOf();
+      const input = own
+        ? new OwnInput(valueText, options, modifierProps, locale, parserOptions, textOf)
+        : { value: valueText, options, props: modifierProps, get defaultValue() { return textOf(undefined, current === options); }, locale, parserOptions };
 
-      current = options;
+      current = own ? textOf : options;
 
       const answer = modifier(input);
 
