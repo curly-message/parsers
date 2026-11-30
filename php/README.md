@@ -467,10 +467,13 @@ that throws is contained, and nothing it answers changes the resolution.
 
 A PHP string is bytes, so the length limits count bytes, what `strlen` counts:
 100 000 bytes hold 100 000 ASCII characters and 50 000 two-byte ones.
-`MAX_TEXT_LENGTH` is the longest string V8 holds, which V8 counts in UTF-16
-code units and this parser in bytes, so a text outside ASCII meets it here at
-fewer characters than in the JavaScript parser; section 13 asks a host to hold
-at least 100 000 units of text, which it does many times over. A placeholder
+`MAX_TEXT_LENGTH` is the longest string a 64-bit V8 holds, which V8 counts in
+UTF-16 code units and this parser in bytes. It is this parser's text length
+in the sense of section 13, which lets an implementation document one no
+shorter than 100 000 000 units and leaves what a resolution answers past it
+to the implementation: here, what this section says, and past it a text
+this section does not refuse, the output at the message or the lower case of
+a key or a value, is answered as at any length. A placeholder
 whose result would carry the output past its limit resolves to the empty
 string and reports `output-limit`, and so does one below the message whose
 result would carry its level's text past `MAX_TEXT_LENGTH`; one that begins
