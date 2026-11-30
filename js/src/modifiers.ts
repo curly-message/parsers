@@ -10,12 +10,13 @@ const selected = (option: Modifier.ModifierOption | undefined, config: { default
 // The value is normalized once, ahead of the options: what that costs grows
 // with the value, and a comparison's cost adds it to its options rather than
 // multiplying the two.
-export const eq: Modifier.T = (config) => {
-  const { value, options = [] } = config;
+const equal = ({ value, options = [] }: { value: string, options: Modifier.ModifierOption[] }) => {
   const needle = `${value}`.toLowerCase();
 
-  return selected(options.find(({ key }) => `${key}`.toLowerCase() === needle), config);
+  return options.find(({ key }) => `${key}`.toLowerCase() === needle);
 };
+
+export const eq: Modifier.T = (config) => selected(equal(config), config);
 
 export const ne: Modifier.T = (config) => {
   const { value, options = [] } = config;
@@ -48,12 +49,17 @@ export const gt: Modifier.T = (config) => {
 };
 
 // The equality leg answers first and the strict leg second, and each stays
-// unread until the one before it comes back empty. The config is handed over
-// key by key rather than spread: a spread reads every property it copies, and
-// the default is the one property reading costs something.
-export const lte: Modifier.T = (config) => eq({ value: config.value, props: config.props, options: config.options, get defaultValue() { return lt(config); } });
+// unread until the one before it comes back empty: the default is read by the
+// strict leg alone, and only where it selects nothing either.
+const orEqual = (strict: Modifier.T): Modifier.T => (config) => {
+  const option = equal(config);
 
-export const gte: Modifier.T = (config) => eq({ value: config.value, props: config.props, options: config.options, get defaultValue() { return gt(config); } });
+  return option ? option.value : strict(config);
+};
+
+export const lte: Modifier.T = orEqual(lt);
+
+export const gte: Modifier.T = orEqual(gt);
 
 // A value the modifier's own input test rejects is one it cannot format, and a
 // modifier that cannot answer says so by raising: the parser reports that and
