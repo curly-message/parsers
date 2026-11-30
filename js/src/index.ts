@@ -1,7 +1,7 @@
 import * as defaultModifiers from './modifiers';
 import type { Cst, Parser, Modifier, Locale, Report } from './types';
 import type { Placeholder, Scanner, Span, Structure } from './utils';
-import { EVERY_TERMINATOR, failureCode, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, scanner, structure, unicodeEscape } from './utils';
+import { EVERY_TERMINATOR, failureCode, lowered, MAX_TEXT_LENGTH, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, scanner, structure, unicodeEscape } from './utils';
 
 export type { Cst, Parser, Modifier, Locale, Report };
 
@@ -267,8 +267,19 @@ const builtInModifiers = ownModifiers(defaultModifiers);
 const loweredOf = (placeholder: Placeholder) => {
   let table = placeholder.lowered;
   if (!table) {
-    table = new Map();
-    placeholder.options.forEach(({ key }, index) => { const k = key.toLowerCase(); if (!table!.has(k)) table!.set(k, index); });
+    const keys = new Map<string, number>();
+    let longest = -1;
+
+    // A key with no lower case equals no value, so it is left out, and a
+    // value longer than every key lowercased can equal none of them.
+    placeholder.options.forEach(({ key }, index) => {
+      const k = lowered(key);
+
+      if (k === undefined) return;
+      if (!keys.has(k)) keys.set(k, index);
+      if (k.length > longest) longest = k.length;
+    });
+    table = { keys, longest };
     placeholder.lowered = table;
   }
   return table;
@@ -283,6 +294,22 @@ const MAX_CONVERSION_NODES = 100000;
 // In UTF-16 code units, which a string's `length` counts: the longest string
 // a 64-bit V8 holds, so that Node, Deno and Bun refuse the same serialization.
 const MAX_SERIALIZED_LENGTH = 536870888;
+
+// What a level hands up in place of a text longer than `MAX_TEXT_LENGTH`: the
+// text is never built, and the marker reaches the format's own modifiers,
+// which only hand it back, and the message, where it is longer than the
+// output limit.
+const OVERLONG: unique symbol = Symbol('overlong');
+
+type Text = string | typeof OVERLONG;
+
+// What a host modifier reads where the parser kept no text: a text longer
+// than the parser holds raises into the modifier's containment.
+const readByHost = (text: Text, closed: boolean): string => {
+  if (text !== OVERLONG) return text;
+  if (closed) return '';
+  throw new RangeError('The text is longer than the longest string this parser holds.');
+};
 
 const MAX_NESTING = 8;
 
@@ -307,7 +334,7 @@ let reentered = 0;
 type Producing = { slot: Span | undefined, below: Producing | undefined };
 
 // A placeholder's read of an option value or, given no span, of its default.
-type TextOf = (slot: Span | undefined, mine: boolean) => string;
+type TextOf = (slot: Span | undefined, mine: boolean) => Text;
 
 // What a modifier of the format is handed: the fields of the input a host's
 // modifier is handed, each text read through an accessor the class states
@@ -324,8 +351,10 @@ class OwnOption {
     this.#textOf = textOf;
   }
 
+  // The marker passes as text: only the format's own modifiers are handed
+  // this, and they hand it back unread.
   get value() {
-    return this.#textOf(this.#slot, current === this.#textOf);
+    return this.#textOf(this.#slot, current === this.#textOf) as string;
   }
 }
 
@@ -337,7 +366,7 @@ class OwnInput {
   }
 
   get defaultValue() {
-    return this.#textOf(undefined, current === this.#textOf);
+    return this.#textOf(undefined, current === this.#textOf) as string;
   }
 }
 
@@ -349,6 +378,10 @@ const cut = (value: string) => value.slice(0, (value.codePointAt(MAX_REPORTED_LE
 // every terminator the format holds is escaped again on top of it. The ones
 // it did escape are two characters by then and no longer match.
 const excerpt = (value: string) => JSON.stringify(value.length > MAX_REPORTED_LENGTH ? `${cut(value)}...` : value).slice(1, -1).replace(EVERY_TERMINATOR, unicodeEscape);
+
+// The output limit's message, naming the limit a placeholder reached: the
+// output limit's own, or the text length at the message.
+const outputLimited = (limit: number) => `A placeholder resolved to text this resolution has no room for, and would have carried the output past ${limit} characters, so it resolved to the empty string.`;
 
 // The origin is a property of the code rather than of the site that reported
 // it, so every code names its own here and no report site chooses one. A
@@ -364,17 +397,19 @@ const REPORTS: Record<Report['code'], Pick<Report, 'origin' | 'message' | 'limit
   'unserializable-value': { origin: 'payload', message: 'A value could not become text, so resolution read it as missing.', limit: undefined },
   'missing-locale': { origin: 'payload', message: 'A modifier that depends on a locale was given none, so the placeholder resolved to the empty string.', limit: undefined },
   'nesting-limit': { origin: 'message', message: `A placeholder was nested deeper than ${MAX_NESTING} levels, so it took its fallback chain.`, limit: MAX_NESTING },
-  'output-limit': { origin: 'limit', message: `A placeholder resolved to text this resolution has no room for, and would have carried the output past ${MAX_OUTPUT_LENGTH} characters, so it resolved to the empty string.`, limit: MAX_OUTPUT_LENGTH },
+  'output-limit': { origin: 'limit', message: outputLimited(MAX_OUTPUT_LENGTH), limit: MAX_OUTPUT_LENGTH },
   'read-limit': { origin: 'limit', message: `Resolution read more than ${MAX_READ_LENGTH} characters of value text, so this placeholder resolved to the empty string.`, limit: MAX_READ_LENGTH },
 };
 
-const report = (code: Report['code'], reported: string, id: Parser.Id | undefined, onReport: Parser.OnReport | undefined) => {
+// An output limit other than the table's is the text length, which the
+// output at the message is bounded by too.
+const report = (code: Report['code'], reported: string, id: Parser.Id | undefined, onReport: Parser.OnReport | undefined, limit?: number) => {
   if (!onReport) return;
 
   try {
-    const { origin, message, limit } = REPORTS[code];
+    const { origin, message, limit: tabled } = REPORTS[code];
 
-    onReport({ code, origin, message, id, limit, text: excerpt(reported) });
+    onReport({ code, origin, message: limit === undefined ? message : outputLimited(limit), id, limit: limit ?? tabled, text: excerpt(reported) });
   } catch {
     // Reporting is an observation, not a step of the resolution. A host whose
     // logger fails must still get its message back.
@@ -450,7 +485,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     return declaredText;
   };
 
-  const resolvePlaceholder = (placeholder: Placeholder, depth: number): string | Span => {
+  const resolvePlaceholder = (placeholder: Placeholder, depth: number): Text | Span => {
     const { spelling, key, modifier: modifierKey, options: segments, inlineDefault } = placeholder;
     // A link that refuses to be read is not a link nobody passed. `ownValue`
     // answers nothing either way, because resolution must not throw; the
@@ -503,7 +538,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // its placeholders twice. A refused read answers the empty string, fails
     // nothing and is not kept, so a later read produces the text. A read of text already produced is none of
     // these: it holds no place and answers what is kept.
-    let produced: Map<Span | undefined, string> | undefined;
+    let produced: Map<Span | undefined, Text> | undefined;
     let producing: Producing | undefined;
     const textOf: TextOf = (slot, mine) => {
       const known = produced?.get(slot);
@@ -526,7 +561,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       if (!own) reentered += 1;
 
       try {
-        const text = slot ? render(slot, depth + 1) : declaredDefault() ?? (inlineDefault ? render(inlineDefault, depth + 1) : '');
+        const text = slot ? plainText(source, scanOf, slot) ?? render(slot, depth + 1) : declaredDefault() ?? (inlineDefault ? plainText(source, scanOf, inlineDefault) ?? render(inlineDefault, depth + 1) : '');
 
         (produced ??= new Map()).set(slot, text);
 
@@ -542,7 +577,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     };
 
     let built: any[] | undefined;
-    const optionsOf = () => built ??= segments.map((segment) => ({ key: segment.key, get value() { return textOf(segment.value, current === built); } }));
+    const optionsOf = () => built ??= segments.map((segment) => ({ key: segment.key, get value() { return readByHost(textOf(segment.value, current === built), closed); } }));
 
     // A placeholder can name `default` itself, and then the chain's payload
     // link is the entry it has already read as its value. One entry is read
@@ -655,7 +690,11 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       // text it read, so it is bounded by the output limit and spends nothing
       // of the read budget.
       if (modifier === defaultModifiers.eq) {
-        const index = loweredOf(placeholder).get(valueText.toLowerCase());
+        // Lower case never shortens a text, so a value longer than every key
+        // lowercased is left as it is.
+        const { keys, longest } = loweredOf(placeholder);
+        const needle = valueText.length > longest ? undefined : lowered(valueText);
+        const index = needle === undefined ? undefined : keys.get(needle);
 
         // The format's own eq is the current modifier while it renders what it
         // selected, as it is when called (README, current modifier).
@@ -673,13 +712,17 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       const options = own ? segments.map((segment) => new OwnOption(segment.key, segment.value, textOf)) : optionsOf();
       const input = own
         ? new OwnInput(valueText, options, modifierProps, locale, parserOptions, textOf)
-        : { value: valueText, options, props: modifierProps, get defaultValue() { return textOf(undefined, current === options); }, locale, parserOptions };
+        : { value: valueText, options, props: modifierProps, get defaultValue() { return readByHost(textOf(undefined, current === options), closed); }, locale, parserOptions };
 
       current = own ? textOf : options;
 
-      const answer = modifier(input);
+      const answer: unknown = modifier(input);
 
       current = around;
+
+      // Text describes itself, and only the format's own modifiers are handed
+      // the marker, which they hand back as the text they selected.
+      if (typeof answer === 'string' || answer === OVERLONG) return answer;
 
       return describedText(answer, raised, recorded) ?? defaultText();
     } catch (failure) {
@@ -710,11 +753,22 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
   // call per level would have read and reported it, and what they write is
   // joined once, with the span they are nested in, rather than once per level.
   // A result past the limit is nested in another, so it is never charged to
-  // the output here: it reaches the output through the one around it.
-  const follow = (span: Span, depth: number, parts: string[]) => {
+  // the output here: it reaches the output through the one around it. What
+  // would carry the parts past the room the level has left is not written,
+  // and the walk carries on, so everything is still read and reported; it
+  // answers the text, or the marker where it is not all written.
+  const follow = (span: Span, depth: number, room: number): Text => {
     const spans = [{ ...partsOf(source, scanOf, span), next: 0 }];
+    const parts: string[] = [];
+    let left = room;
+    const push = (piece: Text) => {
+      if (piece !== OVERLONG && piece.length <= left) {
+        left -= piece.length;
+        parts.push(piece);
+      } else left = -1;
+    };
 
-    parts.push(spans[0].texts[0]);
+    push(spans[0].texts[0]);
 
     while (spans.length) {
       const frame = spans[spans.length - 1];
@@ -724,7 +778,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
 
         const below = spans[spans.length - 1];
 
-        if (below) parts.push(below.texts[below.next]);
+        if (below) push(below.texts[below.next]);
         continue;
       }
 
@@ -732,53 +786,101 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
 
       frame.next += 1;
 
-      if (typeof resolved === 'string') parts.push(resolved, frame.texts[frame.next]);
-      else {
+      if (typeof resolved !== 'object') {
+        push(resolved);
+        push(frame.texts[frame.next]);
+      } else {
         const inner = partsOf(source, scanOf, resolved);
 
-        parts.push(inner.texts[0]);
+        push(inner.texts[0]);
         spans.push({ ...inner, next: 0 });
       }
     }
+
+    return left >= 0 ? parts.join('') : OVERLONG;
   };
 
-  // A span of the message: the characters it wrote itself, with their escape
-  // sequences removed, and the placeholders it wrote resolved. The whole
-  // message is one such span, and so is each option value a modifier asks for.
-  const render = (span: Span, depth: number): string => {
+  // A span below the message: the characters it wrote itself, with their
+  // escape sequences removed, and the placeholders it wrote resolved. Each
+  // option value a modifier asks for is one such span.
+  //
+  // A level whose text would pass `MAX_TEXT_LENGTH` stops building it and
+  // hands up `OVERLONG`, but resolves every placeholder it writes, so what
+  // they read and report is what a host that holds the text reads and
+  // reports.
+  const render = (span: Span, depth: number): Text => {
     const { texts, placeholders } = partsOf(source, scanOf, span);
-
-    if (!placeholders.length) return texts[0];
-
     let text = texts[0];
+    let index = 0;
 
-    for (let index = 0; index < placeholders.length; index += 1) {
+    for (; index < placeholders.length; index += 1) {
+      const resolved = resolvePlaceholder(placeholders[index], depth);
+      const after = texts[index + 1];
+      const piece = typeof resolved === 'object' ? follow(resolved, depth + 1, MAX_TEXT_LENGTH - text.length) : resolved;
+
+      if (piece === OVERLONG || text.length + piece.length + after.length > MAX_TEXT_LENGTH) break;
+
+      text += piece;
+      text += after;
+    }
+
+    // Each step holds the text to the length, and a level that writes no
+    // placeholder is held to it here.
+    if (index === placeholders.length) return text.length > MAX_TEXT_LENGTH ? OVERLONG : text;
+
+    // Past the length, nothing more of the level is written, and every
+    // placeholder it writes still resolves.
+    for (index += 1; index < placeholders.length; index += 1) {
       const resolved = resolvePlaceholder(placeholders[index], depth);
 
-      // Only what the output carries is counted, and a result nested in
-      // another reaches the output through the one around it, so the charge is
-      // made where the walk meets the message itself and a result is counted
-      // once. The message's own text is the caller's and always renders.
-      if (typeof resolved !== 'string') {
-        const parts: string[] = [];
+      if (typeof resolved === 'object') follow(resolved, depth + 1, -1);
+    }
 
-        follow(resolved, depth + 1, parts);
-        text += parts.join('');
-      } else if (depth > 1) text += resolved;
-      else if (resolved.length <= output) {
+    return OVERLONG;
+  };
+
+  try {
+    // The message, rendered as a span below it is, but that its own text is
+    // the caller's and always renders, so it never hands up the marker.
+    const { texts, placeholders } = partsOf(source, scanOf, root);
+    let text = texts[0];
+    // How far the output limit lies beyond the text length, where the length
+    // binds first at the message.
+    let beyond = 0;
+
+    // What the results may add beside the message's own text is bounded by
+    // the text length too. Unescaped text is never longer than the source,
+    // so below this the output limit binds first and the length is never
+    // counted; above it, where the length binds first, the output is lowered
+    // to it, and a result past it is told apart by how far the output limit
+    // lies beyond.
+    if (source.length > MAX_TEXT_LENGTH - MAX_OUTPUT_LENGTH) {
+      const room = Math.max(0, texts.reduce((left, piece) => left - piece.length, MAX_TEXT_LENGTH));
+
+      if (room < output) {
+        beyond = output - room;
+        output = room;
+      }
+    }
+
+    for (let index = 0; index < placeholders.length; index += 1) {
+      const resolved = resolvePlaceholder(placeholders[index], 1) as Text;
+
+      // Only what the output carries is counted, and a result nested in
+      // another reaches the output through the one around it, so the charge
+      // is made where the walk meets the message itself and a result is
+      // counted once. A placeholder of the message is within the nesting
+      // limit, so it hands back no span.
+      if (resolved !== OVERLONG && resolved.length <= output) {
         output -= resolved.length;
 
         text += resolved;
-      } else report('output-limit', placeholders[index].spelling, messageId, onReport);
+      } else report('output-limit', placeholders[index].spelling, messageId, onReport, resolved !== OVERLONG && resolved.length <= output + beyond ? MAX_TEXT_LENGTH : undefined);
 
       text += texts[index + 1];
     }
 
     return text;
-  };
-
-  try {
-    return render(root, 1);
   } finally {
     closed = true;
   }

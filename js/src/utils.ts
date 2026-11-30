@@ -268,12 +268,43 @@ const RESERVED = /[:;{}\\]/;
  */
 export const cancels = (character: string) => RESERVED.test(character) || isBlank(character);
 
+// How many pieces of an unescaped text are joined at once. A replacement by a
+// pattern keeps every match in one array, and V8 ends the process where a
+// message writes more sequences than that array holds; text built a piece at a
+// time holds a node per piece until it is read.
+const UNESCAPED_BATCH = 4096;
+
 /**
  * Text as the format reads it, with every escape sequence it claims resolved.
  * Every sequence opens with a backslash, so text holding none is returned as
- * it is rather than searched.
+ * it is rather than searched. A sequence that cancels a meaning drops its
+ * backslash; any other is text, the character after it included, and the
+ * search resumes past that character, which is never a backslash where the
+ * sequence claims a pair.
  */
-export const unesc = (value: any) => typeof value === 'string' && value.includes('\\') ? value.replace(/\\([\s\S])/gu, (sequence, character) => cancels(character) ? character : sequence) : value;
+export const unesc = (value: any) => {
+  if (typeof value !== 'string' || !value.includes('\\')) return value;
+
+  const pieces: string[] = [];
+  let text = '';
+  let from = 0;
+
+  for (let at = value.indexOf('\\'); at !== -1 && at + 1 < value.length; at = value.indexOf('\\', at + 2)) {
+    if (!cancels(value[at + 1])) continue;
+
+    pieces.push(value.slice(from, at));
+    from = at + 1;
+
+    if (pieces.length === UNESCAPED_BATCH) {
+      text += pieces.join('');
+      pieces.length = 0;
+    }
+  }
+
+  pieces.push(value.slice(from));
+
+  return text + pieces.join('');
+};
 
 /**
  * The span between `from` and `to` with its blank padding dropped, empty at
@@ -426,8 +457,8 @@ export type Placeholder = {
   modifier: string,
   options: { key: string, value: Span }[],
   inlineDefault?: Span,
-  /** Each option's key lowercased, to the first option holding it: `eq`'s table, built on its first comparison. */
-  lowered: Map<string, number> | undefined,
+  /** Each option's key lowercased, to the first option holding it, and the longest of those: `eq`'s table, built on its first comparison. */
+  lowered: { keys: Map<string, number>, longest: number } | undefined,
 };
 
 /**
@@ -488,6 +519,18 @@ const read = (source: string, scan: Scanner, { from, to }: Span): Parts => {
  * one message agree on every placeholder either derives.
  */
 export const partsOf = (source: string, scan: () => Scanner, span: Span): Parts => span.parts ??= read(source, scan(), span);
+
+/**
+ * The text of a span that writes no placeholder, or `undefined` where it
+ * writes one or is longer than `MAX_TEXT_LENGTH`: what most option values a
+ * selection reads come to, answered without the walk that renders the rest
+ * and holds a text to the length.
+ */
+export const plainText = (source: string, scan: () => Scanner, span: Span) => {
+  const { texts, placeholders } = partsOf(source, scan, span);
+
+  return placeholders.length || texts[0].length > MAX_TEXT_LENGTH ? undefined : texts[0];
+};
 
 /**
  * A target's own enumerable entry under a key, or nothing. Section 4's value
@@ -719,4 +762,29 @@ export const getDateInput = (value: any) => {
   const parsed = Date.parse(value);
 
   return Number.isNaN(parsed) ? undefined : parsed;
+};
+
+// In UTF-16 code units, which a string's `length` counts: the longest string
+// a 32-bit V8 holds, so that Node, Deno and Bun answer alike on every machine.
+export const MAX_TEXT_LENGTH = 268435440;
+
+// `toLowerCase` lengthens a text by one code unit for each U+0130 and changes
+// the length of nothing else, and V8 ends the process rather than raise where
+// its result passes the longest string it holds. A text whose lower case
+// would be longer than the parser holds has none, and equals no other.
+export const lowered = (text: string): string | undefined => text.length > MAX_TEXT_LENGTH / 2 ? loweredLong(text) : text.toLowerCase();
+
+// Only a text longer than half the length can have a lower case past it, so
+// the count is kept out of the comparison every shorter text makes.
+const loweredLong = (text: string): string | undefined => {
+  let length = text.length;
+  let at = length > MAX_TEXT_LENGTH ? -1 : text.indexOf('\u0130');
+
+  // From the first U+0130 on, one code unit at a time: a search for each
+  // occurrence costs several times as much where most of the text is U+0130.
+  for (; at !== -1 && at < text.length && length <= MAX_TEXT_LENGTH; at += 1) {
+    if (text.charCodeAt(at) === 0x130) length += 1;
+  }
+
+  return length > MAX_TEXT_LENGTH ? undefined : text.toLowerCase();
 };

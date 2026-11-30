@@ -151,9 +151,11 @@ inherited members.
 
 **The resolution limits are load-bearing.** `MAX_OUTPUT_LENGTH`,
 `MAX_READ_LENGTH`, `MAX_CONVERSION_NODES`, `MAX_SERIALIZED_LENGTH`,
-`MAX_NESTING` and `MAX_REENTRY` are what keep the cost of a resolution bounded
-by the message rather than by the payload: a value no conversion terminates
-on, a serialization longer than every supported engine holds, a message nested
+`MAX_TEXT_LENGTH`, `MAX_NESTING` and `MAX_REENTRY` are what keep the cost of a
+resolution bounded by the message rather than by the payload: a value no
+conversion terminates on, a serialization longer than every supported engine
+holds, a text longer than the text length section 13 lets the parser document
+(the longest string a 32-bit V8 holds), a message nested
 past what a host will walk, a payload handing back more text than a caller can
 hold, and a flat message whose modifiers each read an option or a default the
 one before kept each stop at one of them. Don't remove them, don't raise them

@@ -1,5 +1,5 @@
 import type { Modifier } from './types';
-import { AGO_LADDER, formatter, getDateInput, getModifierInput, mergeLayer, ModifierFailure, ownValue } from './utils';
+import { AGO_LADDER, formatter, getDateInput, getModifierInput, mergeLayer, ModifierFailure, lowered, ownValue } from './utils';
 
 // A selection that matched answers with its own value, empty or not. Only a
 // selection that matched nothing falls back, and the fallback is read off the
@@ -9,20 +9,25 @@ const selected = (option: Modifier.ModifierOption | undefined, config: { default
 
 // The value is normalized once, ahead of the options: what that costs grows
 // with the value, and a comparison's cost adds it to its options rather than
-// multiplying the two.
+// multiplying the two. Lower case never shortens a text, so a key longer than
+// the value lowercased equals it in no case, and is not lowercased.
 const equal = ({ value, options = [] }: { value: string, options: Modifier.ModifierOption[] }) => {
-  const needle = `${value}`.toLowerCase();
+  const needle = lowered(`${value}`);
 
-  return options.find(({ key }) => `${key}`.toLowerCase() === needle);
+  return needle === undefined ? undefined : options.find(({ key }) => {
+    const text = `${key}`;
+
+    return text.length <= needle.length && lowered(text) === needle;
+  });
 };
 
 export const eq: Modifier.T = (config) => selected(equal(config), config);
 
 export const ne: Modifier.T = (config) => {
   const { value, options = [] } = config;
-  const needle = `${value}`.toLowerCase();
+  const needle = lowered(`${value}`);
 
-  return selected(options.find(({ key }) => `${key}`.toLowerCase() !== needle), config);
+  return selected(options.find(({ key }) => needle === undefined || lowered(`${key}`) !== needle), config);
 };
 
 // A numeric comparison reads only the options it can order. A key that is not
