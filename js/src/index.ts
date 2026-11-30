@@ -435,6 +435,21 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
   // reports nothing and runs no host code.
   let closed = false;
 
+  // Value text is what a placeholder takes from the payload, and every
+  // character of it is spent whether or not any of it reaches the output: a
+  // placeholder that reads a long value and selects nothing from it has
+  // still done the reading.
+  const readText = (declared: any, raised: () => void, spelling: string) => {
+    const declaredText = describedText(declared, raised, recorded);
+
+    if (declaredText !== undefined) {
+      read -= declaredText.length;
+      suspect(declaredText, spelling, messageId, onSuspectValue);
+    }
+
+    return declaredText;
+  };
+
   const resolvePlaceholder = (placeholder: Placeholder, depth: number): string | Span => {
     const { spelling, key, modifier: modifierKey, options: segments, inlineDefault } = placeholder;
     // A link that refuses to be read is not a link nobody passed. `ownValue`
@@ -458,21 +473,14 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     const wrapped = recognizeWrappers && key !== 'default' ? isWrapped(entry, recorded, raised) : false;
     const wrapper = wrapped ? entry : undefined;
     const value = wrapper ? ownValue(wrapper, 'value', raised) : wrapped === undefined ? undefined : entry;
+    const valueText = readText(value, raised, spelling);
 
-    // Value text is what a placeholder takes from the payload, and every
-    // character of it is spent whether or not any of it reaches the output: a
-    // placeholder that reads a long value and selects nothing from it has
-    // still done the reading.
-    const payloadText = (declared: any) => {
-      const declaredText = describedText(declared, raised, recorded);
+    // A placeholder that names no modifier and declares no option is its
+    // value, where it has one and is within the nesting limit: nothing below
+    // would read, call or report anything else for it.
+    if (valueText !== undefined && !modifierKey && !segments.length && depth <= MAX_NESTING) return valueText;
 
-      if (declaredText !== undefined) {
-        read -= declaredText.length;
-        suspect(declaredText, spelling, messageId, onSuspectValue);
-      }
-
-      return declaredText;
-    };
+    const payloadText = (declared: any) => readText(declared, raised, spelling);
 
     // An option value is the message's own text, so it is rendered rather than
     // read, and the placeholders it writes resolve one level deeper. A
@@ -536,8 +544,6 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     let built: any[] | undefined;
     const optionsOf = () => built ??= segments.map((segment) => ({ key: segment.key, get value() { return textOf(segment.value, current === built); } }));
 
-    const valueText = payloadText(value);
-
     // A placeholder can name `default` itself, and then the chain's payload
     // link is the entry it has already read as its value. One entry is read
     // once: reading it again would describe a single value that cannot become
@@ -548,8 +554,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // not carry, and the message only for what neither of them says. Converting
     // one costs a full serialization, so a link waits for the one before it to
     // come back empty, and the chain waits for a reader.
-    const declaredDefault = () => [() => payloadText(ownValue(wrapper, 'default', raised)), payloadDefault]
-      .reduce<string | undefined>((chain, link) => chain ?? link(), undefined);
+    const declaredDefault = () => payloadText(ownValue(wrapper, 'default', raised)) ?? payloadDefault();
 
     // The walk taking this placeholder's fallback chain reads the default as
     // the modifier called for the placeholder does while it is current.
@@ -745,7 +750,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
 
     if (!placeholders.length) return texts[0];
 
-    const parts: string[] = [texts[0]];
+    let text = texts[0];
 
     for (let index = 0; index < placeholders.length; index += 1) {
       const resolved = resolvePlaceholder(placeholders[index], depth);
@@ -754,18 +759,22 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       // another reaches the output through the one around it, so the charge is
       // made where the walk meets the message itself and a result is counted
       // once. The message's own text is the caller's and always renders.
-      if (typeof resolved !== 'string') follow(resolved, depth + 1, parts);
-      else if (depth > 1) parts.push(resolved);
+      if (typeof resolved !== 'string') {
+        const parts: string[] = [];
+
+        follow(resolved, depth + 1, parts);
+        text += parts.join('');
+      } else if (depth > 1) text += resolved;
       else if (resolved.length <= output) {
         output -= resolved.length;
 
-        parts.push(resolved);
+        text += resolved;
       } else report('output-limit', placeholders[index].spelling, messageId, onReport);
 
-      parts.push(texts[index + 1]);
+      text += texts[index + 1];
     }
 
-    return parts.join('');
+    return text;
   };
 
   try {
