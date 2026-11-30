@@ -4898,3 +4898,110 @@ describe('parser', () => {
     expect(counted.traps).toBe(0);
   });
 });
+
+describe('a selection of the format', () => {
+  // A seeded generator, so a failure reproduces.
+  const random = (seed: number) => () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+
+    return seed / 0x80000000;
+  };
+  const KEYS = ['n', 'm', 'w', 'default'];
+  const OPTION_KEYS = ['one', 'two', 'few', 'other', '1', '01', '1.0', '2', '0', '-1', ' 1', 'x', 'X'];
+  const MODIFIERS = ['', 'eq', 'plural', 'plural', 'ordinal', 'host'];
+
+  const messageOf = (next: () => number, depth: number): string => {
+    const pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)];
+    const parts: string[] = [];
+    const count = 1 + Math.floor(next() * 3);
+
+    for (let index = 0; index < count; index += 1) {
+      if (next() < 0.25 || depth > 3) {
+        parts.push(pick(['a ', '-', ' b']));
+        continue;
+      }
+
+      const modifier = pick(MODIFIERS);
+      // A selection declaring no option reports it, which a host's modifier
+      // registered under its name does not: every one here declares one.
+      const options = Array.from({ length: 1 + Math.floor(next() * 4) }, () => `${pick(OPTION_KEYS)}:${next() < 0.4 ? messageOf(next, depth + 1) : pick(['yes', 'no', ''])}`);
+      const inline = next() < 0.3 ? `; default:${next() < 0.5 ? messageOf(next, depth + 1) : 'D'}` : '';
+
+      parts.push(`{{${pick(KEYS)}${modifier && `:${modifier}`}; ${options.join('; ')}${inline}}}`);
+    }
+
+    return parts.join('');
+  };
+  const valueOf = (next: () => number, depth = 0): unknown => {
+    const roll = next();
+
+    if (roll < 0.35) return Math.floor(next() * 5) - 1;
+    if (roll < 0.45) return 1.5;
+    if (roll < 0.6) return ['1', '01', ' 1', 'one', 'x', 'X', '', 'nope'][Math.floor(next() * 8)];
+    if (roll < 0.7) return undefined;
+    if (roll < 0.8 && depth < 1) return { value: valueOf(next, depth + 1), ...next() < 0.5 ? { default: valueOf(next, depth + 1) } : {}, ...next() < 0.5 ? { props: { plural: { minimumFractionDigits: 1 } } } : {} };
+
+    return 1;
+  };
+
+  // A host's modifier that reads every option it was handed, nested among
+  // the selections.
+  const host: Modifier.T = ({ value, options }) => `${value}<${options.map((option) => option.value).join('|')}>`;
+  // A host's modifier under a selection's name, handing its input to the
+  // format's own: what the walk selects without calling it must be what the
+  // call answers.
+  const through = (modifier: Modifier.T): Modifier.T => (input) => modifier(input);
+
+  // Every read of the payload, the reports and the outputs of three
+  // resolutions, so the first selection of a placeholder, its second and one
+  // after both are each compared. What a wrapper's props hold is read apart:
+  // the format's own plural is composed `number`'s digits beneath its props,
+  // and a modifier a host registered under its name is not.
+  const side = (customModifiers: Record<string, Modifier.T>, payload: object, context: Omit<Parser.Context, 'payload'>, run: (parser: ReturnType<typeof createParser>, context: Parser.Context) => string) => {
+    const log: string[] = [];
+    const view = (target: object): object => new Proxy(target, {
+      get: (object, key) => {
+        log.push(`get ${String(key)}`);
+
+        const value = Reflect.get(object, key) as unknown;
+
+        return value && typeof value === 'object' && key !== 'props' ? view(value) : value;
+      },
+      getOwnPropertyDescriptor: (object, key) => {
+        log.push(`own ${String(key)}`);
+
+        return Reflect.getOwnPropertyDescriptor(object, key);
+      },
+      ownKeys: (object) => {
+        log.push('keys');
+
+        return Reflect.ownKeys(object);
+      },
+    });
+    const parser = createParser({ customModifiers, onReport: (report) => { log.push(`report ${JSON.stringify(report)}`); } });
+    const outputs = [0, 1, 2].map(() => run(parser, { ...context, payload: view(payload) }));
+
+    return { outputs, log };
+  };
+
+  it('answers, reports and reads as its own modifier does when a host calls it, resolved or compiled', async () => {
+    const { eq, plural, ordinal } = await import('../../src/modifiers');
+
+    for (let seed = 1; seed <= 3000; seed += 1) {
+      const next = random(seed);
+      const message = messageOf(next, 0);
+      const payload = Object.fromEntries(KEYS.filter(() => next() < 0.8).map((key) => [key, valueOf(next)]));
+      const context = { locale: ['en', 'cs', 'ar', 'fr'][Math.floor(next() * 4)], props: next() < 0.3 ? { plural: { minimumFractionDigits: 1 }, ordinal: { minimumIntegerDigits: 2 } } : undefined };
+      const resolved = side({ host }, payload, context, ({ resolve }, given) => resolve(message, given));
+      const compiled = side({ host }, payload, context, ({ compile }, given) => compile(message).resolve(given));
+      const called = side({ host, eq: through(eq), plural: through(plural), ordinal: through(ordinal) }, payload, context, ({ resolve }, given) => resolve(message, given));
+
+      try {
+        expect(compiled).toEqual(resolved);
+        expect(called).toEqual(resolved);
+      } catch (failure) {
+        throw new Error(`seed ${seed}: ${JSON.stringify(message)} ${JSON.stringify(payload)}\n${(failure as Error).message}`, { cause: failure });
+      }
+    }
+  });
+});

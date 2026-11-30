@@ -1,7 +1,7 @@
 import * as defaultModifiers from './modifiers';
 import type { Cst, Parser, Modifier, Locale, Report } from './types';
 import type { Placeholder, Scanner, Span, Structure } from './utils';
-import { EVERY_TERMINATOR, failureCode, lowered, MAX_TEXT_LENGTH, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, scanner, structure, unicodeEscape } from './utils';
+import { categorized, EVERY_TERMINATOR, failureCode, getModifierInput, lowered, MAX_TEXT_LENGTH, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, scanner, structure, unicodeEscape } from './utils';
 
 export type { Cst, Parser, Modifier, Locale, Report };
 
@@ -265,24 +265,50 @@ const shownDigitsOf = (layers: any[], onRaise?: () => void) => layers.reduce((fr
 const builtInModifiers = ownModifiers(defaultModifiers);
 
 const loweredOf = (placeholder: Placeholder) => {
-  let table = placeholder.lowered;
-  if (!table) {
-    const keys = new Map<string, number>();
-    let longest = -1;
+  const kept = placeholder.selection;
+  if (typeof kept === 'object' && !Array.isArray(kept)) return kept;
+  const keys = new Map<string, number>();
+  let longest = -1;
 
-    // A key with no lower case equals no value, so it is left out, and a
-    // value longer than every key lowercased can equal none of them.
-    placeholder.options.forEach(({ key }, index) => {
-      const k = lowered(key);
+  // A key with no lower case equals no value, so it is left out, and a
+  // value longer than every key lowercased can equal none of them.
+  placeholder.options.forEach(({ key }, index) => {
+    const k = lowered(key);
 
-      if (k === undefined) return;
-      if (!keys.has(k)) keys.set(k, index);
-      if (k.length > longest) longest = k.length;
-    });
-    table = { keys, longest };
-    placeholder.lowered = table;
-  }
+    if (k === undefined) return;
+    if (!keys.has(k)) keys.set(k, index);
+    if (k.length > longest) longest = k.length;
+  });
+  const table = { keys, longest };
+  placeholder.selection = table;
   return table;
+};
+
+// The option `eq` selects for a value, or -1. Lower case never shortens a
+// text, so a value longer than every key lowercased is left as it is.
+const equalOf = (placeholder: Placeholder, value: string) => {
+  const { keys, longest } = loweredOf(placeholder);
+  const needle = value.length > longest ? undefined : lowered(value);
+
+  return needle === undefined ? -1 : keys.get(needle) ?? -1;
+};
+
+// A plural selection reads each key as a number. A placeholder selected once
+// reads them as it searches and is only marked, in the field it already has,
+// so a message resolved once keeps nothing more than it did; one selected
+// again keeps what they read.
+const exactOf = (placeholder: Placeholder) => {
+  const { selection } = placeholder;
+
+  if (Array.isArray(selection)) return selection;
+
+  if (selection !== 'selected-once') {
+    placeholder.selection = 'selected-once';
+
+    return undefined;
+  }
+
+  return placeholder.selection = placeholder.options.map(({ key }) => getModifierInput(key));
 };
 
 const MAX_OUTPUT_LENGTH = 100000;
@@ -475,7 +501,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
   // placeholder that reads a long value and selects nothing from it has
   // still done the reading.
   const readText = (declared: any, raised: () => void, spelling: string) => {
-    const declaredText = describedText(declared, raised, recorded);
+    const declaredText = typeof declared === 'string' ? declared : describedText(declared, raised, recorded);
 
     if (declaredText !== undefined) {
       read -= declaredText.length;
@@ -689,18 +715,19 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       // What the modifier answers with is this placeholder's result rather than
       // text it read, so it is bounded by the output limit and spends nothing
       // of the read budget.
-      if (modifier === defaultModifiers.eq) {
-        // Lower case never shortens a text, so a value longer than every key
-        // lowercased is left as it is.
-        const { keys, longest } = loweredOf(placeholder);
-        const needle = valueText.length > longest ? undefined : lowered(valueText);
-        const index = needle === undefined ? undefined : keys.get(needle);
+      //
+      // A selection of the format's own is the current modifier while it
+      // selects and while it renders what it selected, as it is when called
+      // (README, current modifier). It is handed no input, so no host code
+      // holds one of its options, and the one it selects is rendered here as
+      // the read the call would make of it.
+      const categories = modifier === defaultModifiers.plural || modifier === defaultModifiers.ordinal ? categorized.get(modifier) : undefined;
 
-        // The format's own eq is the current modifier while it renders what it
-        // selected, as it is when called (README, current modifier).
+      if (categories || modifier === defaultModifiers.eq) {
         current = placeholder;
 
-        const answer = index === undefined ? defaultText() : textOf(segments[index].value, true);
+        const index = categories ? categories(valueText, segments, modifierProps, locale, exactOf(placeholder)) : equalOf(placeholder, valueText);
+        const answer = index < 0 ? defaultText() : plainText(source, scanOf, segments[index].value) ?? render(segments[index].value, depth + 1);
 
         current = around;
 
