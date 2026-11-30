@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+* **A text longer than the parser holds no longer raises or ends the
+  process.** `resolve` threw `RangeError: Invalid string length` where a
+  message's own text and its results, or an option's value or a default,
+  passed the longest string V8 holds, and the process ended on Node where
+  `eq`, `ne`, `lte` or `gte` lowered a key or a value whose lower case
+  passed it, or where one span of a message's text held more than about
+  67 million backslash sequences, which escape removal now reads without a
+  pattern. The
+  parser now documents a text length of 268435440 UTF-16 code units on
+  every runtime, the longest string a 32-bit V8 holds, and answers past it
+  as section 13 of spec 3.1.4 lets an implementation document (README,
+  *Usage*). On a 64-bit host, and on Bun, this changes
+  what a text past 268435440 units answers, where it was held before:
+  * at the message, a placeholder whose result would carry the output past
+    268435440 units resolves to the empty string and reports
+    `output-limit` naming 268435440; only a message whose own text is
+    within 100000 characters of that length meets it;
+  * below the message the answer is unchanged, since the placeholder that
+    carries such a text has a result longer than the output limit and
+    resolves to the empty string with `output-limit` as before, except that
+    a custom modifier reading such an option's value or default, written
+    as text or assembled from results, gets a `RangeError`, and so, unless
+    it catches it, reports `failed-modifier` and takes its fallback chain,
+    and reads it as the empty string once `resolve` has returned;
+  * `eq`, `ne`, `lte` and `gte` treat a key or a value whose lower case
+    would be longer than 268435440 units as equal to nothing, the same text
+    included: a text longer than 268435440, or one longer than 134217720
+    that holds enough `İ` (U+0130).
 * **A placeholder with a modifier of the format resolves in less time.** The
   input a modifier of the format is handed no longer costs an accessor
   defined per option and per call; the request `number`, `date`, `plural`

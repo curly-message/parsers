@@ -298,6 +298,47 @@ refuse the same serialization. It bounds a serialization — what a plain object
 or a plain array becomes, a custom modifier's structured answer included — and
 not a value's own string conversion, whose longest text stays the engine's.
 
+The parser's text length is **268435440 UTF-16 code units**, 2^28 − 16, the
+longest string V8 holds on a 32-bit machine. The number is the parser's
+own, so Node, Deno and Bun hold texts to it alike on every machine, though a
+64-bit V8 holds strings twice as long and Bun longer still; a serialization
+may write more, up to the bound above, and what follows applies to its text
+as to any other. The specification leaves what a resolution answers past
+this length to the implementation (section 13), and this one answers as
+follows.
+
+- **The message's own text always renders.** A placeholder whose non-empty
+  result the output limit has room for, but which would carry the output
+  past that length beside the message's own text, resolves to the empty
+  string and reports `output-limit` naming 268435440. Only a message whose
+  own text is within 100000 characters of that length can meet it.
+- **Below the message, the answer is that of a host that holds the text.**
+  An option's value or a default longer than it, whether the message
+  writes it as text or the walk would assemble it from results, is never
+  handed over, and what it holds is still read and reported. The result
+  that carries it is longer than the output limit, so the placeholder the
+  message writes resolves to the empty string and reports `output-limit`,
+  as on any host.
+- **A custom modifier is the exception.** One that reads such an option's
+  value or default gets a `RangeError` from the read; if it doesn't catch
+  it, the placeholder whose modifier made the read reports
+  `failed-modifier` and takes its fallback chain. Read after the
+  resolution has returned, such a value is the empty string.
+- **`eq`, `ne`, `lte` and `gte` compare in lower case only what has one
+  within that length.** Lower case lengthens a text by one unit for each
+  `İ` (U+0130) and changes no other length, so only a text of more than
+  134217720 units can lack one, and one of up to 268435440 units only if
+  it holds that many `İ`. `eq` lowers a value only where it is no longer
+  than the longest lowered key, the only lengths it could equal. A key or a
+  value whose lower case would pass 268435440 equals nothing: `eq` passes
+  over such a key and `ne` selects it, even where the value is the same
+  text.
+
+An `output-limit` report whose `limit` is 268435440 is this length, not the
+output limit: the output limit is 100000, and it is the one the
+specification's adapter (section 14.3) names as the documented output
+limit.
+
 All four bounds belong to the call rather than to the parser, and a call is
 what a host begins by calling `resolve` again while one is running — from a
 custom modifier, from an `onReport` handler writing its diagnostic into a
