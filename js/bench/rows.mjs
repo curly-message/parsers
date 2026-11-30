@@ -44,6 +44,10 @@ const PAYLOAD = { name: 'Ada', count: 3, gender: 'female', thread: 'Plans', fold
 // A catalogue of 2 000 distinct messages, more than a parser keeps.
 const CATALOGUE = Array.from({ length: 2000 }, (_, index) => `${MESSAGES[index % MESSAGES.length]} (${index})`);
 
+// A message the parser keeps, resolved again with the same context: what a
+// resolution costs once nothing of the message is left to read.
+const again = (message, parser = resolve, context = { payload: PAYLOAD, locale: 'en' }) => () => () => parser(message, context);
+
 const nested = (depth) => `${'{{v; a:'.repeat(depth)}x${'}}'.repeat(depth)}`;
 const flat = (count) => Array.from({ length: count }, (_, index) => `{{p${index}}}`).join(' ');
 
@@ -150,6 +154,14 @@ export default [
       for (const message of compiled) message.resolve({ payload: PAYLOAD, locale: 'en' });
     };
   } },
+  { name: 'resolve: one placeholder, again', kind: 'time', run: again('{{name}}') },
+  { name: 'resolve: a selection, again', kind: 'time', run: again('{{gender; male:He; female:She; default:They}}') },
+  { name: 'resolve: a plural selection, again', kind: 'time', run: again('{{count:plural; one:message; other:messages}}') },
+  { name: 'resolve: a formatted number, again', kind: 'time', run: again('{{amount:number}}') },
+  { name: 'resolve: a formatted date, again', kind: 'time', run: again('{{due:date}}') },
+  { name: 'resolve: a numeric comparison, again', kind: 'time', run: again('{{count:lte; 1:one; 10:some; default:many}}') },
+  { name: 'resolve: a custom modifier with two options, again', kind: 'time', run: again('{{count:test; a:x; b:y}}', resolveWrapped) },
+  { name: 'resolve: a formatted number, props for the call, again', kind: 'time', run: again('{{amount:number}}', resolve, { payload: PAYLOAD, props: { number: { maximumFractionDigits: 1 } }, locale: 'en' }) },
   { name: 'resolve: 2 000 catalogue messages, more than a parser keeps', kind: 'time', run: () => {
     const parser = createParser();
 
