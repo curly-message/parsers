@@ -33,6 +33,13 @@ type Conversions = Map<any, string | undefined>;
 type Wrappers = Map<object, boolean | undefined>;
 
 /**
+ * What one call has recorded. Most calls convert no value worth recording and
+ * read no entry that could configure its value, so each table is made by the
+ * first write to it.
+ */
+type Recorded = { conversions?: Conversions, wrappers?: Wrappers };
+
+/**
  * What the walk reads. It sees the message's id on top of what resolving one
  * needs, because a report names the message it came from, and what the call
  * around it has already converted and recognized. The option bag's own entries
@@ -42,7 +49,7 @@ type Wrappers = Map<object, boolean | undefined>;
  * carries the host's props without reading one, so it names no props type of
  * its own.
  */
-type WalkProps = { value: Structure, props?: any, locale?: Locale, parserOptions?: Parser.Options<Modifier.Key, any>, modifierFor: (name: string) => Modifier.T<any, any> | undefined, modifierDefaults?: Modifier.Props, onReport?: Parser.OnReport, onSuspectValue?: Parser.OnSuspectValue, recognizeWrappers: boolean, payload?: Parser.Payload, id?: Parser.Id, conversions: Conversions, wrappers: Wrappers };
+type WalkProps = { value: Structure, props?: any, locale?: Locale, parserOptions?: Parser.Options<Modifier.Key, any>, modifierFor: (name: string) => Modifier.T<any, any> | undefined, modifierDefaults?: Modifier.Props, onReport?: Parser.OnReport, onSuspectValue?: Parser.OnSuspectValue, recognizeWrappers: boolean, payload?: Parser.Payload, id?: Parser.Id, recorded: Recorded };
 
 /**
  * Resolves a message. One walk produces the whole output: what a placeholder
@@ -141,7 +148,7 @@ const convert = (value: any): string | undefined => {
  * names it, so `conversions` records what each value came out as, the answer
  * that none describes it included, and one resolution converts one value once.
  */
-const text = (value: any, conversions: Conversions): string | undefined => {
+const text = (value: any, recorded: Recorded): string | undefined => {
   if (value === undefined) return undefined;
 
   // Recording pays where converting costs. An object or a function runs host
@@ -150,9 +157,9 @@ const text = (value: any, conversions: Conversions): string | undefined => {
   // engine charges for again on every read. Every other primitive converts for
   // free, so an entry for one buys nothing and costs an entry per distinct
   // value.
-  const recorded = value !== null && (typeof value === 'object' || typeof value === 'function' || typeof value === 'bigint');
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function' && typeof value !== 'bigint')) return convert(value);
 
-  if (!recorded) return convert(value);
+  const conversions = recorded.conversions ??= new Map();
 
   if (!conversions.has(value)) conversions.set(value, convert(value));
 
@@ -164,8 +171,8 @@ const text = (value: any, conversions: Conversions): string | undefined => {
 // past, and every chain the format resolves reads its links through here. The
 // conversion behind it runs once for a value; the report does not, because each
 // link that finds nothing is a defect of its own.
-const describedText = (declared: any, onUndescribed: () => void, conversions: Conversions) => {
-  const output = text(declared, conversions);
+const describedText = (declared: any, onUndescribed: () => void, recorded: Recorded) => {
+  const output = text(declared, recorded);
 
   if (declared !== undefined && output === undefined) onUndescribed();
 
@@ -182,8 +189,10 @@ const WRAPPED = ['value', 'default', 'props'];
 // entry is a defect of its own. An entry that refused is neither a wrapper nor
 // a value, so the answer is `undefined` and the caller reads it as absent
 // rather than converting it, which would ask it the same question again.
-const isWrapped = (value: any, wrappers: Wrappers, onRaise?: () => void) => {
+const isWrapped = (value: any, recorded: Recorded, onRaise?: () => void) => {
   if (!isPlainObject(value)) return false;
+
+  const wrappers = recorded.wrappers ??= new Map();
 
   if (!wrappers.has(value)) {
     let refused = false;
@@ -407,7 +416,7 @@ const suspect = (declaredText: string, placeholder: string, id: Parser.Id | unde
 // own text is syntax and is scanned for placeholders; what a placeholder
 // resolves to is data and is never scanned again, so nesting is what the
 // message spells rather than what a payload arranges (section 12).
-const interpolate: Interpolation = ({ value: { source, root }, props, payload, parserOptions, modifierFor, modifierDefaults, onReport, onSuspectValue, recognizeWrappers, locale, id: messageId, conversions, wrappers }) => {
+const interpolate: Interpolation = ({ value: { source, root }, props, payload, parserOptions, modifierFor, modifierDefaults, onReport, onSuspectValue, recognizeWrappers, locale, id: messageId, recorded }) => {
   // One scanner for the walk, made only if it reads a span no walk read
   // before: a verdict is final, so the span an opening brace derives is
   // settled once however many times the walk asks for it.
@@ -446,7 +455,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // The payload's root `default` is the fallback itself, never configuration.
     // A caller that turned recognition off passes entries it did not write, so
     // an entry shaped like a wrapper is a value here and converts as one.
-    const wrapped = recognizeWrappers && key !== 'default' ? isWrapped(entry, wrappers, raised) : false;
+    const wrapped = recognizeWrappers && key !== 'default' ? isWrapped(entry, recorded, raised) : false;
     const wrapper = wrapped ? entry : undefined;
     const value = wrapper ? ownValue(wrapper, 'value', raised) : wrapped === undefined ? undefined : entry;
 
@@ -455,7 +464,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // placeholder that reads a long value and selects nothing from it has
     // still done the reading.
     const payloadText = (declared: any) => {
-      const declaredText = describedText(declared, raised, conversions);
+      const declaredText = describedText(declared, raised, recorded);
 
       if (declaredText !== undefined) {
         read -= declaredText.length;
@@ -486,10 +495,10 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // its placeholders twice. A refused read answers the empty string, fails
     // nothing and is not kept, so a later read produces the text. A read of text already produced is none of
     // these: it holds no place and answers what is kept.
-    const produced = new Map<Span | undefined, string>();
+    let produced: Map<Span | undefined, string> | undefined;
     let producing: Producing | undefined;
     const textOf: TextOf = (slot, mine) => {
-      const known = produced.get(slot);
+      const known = produced?.get(slot);
 
       if (known !== undefined) return known;
       if (closed) return '';
@@ -511,7 +520,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       try {
         const text = slot ? render(slot, depth + 1) : declaredDefault() ?? (inlineDefault ? render(inlineDefault, depth + 1) : '');
 
-        produced.set(slot, text);
+        (produced ??= new Map()).set(slot, text);
 
         return text;
       } finally {
@@ -667,7 +676,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
 
       current = around;
 
-      return describedText(answer, raised, conversions) ?? defaultText();
+      return describedText(answer, raised, recorded) ?? defaultText();
     } catch (failure) {
       current = around;
 
@@ -800,7 +809,7 @@ const compiledStructure = (compiled: Structure | undefined) => compiled;
 // context and the options, and in which order, does not depend on which.
 // What it resolves is `structureFor(source)`, a function the parser holds
 // rather than one made for the call.
-const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | undefined, reported: string, context: Parser.Context<any, any> | undefined, source: Source, structureFor: (source: Source, conversions: Conversions) => Structure | undefined) => {
+const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | undefined, reported: string, context: Parser.Context<any, any> | undefined, source: Source, structureFor: (source: Source, recorded: Recorded) => Structure | undefined) => {
   // The context is caller-supplied like the payload inside it, and is read
   // the same way: own entries only. A prototype somebody else wrote to is
   // not a context a caller passed, and a caller that passed `null` for one
@@ -848,8 +857,8 @@ const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | 
   // resolution, once the call has read what every call reads.
   if (typeof source === 'string' && !source.includes('{{') && !source.includes('\\')) return source;
 
-  const conversions: Conversions = new Map();
-  const value = structureFor(source, conversions);
+  const recorded: Recorded = {};
+  const value = structureFor(source, recorded);
 
   if (value === undefined) return '';
 
@@ -859,9 +868,7 @@ const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | 
 
   if (parts && !parts.placeholders.length) return parts.texts[0];
 
-  const wrappers: Wrappers = new Map();
-
-  return interpolate({ value, payload, props, parserOptions, modifierFor, modifierDefaults, onReport, onSuspectValue, recognizeWrappers, locale, id, conversions, wrappers });
+  return interpolate({ value, payload, props, parserOptions, modifierFor, modifierDefaults, onReport, onSuspectValue, recognizeWrappers, locale, id, recorded });
 };
 
 // The message converts once, here, as a resolution would convert it, and only
@@ -872,7 +879,7 @@ const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | 
 // resolution converts its payload afresh, as one of the text would, a payload
 // value that is the message included.
 const compiledMessage = (parserOptions: Parser.Options<Modifier.Key, any> | undefined, message: Parser.Value): Parser.Compiled<any> => {
-  const value = text(message, new Map());
+  const value = text(message, {});
   const compiled = value === undefined ? undefined : structure(owned(value));
   const reported = typeof message === 'string' ? compiled?.source ?? '' : '';
 
@@ -943,8 +950,8 @@ export const createParser: Parser.FullFactory = (parserOptions) => {
   // wrote, and nothing behind it is read on its account. The conversion is
   // the resolution's own, so a payload value that is the message converts
   // once.
-  const messageStructure = (message: Parser.Value, conversions: Conversions) => {
-    const value = text(message, conversions);
+  const messageStructure = (message: Parser.Value, recorded: Recorded) => {
+    const value = text(message, recorded);
 
     return value === undefined ? undefined : structureOf(value);
   };
