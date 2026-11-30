@@ -76,11 +76,6 @@ const shownDigits = (props: object) => {
   return mergeLayer(props, { maximumFractionDigits });
 };
 
-// What `number` shows where no layer configures it. Each call hands a request
-// of its own, on a null prototype like every request the parser composes, so
-// a formatter reads nothing inherited and what one writes ends with the call.
-const SHOWN_BY_DEFAULT = { maximumFractionDigits: 2 };
-
 // The props a modifier is handed are the parser's own composition, which runs no host code.
 const hasOwnEntry = (props: object) => {
   for (const _ in props) return true;
@@ -95,7 +90,7 @@ export const number: Modifier.T<Modifier.NumberProperties> = (config) => {
 
   const input = formattable(getModifierInput(value));
 
-  if (!hasOwnEntry(props)) return formatter(Intl.NumberFormat, locale, mergeLayer(undefined, SHOWN_BY_DEFAULT), 'number').format(input);
+  if (!hasOwnEntry(props)) return formatter(Intl.NumberFormat, locale, SHOWN_BY_DEFAULT, 'number').format(input);
 
   return formatter(Intl.NumberFormat, locale, shownDigits(props)).format(input);
 };
@@ -107,6 +102,8 @@ export const date: Modifier.T<Modifier.DateProperties> = (config) => {
 
   const input = formattable(getDateInput(value));
 
+  if (!hasOwnEntry(props)) return formatter(Intl.DateTimeFormat, locale, DATE_BY_DEFAULT, 'date').format(input);
+
   return formatter(Intl.DateTimeFormat, locale, mergeLayer(props, undefined)).format(input);
 };
 
@@ -115,6 +112,13 @@ export const date: Modifier.T<Modifier.DateProperties> = (config) => {
 // is handed. Only a property no layer names takes the default this module
 // states for it.
 const stated = (value: any, fallback: any) => value === undefined ? fallback : value;
+
+// What `number` and `date` ask of the host where no layer configures them:
+// the request each composes from no property at all, composed once.
+// `formatter` hands a constructor a copy of its own.
+const SHOWN_BY_DEFAULT = shownDigits(Object.create(null));
+
+const DATE_BY_DEFAULT = mergeLayer(Object.create(null), undefined);
 
 const testResolution = (defKey: string = '', testKey: string = '') => new RegExp(`^${defKey}s?$`).test(testKey);
 
@@ -167,25 +171,31 @@ export const ago: Modifier.T<Modifier.AgoProperties> = (config) => {
 // category is asked for, wherever it is written, so the host is asked only
 // where none did. The rule type is what the modifier is rather than a property
 // it layers, so it is pinned over every layer the way `currency`'s style is.
-const byCategory = (type: Intl.PluralRuleType, properties: (props: object) => object): Modifier.T => (config) => {
-  const { value, options = [], props, locale = '' } = config;
+const byCategory = (type: Intl.PluralRuleType, properties: (props: object) => object): Modifier.T => {
+  // The request composed from no property at all, composed once.
+  const byDefault = mergeLayer(properties(Object.create(null)), { type });
 
-  if (!locale) throw new ModifierFailure('missing-locale');
+  return (config) => {
+    const { value, options = [], props, locale = '' } = config;
 
-  const input = formattable(getModifierInput(value));
+    if (!locale) throw new ModifierFailure('missing-locale');
 
-  // An ordinal of a fraction names no position, and the ordinal rules are
-  // written for whole numbers: what they make of one differs from locale to
-  // locale, so a fraction is a value this modifier cannot take.
-  if (type === 'ordinal' && !Number.isInteger(input)) throw new ModifierFailure('failed-modifier');
+    const input = formattable(getModifierInput(value));
 
-  const exact = options.find(({ key }) => getModifierInput(key) === input);
+    // An ordinal of a fraction names no position, and the ordinal rules are
+    // written for whole numbers: what they make of one differs from locale to
+    // locale, so a fraction is a value this modifier cannot take.
+    if (type === 'ordinal' && !Number.isInteger(input)) throw new ModifierFailure('failed-modifier');
 
-  if (exact) return exact.value;
+    const exact = options.find(({ key }) => getModifierInput(key) === input);
 
-  const category = formatter(Intl.PluralRules, locale, mergeLayer(properties(props), { type })).select(input);
+    if (exact) return exact.value;
 
-  return selected(options.find(({ key }) => key === category), config);
+    const rules = hasOwnEntry(props) ? formatter(Intl.PluralRules, locale, mergeLayer(properties(props), { type })) : formatter(Intl.PluralRules, locale, byDefault, type);
+    const category = rules.select(input);
+
+    return selected(options.find(({ key }) => key === category), config);
+  };
 };
 
 // A count and the word that agrees with it are two placeholders, so `plural`
