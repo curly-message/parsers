@@ -57,7 +57,24 @@ export const isBlank = (value: string) => !NON_BLANK.test(value);
 
 const TERMINATOR_CLASS = `[${LINE_TERM.map(unicodeEscape).join('')}]`;
 
-const TERMINATOR = new RegExp(TERMINATOR_CLASS);
+// The terminators as the code units the scan compares, read off the same
+// list: a table indexed by code unit, so the test of an ordinary character is
+// one bounded load.
+const TERMINATOR_CODES = LINE_TERM.map((character) => character.charCodeAt(0));
+
+const TERMINATOR_UNITS = new Uint8Array(Math.max(...TERMINATOR_CODES) + 1).map((_, unit) => (TERMINATOR_CODES.includes(unit) ? 1 : 0));
+
+const isTerminatorUnit = (unit: number) => unit < TERMINATOR_UNITS.length && TERMINATOR_UNITS[unit] === 1;
+
+const BACKSLASH = 0x5c;
+
+const COLON = 0x3a;
+
+const SEMICOLON = 0x3b;
+
+const OPEN_BRACE = 0x7b;
+
+const CLOSE_BRACE = 0x7d;
 
 /**
  * Where the escape sequence opening at `index` ends. A backslash consumes the
@@ -101,9 +118,10 @@ export type Scanner = {
  *
  * A backslash consumes the character after it, so a brace an escape claimed is
  * text rather than half of a delimiter, and a placeholder holds no line
- * terminator in any position. Both delimiters are two characters, so the scan
- * reads one character ahead, and `charAt` stops at the end of the message
- * where an index would answer for its prototype.
+ * terminator in any position. The scan compares code units, every character
+ * it acts on being one. Both delimiters are two characters, so the scan reads
+ * one unit ahead, and `charCodeAt` answers `NaN` past the end of the message,
+ * which is no delimiter.
  *
  * A verdict is final (section 6, note 11): whether a placeholder derives at a
  * position is a function of the message and that position alone, so an answer
@@ -116,6 +134,7 @@ export type Scanner = {
 export const scanner = (value: string): Scanner => {
   // A position answered `-1` derives no placeholder. Absent means unasked.
   const verdict = new Map<number, number>();
+  const length = value.length;
 
   const end = (open: number) => {
     const known = verdict.get(open);
@@ -124,95 +143,104 @@ export const scanner = (value: string): Scanner => {
 
     // An explicit stack rather than recursion: nesting is not otherwise
     // limited (section 6, note 10), and a message twenty thousand levels deep
-    // must not take the host's call stack down with it.
-    const stack: { open: number, index: number, part: Part }[] = [{ open, index: open + 2, part: 'key' }];
+    // must not take the host's call stack down with it. The construct being
+    // read is held in locals, and the stack holds the ones around it.
+    const stack: { open: number, part: Part }[] = [];
+    let from = open;
+    let index = open + 2;
+    let part: Part = 'key';
     // Every construct still open when the scan dies is one whose closing pair
     // never arrived, so each of them derives nothing.
     const refuse = () => {
       stack.forEach((frame) => verdict.set(frame.open, -1));
+      verdict.set(from, -1);
 
       return undefined;
     };
 
-    while (stack.length) {
-      const frame = stack[stack.length - 1];
+    for (;;) {
+      if (index >= length) return refuse();
 
-      if (frame.index >= value.length) return refuse();
+      const unit = value.charCodeAt(index);
 
-      const character = value[frame.index];
+      if (unit === BACKSLASH) {
+        if (index + 1 < length && isTerminatorUnit(value.charCodeAt(index + 1))) return refuse();
 
-      if (character === '\\') {
-        if (TERMINATOR.test(value.charAt(frame.index + 1))) return refuse();
-
-        frame.index = escapeEnd(value, frame.index, value.length);
+        index = escapeEnd(value, index, length);
         continue;
       }
 
-      if (TERMINATOR.test(character)) return refuse();
-
-      if (character === ';') {
-        frame.part = 'option-key';
-        frame.index += 1;
+      if (unit === SEMICOLON) {
+        part = 'option-key';
+        index += 1;
         continue;
       }
 
-      if (character === ':') {
+      if (unit === COLON) {
         // The first colon of a part is its separator and a later one is
         // content (section 6, notes 3 and 4), so a part only ever moves on.
-        if (frame.part === 'key') frame.part = 'modifier';
-        else if (frame.part === 'option-key') frame.part = 'option-value';
+        if (part === 'key') part = 'modifier';
+        else if (part === 'option-key') part = 'option-value';
 
-        frame.index += 1;
+        index += 1;
         continue;
       }
 
-      if (character === '{' && value.charAt(frame.index + 1) === '{') {
+      if (unit === OPEN_BRACE && value.charCodeAt(index + 1) === OPEN_BRACE) {
         // A `{{` in a value must open a complete placeholder or the construct
         // around it does not derive at all; anywhere else it opens none, so
         // the construct around it does not derive either (note 10).
-        if (frame.part !== 'option-value') return refuse();
+        if (part !== 'option-value') return refuse();
 
-        const nested = verdict.get(frame.index);
+        const nested = verdict.get(index);
 
         if (nested !== undefined) {
           if (nested < 0) return refuse();
 
-          frame.index = nested;
+          index = nested;
           continue;
         }
 
-        stack.push({ open: frame.index, index: frame.index + 2, part: 'key' });
+        stack.push({ open: from, part });
+        from = index;
+        index += 2;
+        part = 'key';
         continue;
       }
 
-      if (character === '}' && value.charAt(frame.index + 1) === '}') {
-        const close = frame.index + 2;
+      if (unit === CLOSE_BRACE && value.charCodeAt(index + 1) === CLOSE_BRACE) {
+        const close = index + 2;
 
-        verdict.set(frame.open, close);
-        stack.pop();
+        verdict.set(from, close);
 
-        if (!stack.length) return close;
+        const around = stack.pop();
 
-        stack[stack.length - 1].index = close;
+        if (!around) return close;
+
+        from = around.open;
+        part = around.part;
+        index = close;
         continue;
       }
 
-      frame.index += 1;
+      if (isTerminatorUnit(unit)) return refuse();
+
+      index += 1;
     }
-
-    return undefined;
   };
 
   const next = (from: number, to: number): [number, number] | undefined => {
     for (let index = from; index < to; index += 1) {
-      if (value[index] === '\\') {
+      const unit = value.charCodeAt(index);
+
+      if (unit === BACKSLASH) {
         index = escapeEnd(value, index, to) - 1;
         continue;
       }
 
       // Both braces belong to the span: a placeholder that derives inside one
       // closes inside it, so a lone brace at the end opens nothing.
-      if (value[index] !== '{' || index + 1 >= to || value[index + 1] !== '{') continue;
+      if (unit !== OPEN_BRACE || index + 1 >= to || value.charCodeAt(index + 1) !== OPEN_BRACE) continue;
 
       const close = end(index);
 
@@ -291,20 +319,23 @@ export const trimmed = (value: string, from: number, to: number): [number, numbe
  * modifier name and an option key hold no placeholder (note 10), so a range
  * inside one is divided by escapes alone.
  */
-export const separated = (value: string, from: number, to: number, separator: string, end?: Scanner['end']): [number, number][] => {
+export const separated = (value: string, from: number, to: number, separator: ';' | ':', end?: Scanner['end']): [number, number][] => {
   const parts: [number, number][] = [];
+  const unit = separator.charCodeAt(0);
   let start = from;
 
   for (let index = from; index < to; index += 1) {
-    if (value[index] === '\\') { index = escapeEnd(value, index, to) - 1; continue; }
+    const at = value.charCodeAt(index);
 
-    if (end && value[index] === '{' && value.charAt(index + 1) === '{') {
+    if (at === BACKSLASH) { index = escapeEnd(value, index, to) - 1; continue; }
+
+    if (end && at === OPEN_BRACE && value.charCodeAt(index + 1) === OPEN_BRACE) {
       const close = end(index);
 
       if (close !== undefined && close <= to) { index = close - 1; continue; }
     }
 
-    if (value[index] === separator) {
+    if (at === unit) {
       parts.push([start, index]);
       start = index + 1;
     }
