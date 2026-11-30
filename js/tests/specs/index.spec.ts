@@ -2265,6 +2265,63 @@ describe('parser', () => {
     expect(read).toBe('V');
     expect(reports).toEqual([]);
   });
+  it('an option a modifier of the format searched is read, once kept, as any kept option is', () => {
+    type Option = { readonly key: string, readonly value: string };
+
+    // Host code meets what a modifier of the format was handed only where
+    // that modifier hands it to a method the host replaced.
+    const searched = (message: string, seen: (options: Option[]) => void) => {
+      const descriptor = Object.getOwnPropertyDescriptor(Array.prototype, 'find')!;
+      const find = descriptor.value as (this: unknown[], ...rest: unknown[]) => unknown;
+
+      Object.defineProperty(Array.prototype, 'find', {
+        ...descriptor,
+        value(this: unknown[], ...rest: unknown[]) {
+          const [first] = this;
+
+          if (typeof first === 'object' && first !== null && 'key' in first) seen(this as Option[]);
+
+          return find.apply(this, rest);
+        },
+      });
+
+      try {
+        return createParser().resolve(message, { payload: { n: 1 } });
+      } finally {
+        Object.defineProperty(Array.prototype, 'find', descriptor);
+      }
+    };
+
+    // Each of 40 placeholders leaves an option it did not select, whose value
+    // is a placeholder. The search of the last one reads the newest of them,
+    // the search inside that value reads the one before it, and so on: each
+    // read is made while another placeholder's modifier is current, so each
+    // holds a place, and the 33rd is refused.
+    const kept: Option[] = [];
+    const read: string[] = [];
+    let at = -1;
+    const previous = () => {
+      at -= 1;
+
+      if (at >= 0) read.push(kept[at].value);
+    };
+
+    expect(searched(`${'{{n:lt; 0:{{n:lt; 9:x;}}; 9:s;}}'.repeat(40)}{{n:lt; 7:t; 9:s;}}`, (options) => {
+      const [{ key }] = options;
+
+      if (key === '0') kept.push(options[0]);
+      if (key === '7') at = kept.length;
+      if (key === '7' || (key === '9' && options.length === 1)) previous();
+    })).toBe(`${'s'.repeat(40)}t`);
+    expect(read).toEqual(['', ...Array.from({ length: 32 }, () => 'x')]);
+
+    // What such an option holds for host code to reach is its key and its
+    // value, and nothing a read is made through.
+    const entries: PropertyKey[] = [];
+
+    expect(searched('{{n:lt; 0:zero; 9:nine;}}', ([option]) => { entries.push(...Reflect.ownKeys(option)); })).toBe('nine');
+    expect(entries.filter((entry) => entry !== 'key' && entry !== 'value')).toEqual([]);
+  });
   it('a read of text already produced holds no place: with 32 reads in progress it answers the text and fails nothing', () => {
     const { resolve, full, reports } = keeping();
 
