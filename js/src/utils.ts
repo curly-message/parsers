@@ -457,8 +457,14 @@ export type Placeholder = {
   modifier: string,
   options: { key: string, value: Span }[],
   inlineDefault?: Span,
-  /** Each option's key lowercased, to the first option holding it, and the longest of those: `eq`'s table, built on its first comparison. */
-  lowered: { keys: Map<string, number>, longest: number } | undefined,
+  /**
+   * What a selection of the format keeps of the option keys, for the one
+   * modifier the placeholder names: `eq`'s table of each key lowercased, to the
+   * first option holding it, with the longest of those, built on its first
+   * comparison; or each key read as a number by a plural selection, built on
+   * its second selection and marked on its first.
+   */
+  selection: { keys: Map<string, number>, longest: number } | (number | undefined)[] | 'selected-once' | undefined,
 };
 
 /**
@@ -498,7 +504,7 @@ const read = (source: string, scan: Scanner, { from, to }: Span): Parts => {
       modifier,
       options: options.map((option) => ({ key: option.key, value: spanOf(option.value) })),
       inlineDefault: inlineDefault && spanOf(inlineDefault),
-      lowered: undefined,
+      selection: undefined,
     });
     at = close;
   }
@@ -734,6 +740,14 @@ export const formatter = <T extends object>(Constructor: new (locale: any, optio
 
   return built;
 };
+
+/**
+ * The index of the option a plural selection of the format selects for a
+ * value, or -1 where it selects none, by the modifier it is the body of: what
+ * the walk asks in place of calling that modifier. `exact` is each key read as
+ * a number, where the caller kept them.
+ */
+export const categorized = new WeakMap<object, (value: string, options: readonly { key: string }[], props: object, locale: unknown, exact?: readonly (number | undefined)[]) => number>();
 
 /**
  * The number a formatting modifier will format, by the host's own conversion.

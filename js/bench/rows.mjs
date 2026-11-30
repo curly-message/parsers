@@ -20,6 +20,17 @@ const { resolve, compile } = createParser();
 const { resolve: resolveWrapped } = createParser({ customModifiers: { test: ({ value }) => value } });
 const extract = createExtractor();
 
+// A host's plural, registered under the format's name: the package does not
+// export its own, so this one selects as it does, by a key equal to the value
+// and then by the category the locale's rules name.
+const rules = new Intl.PluralRules('en');
+const { resolve: resolveHostPlural } = createParser({ customModifiers: { plural: ({ value, options, defaultValue }) => {
+  const exact = options.find(({ key }) => +key === +value);
+  const category = exact ?? options.find(({ key }) => key === rules.select(+value));
+
+  return category ? category.value : defaultValue;
+} } });
+
 // Messages as a catalogue holds them: interpolation, a selection, a plural,
 // a placeholder an option value writes, and a formatted number and date.
 const MESSAGES = [
@@ -157,6 +168,9 @@ export default [
   { name: 'resolve: one placeholder, again', kind: 'time', run: again('{{name}}') },
   { name: 'resolve: a selection, again', kind: 'time', run: again('{{gender; male:He; female:She; default:They}}') },
   { name: 'resolve: a plural selection, again', kind: 'time', run: again('{{count:plural; one:message; other:messages}}') },
+  { name: 'resolve: an ordinal selection, again', kind: 'time', run: again('{{count:ordinal; one:st; two:nd; few:rd; other:th}}') },
+  { name: 'resolve: a plural selection, a host\'s plural, again', kind: 'time', run: again('{{count:plural; one:message; other:messages}}', resolveHostPlural) },
+  { name: 'resolve: a plural selection among 40 options, exact match', kind: 'time', run: again(`{{count:plural; ${Array.from({ length: 38 }, (_, index) => `${index + 100}:k${index}`).join('; ')}; 3:three; other:others}}`) },
   { name: 'resolve: a formatted number, again', kind: 'time', run: again('{{amount:number}}') },
   { name: 'resolve: a formatted date, again', kind: 'time', run: again('{{due:date}}') },
   { name: 'resolve: a numeric comparison, again', kind: 'time', run: again('{{count:lte; 1:one; 10:some; default:many}}') },

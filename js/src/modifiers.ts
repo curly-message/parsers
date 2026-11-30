@@ -1,5 +1,5 @@
 import type { Modifier } from './types';
-import { AGO_LADDER, formatter, getDateInput, getModifierInput, mergeLayer, ModifierFailure, lowered, ownValue } from './utils';
+import { AGO_LADDER, categorized, formatter, getDateInput, getModifierInput, lowered, mergeLayer, ModifierFailure, ownValue } from './utils';
 
 // A selection that matched answers with its own value, empty or not. Only a
 // selection that matched nothing falls back, and the fallback is read off the
@@ -186,9 +186,9 @@ const byCategory = (type: Intl.PluralRuleType, properties: (props: object) => ob
   // The request composed from no property at all, composed once.
   const byDefault = mergeLayer(properties(Object.create(null)), { type });
 
-  return (config) => {
-    const { value, options = [], props, locale = '' } = config;
-
+  // The option the value selects is found apart from the modifier, so that
+  // the walk can ask for it without building the input a call is handed.
+  const select = (value: string, options: readonly { key: string }[], props: object, locale: unknown = '', exact?: readonly (number | undefined)[]) => {
     if (!locale) throw new ModifierFailure('missing-locale');
 
     const input = formattable(getModifierInput(value));
@@ -198,15 +198,24 @@ const byCategory = (type: Intl.PluralRuleType, properties: (props: object) => ob
     // locale, so a fraction is a value this modifier cannot take.
     if (type === 'ordinal' && !Number.isInteger(input)) throw new ModifierFailure('failed-modifier');
 
-    const exact = options.find(({ key }) => getModifierInput(key) === input);
+    const at = exact ? exact.indexOf(input) : options.findIndex(({ key }) => getModifierInput(key) === input);
 
-    if (exact) return exact.value;
+    if (at >= 0) return at;
 
     const rules = hasOwnEntry(props) ? formatter(Intl.PluralRules, locale, mergeLayer(properties(props), { type })) : formatter(Intl.PluralRules, locale, byDefault, type);
     const category = rules.select(input);
 
-    return selected(options.find(({ key }) => key === category), config);
+    return options.findIndex(({ key }) => key === category);
   };
+  const modifier: Modifier.T = (config) => {
+    const { value, options = [], props, locale } = config;
+
+    return selected(options[select(value, options, props, locale)], config);
+  };
+
+  categorized.set(modifier, select);
+
+  return modifier;
 };
 
 // A count and the word that agrees with it are two placeholders, so `plural`
