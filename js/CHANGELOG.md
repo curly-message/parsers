@@ -11,6 +11,13 @@
   a host registers is handed what it was, and a read of an option kept past
   its modifier's call is counted as it was. What a message resolves to does
   not change.
+* **A placeholder with no modifier and a message read for the first time
+  resolve in less time.** A placeholder that names no modifier and declares
+  no option returns its value without building the walk's closures for its
+  options and its default; a span's text is joined as it is written rather
+  than collected first; and the scan of a message compares code units, with
+  no regular expression per character. What a message resolves to, what it
+  reads of the payload and what it reports do not change.
 
 ## 3.2.2
 
