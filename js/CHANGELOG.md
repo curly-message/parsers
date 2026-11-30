@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+* **A placeholder with a modifier of the format resolves in less time.** The
+  input a modifier of the format is handed no longer costs an accessor
+  defined per option and per call; the request `number`, `date`, `plural`
+  and `ordinal` make where no layer configures them is composed once and
+  copied only for a formatter being built; `lte` and `gte` build no second
+  input; and a call makes its tables on the first write to them. A modifier
+  a host registers is handed what it was, and a read of an option kept past
+  its modifier's call is counted as it was. What a message resolves to does
+  not change.
+
 ## 3.2.2
 
 * **`eq`'s table of option keys lives with the placeholder it describes.**
