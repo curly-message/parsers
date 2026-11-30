@@ -47,6 +47,17 @@
   no regular expression per character. What a message resolves to, what it
   reads of the payload and what it reports do not change.
 
+* **A selection of the format resolves in less time.** The format's own
+  `eq`, `plural` and `ordinal` select the option they render without the
+  input a call is handed, and a plural placeholder that has selected once
+  keeps each key read as a number for the selections after, where a message
+  resolved once keeps nothing more than it did. A modifier a host registers
+  under one of their names is handed what it was. The search of `plural` and
+  `ordinal` uses `findIndex` and `indexOf` in place of `find`: a host that
+  replaced `Array.prototype.find` no longer sees it, and one that replaced
+  `findIndex` or `indexOf` now does. What a message resolves to, what it
+  reads of the payload and what it reports do not change.
+
 ## 3.2.2
 
 * **`eq`'s table of option keys lives with the placeholder it describes.**
