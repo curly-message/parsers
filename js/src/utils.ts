@@ -635,20 +635,24 @@ const spelled = (locale: unknown, options: Record<string, unknown>) => {
  * later requests spelled alike while its table holds it. A request the host
  * refuses raises and is never kept, and the constructor is the one read at
  * the call, so one installed later is the one asked, and asked every time.
+ *
+ * A request a modifier states as a constant of its own is named by `plain`,
+ * and is the modifier's to share: a constructor is handed a copy made for the
+ * build, on a null prototype like every request the parser composes, so it
+ * reads nothing inherited and what it writes ends with the call.
  */
 export const formatter = <T extends object>(Constructor: new (locale: any, options: any) => T, locale: unknown, options: Record<string, unknown>, plain?: string): T => {
-  // A request a modifier states as a constant of its own is spelled by the
-  // constant's name, which no spelled request starts with.
+  // A constant is spelled by its name, which no spelled request starts with.
   const key = plain === undefined ? spelled(locale, options) : typeof locale === 'string' && locale.length <= SPELLED_PART ? `${plain}\u0000${locale}` : undefined;
   const table = key === undefined ? undefined : tableFor(Constructor);
 
-  if (key === undefined || table === undefined) return new Constructor(locale, options);
+  if (key === undefined || table === undefined) return new Constructor(locale, plain === undefined ? options : mergeLayer(undefined, options));
 
   const kept = table.get(key);
 
   if (kept) return kept as T;
 
-  const built = new Constructor(locale, options);
+  const built = new Constructor(locale, plain === undefined ? options : mergeLayer(undefined, options));
 
   if (table.size >= FORMATTERS) table.delete(table.keys().next().value!);
 

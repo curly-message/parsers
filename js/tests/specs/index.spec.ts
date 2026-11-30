@@ -1568,6 +1568,28 @@ describe('parser', () => {
 
     expect(asNumber()).toBe(clean);
   });
+  it('what a constructor writes to a request no layer configured ends with the call', () => {
+    // A locale no other test formats in, so no formatter is kept for it yet.
+    const unseen = 'en-x-request';
+    const written = <Name extends 'DateTimeFormat' | 'PluralRules'>(name: Name, write: (options: Record<string, unknown>) => void, message: string, v: number, clean: string) => {
+      const Original = Intl[name] as new (locale: string, options: object) => object;
+      const { resolve } = createParser();
+      const asked = () => resolve(message, { payload: { v }, locale: unseen });
+      Object.assign(Intl, { [name]: function Writing(locale: string, options: Record<string, unknown>) { write(options); return new Original(locale, options); } });
+
+      try {
+        expect(asked()).not.toBe(clean);
+      } finally {
+        Object.assign(Intl, { [name]: Original });
+      }
+
+      expect(asked()).toBe(clean);
+    };
+
+    written('DateTimeFormat', (options) => { options.year = '2-digit'; }, '{{v:date}}', 0, new Intl.DateTimeFormat(unseen).format(0));
+    written('PluralRules', (options) => { options.type = 'ordinal'; }, '{{v:plural; two:O; other:C;}}', 2, 'C');
+    written('PluralRules', (options) => { options.type = 'cardinal'; }, '{{v:ordinal; two:O; other:C;}}', 2, 'O');
+  });
   it('a constructor installed after the package loaded is asked on every call', () => {
     const Original = Intl.NumberFormat;
     const twice = () => [1, 2].forEach(() => expect(defaultParser.resolve('{{v:number}}', { payload: { v: 1234 }, locale: defaultLocale })).toBe('1,234'));
