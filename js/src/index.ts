@@ -616,13 +616,16 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
         propsRefused = true;
         raised();
       };
-      const layers = [modifierDefaults, props, ownValue(wrapper, 'props', propsRaised)];
-      const ownProps = ownSlice(layers, modifierName, propsRaised);
+      const wrapperProps = ownValue(wrapper, 'props', propsRaised);
+      // Where no layer is one, nothing configures any modifier, and the
+      // composition is the empty one there is nothing to read for.
+      const layers = isLayer(modifierDefaults) || isLayer(props) || isLayer(wrapperProps) ? [modifierDefaults, props, wrapperProps] : undefined;
+      const ownProps = layers ? ownSlice(layers, modifierName, propsRaised) : Object.create(null);
       // The format's own `plural` takes its category from the number `number`
       // shows, so it is handed the digit properties composed under `number`
       // beneath its own. One a host registered reads its own name alone, like
       // any modifier a host registered.
-      const modifierProps = modifier === defaultModifiers.plural ? mergeLayer(shownDigitsOf(layers, propsRaised), ownProps, propsRaised) : ownProps;
+      const modifierProps = layers && modifier === defaultModifiers.plural ? mergeLayer(shownDigitsOf(layers, propsRaised), ownProps, propsRaised) : ownProps;
 
       // A modifier answers with a host value like any other, so it becomes text
       // by the conversion a payload entry does: an object it built stays
