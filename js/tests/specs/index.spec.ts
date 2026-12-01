@@ -5004,4 +5004,45 @@ describe('a selection of the format', () => {
       }
     }
   });
+  it('reads the props that configure `eq` as a host\'s `eq` is composed them, and reports a refusal once', async () => {
+    const { eq } = await import('../../src/modifiers');
+    // Every layer traced, one entry a getter and one refusing, so what the
+    // format's own `eq` reads of them is what composing them for a host reads.
+    const run = (customModifiers: Record<string, Modifier.T>) => {
+      const log: string[] = [];
+      const traced = (name: string, target: object): object => new Proxy(target, {
+        get: (object, key, receiver) => {
+          log.push(`${name} get ${String(key)}`);
+
+          return Reflect.get(object, key, receiver) as unknown;
+        },
+        getOwnPropertyDescriptor: (object, key) => {
+          log.push(`${name} own ${String(key)}`);
+
+          return Reflect.getOwnPropertyDescriptor(object, key);
+        },
+        ownKeys: (object) => {
+          log.push(`${name} keys`);
+
+          return Reflect.ownKeys(object);
+        },
+      });
+      const slice = (name: string) => traced(`${name}.eq`, Object.defineProperties({ a: 1 }, {
+        b: { enumerable: true, get: () => { log.push(`${name}.eq b read`); return 2; } },
+        c: { enumerable: true, get: () => { throw new Error('REFUSED'); } },
+        d: { enumerable: false, value: 4 },
+      }));
+      const parser = createParser({ customModifiers, modifierDefaults: traced('defaults', { eq: slice('defaults'), number: {} }), onReport: (report) => { log.push(`report ${report.code}`); } });
+      const payload = { v: { value: 'x', props: traced('wrapper', { eq: slice('wrapper') }) } };
+      const output = parser.resolve('{{v:eq; x:X; default:D}} {{v; x:Y}}', { payload, props: traced('props', { eq: slice('props') }) });
+
+      return { output, log };
+    };
+    const own = run({});
+
+    expect(own.output).toBe('X Y');
+    expect(own.log.filter((line) => line.startsWith('report'))).toEqual(['report unserializable-value', 'report unserializable-value']);
+    expect(own.log).toContain('props.eq b read');
+    expect(own).toEqual(run({ eq: (input) => eq(input) }));
+  });
 });

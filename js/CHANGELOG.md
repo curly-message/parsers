@@ -72,6 +72,15 @@
   another type converts and is searched as before. What a message resolves
   to, what it reads of the payload and what it reports do not change.
 
+* **A placeholder naming the format's own `eq` resolves in less time.**
+  `eq` is handed no props, so the layers that configure it are read entry
+  by entry, in the order composing them reads them, and nothing is
+  composed: a getter or a proxy among them sees the reads it saw, and a
+  refusal reports as it did. A modifier a host registers as `eq` is still
+  handed a fresh composition. What a message resolves to, what it reads of
+  the payload, the context and the props, and what it reports do not
+  change.
+
 ## 3.2.2
 
 * **`eq`'s table of option keys lives with the placeholder it describes.**
