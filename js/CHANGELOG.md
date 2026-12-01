@@ -30,6 +30,14 @@
     would be longer than 268435440 units as equal to nothing, the same text
     included: a text longer than 268435440, or one longer than 134217720
     that holds enough `İ` (U+0130).
+* **A message of more than 2^24 opening pairs no longer raises.** `resolve`,
+  `createExtractor` and `cst` threw `RangeError: Map maximum size exceeded`
+  where a message held more than 16777216 positions the scan asks about,
+  such as 17 million placeholders or a run of that many `{`, since the
+  scan's record of each pair's verdict was a `Map`. A message longer than
+  2^24 code units is now recorded by position, a page at a time, which
+  holds every message up to the text length; a shorter one keeps its
+  `Map`.
 * **A placeholder with a modifier of the format resolves in less time.** The
   input a modifier of the format is handed no longer costs an accessor
   defined per option and per call; the request `number`, `date`, `plural`

@@ -97,6 +97,44 @@ export const EVERY_TERMINATOR = new RegExp(TERMINATOR_CLASS, 'g');
 // part to know whether a `{{` it meets opens one or refuses the construct.
 type Part = 'key' | 'modifier' | 'option-key' | 'option-value';
 
+// What a scan records of each opening pair it was asked about: where the
+// placeholder opening there ends, `-1` where none derives, nothing where the
+// scan has not asked.
+type Verdicts = {
+  get: (open: number) => number | undefined,
+  set: (open: number, close: number) => unknown,
+};
+
+// A `Map` holds at most 2^24 entries in V8, so it holds a verdict for every
+// position of a message up to that length and no longer.
+const MAP_POSITIONS = 2 ** 24;
+// How many positions one page of a longer message's record holds, as a power
+// of two.
+const PAGE_BITS = 12;
+const PAGE_MASK = (1 << PAGE_BITS) - 1;
+
+/**
+ * The record of a message longer than a `Map` has positions for, kept by
+ * position a page at a time, each made when a verdict first falls in it, so a
+ * long text that opens few placeholders costs a few pages rather than a slot
+ * for every code unit. A page is a typed array, whose storage lies outside the
+ * heap a runtime limits and takes four bytes a position, and where `0`, never
+ * a close, is a position not asked about. The list of pages is filled, since a
+ * read of a hole in an array falls through to `Array.prototype`.
+ */
+const paged = (length: number): Verdicts => {
+  const pages: (Int32Array | undefined)[] = new Array(Math.ceil(length / (PAGE_MASK + 1))).fill(undefined);
+
+  return {
+    get: (open) => pages[open >>> PAGE_BITS]?.[open & PAGE_MASK] || undefined,
+    set: (open, close) => {
+      const page = pages[open >>> PAGE_BITS] ??= new Int32Array(Math.min(PAGE_MASK + 1, length - (open & ~PAGE_MASK)));
+
+      page[open & PAGE_MASK] = close;
+    },
+  };
+};
+
 /**
  * Reads one message for the placeholders it derives. It is scoped to that
  * message because it records what it has decided, and a verdict belongs to a
@@ -132,9 +170,8 @@ export type Scanner = {
  * polynomial in its length.
  */
 export const scanner = (value: string): Scanner => {
-  // A position answered `-1` derives no placeholder. Absent means unasked.
-  const verdict = new Map<number, number>();
   const length = value.length;
+  const verdict: Verdicts = length <= MAP_POSITIONS ? new Map<number, number>() : paged(length);
 
   const end = (open: number) => {
     const known = verdict.get(open);
