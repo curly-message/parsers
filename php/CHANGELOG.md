@@ -41,6 +41,10 @@
   the one formatter every request shares its digits on each selection.
   Sixteen are kept by their digits, the oldest making room, and the rules
   of every locale that settle the same share one.
+* **A span of ASCII is trimmed without reading it a character at a time**:
+  where the padding at its start is ASCII and its last character is ASCII
+  and no blank, `strspn` finds where it begins and nothing is read of its
+  end. A span that begins or ends past ASCII is read as before.
 * **The key a kept Intl formatter is found under is spelled once**, by
   `serialize`, for each placeholder an Intl modifier formats, where two
   passes of `var_export` spelled it part by part. What is kept, and for how

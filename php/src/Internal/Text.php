@@ -41,6 +41,9 @@ final class Text
     /** @var array{string, string, array<string, array<string, string>>, int}|null */
     private static ?array $marks = null;
 
+    /** The blanks of the class that are one byte, each ASCII. */
+    private static ?string $asciiBlanks = null;
+
     /**
      * How many bytes the character at `$at` spans, reading no byte at or past
      * `$to`: a well-formed UTF-8 sequence (Unicode Table 3-7), or one byte.
@@ -321,6 +324,25 @@ final class Text
      */
     public static function trimmed(string $text, int $from, int $to): array
     {
+        // Most spans begin and end on an ASCII character after a run of ASCII
+        // blanks at most: a blank of more than one byte begins on a byte past
+        // ASCII, so the run is all their padding, and a span that ends on an
+        // ASCII character outside the class has none at its end.
+        if ($from < $to) {
+            $blanks = self::$asciiBlanks ??= implode('', array_filter(self::WHITESPACE, static fn(string $blank): bool => strlen($blank) === 1));
+            $start = $from + strspn($text, $blanks, $from, $to - $from);
+
+            if ($start === $to) {
+                return [$from, $from];
+            }
+
+            $last = $text[$to - 1];
+
+            if ($text[$start] < "\x80" && $last < "\x80" && !str_contains($blanks, $last)) {
+                return [$start, $to];
+            }
+        }
+
         $start = $from;
 
         while ($start < $to && ($size = self::blankAt($text, $start, $to)) > 0) {

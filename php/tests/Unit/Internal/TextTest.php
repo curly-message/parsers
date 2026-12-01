@@ -69,6 +69,21 @@ final class TextTest extends TestCase
         yield 'an escaped trailing blank outside ASCII' => ["abc\\\u{3000}\u{3000}", [0, 7]];
         yield 'an escaped backslash before a blank' => ['abc\\\\ ', [0, 5]];
         yield 'a near miss of a blank' => ["\u{2027}a\u{202A}", [0, 7]];
+        yield 'ASCII padding before a blank outside ASCII' => [" \t\u{3000}abc", [5, 8]];
+        yield 'ASCII padding before a character outside ASCII' => [" \u{E9}bc ", [1, 5]];
+        yield 'a blank outside ASCII after ASCII text' => [" abc\u{00A0}", [1, 4]];
+        yield 'a character outside ASCII ending the text' => ["abc\u{E9}", [0, 5]];
+        yield 'a trailing backslash' => [' abc\\', [1, 5]];
+        yield 'one character' => ['a', [0, 1]];
+        yield 'one blank' => ["\t", [0, 0]];
+    }
+
+    public function testTrimsWithinTheRangeAlone(): void
+    {
+        self::assertSame([3, 6], Text::trimmed('x  abc  y', 1, 8));
+        self::assertSame([1, 1], Text::trimmed('x    y', 1, 5));
+        self::assertSame([2, 2], Text::trimmed('x  y', 2, 2));
+        self::assertSame([2, 5], Text::trimmed("\u{3000}abc\u{3000}", 2, 5));
     }
 
     /** @param array{int, int} $expected */
