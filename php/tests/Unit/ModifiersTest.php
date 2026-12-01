@@ -304,6 +304,15 @@ final class ModifiersTest extends TestCase
         self::assertSame(['output' => (string) (Parser::MAX_TEXT_LENGTH - 1), 'reports' => [['output-limit', Parser::MAX_TEXT_LENGTH]]], self::apart('holding', 'past', '1G'));
     }
 
+    // An empty result carries no level past the longest text the parser
+    // writes, so a placeholder the read limit refused reports that alone,
+    // though its level's own text is past that length. Run apart, with room
+    // for a text that long.
+    public function testReportsNoTextLengthAtAResultTheReadLimitEmptied(): void
+    {
+        self::assertSame(['output' => 'after', 'reports' => [['read-limit', Parser::MAX_READ_LENGTH], ['output-limit', Parser::MAX_OUTPUT_LENGTH]]], self::apart('holding', 'refused', '2G'));
+    }
+
     /** @return iterable<string, array{\Closure(ModifierInput): mixed}> */
     public static function hanging(): iterable
     {
