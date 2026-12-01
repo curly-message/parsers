@@ -1,6 +1,9 @@
 package curly
 
-import "reflect"
+import (
+	"reflect"
+	"sync/atomic"
+)
 
 // composition is the properties the layers hold under a modifier's name
 // (section 11.2), composed property by property: the parser's defaults,
@@ -56,6 +59,49 @@ type kept struct {
 // the modifier pins nothing: no properties, and no map to hold them.
 var nothing composition
 
+// sharedCompositions is what a parser whose supplier shares its options
+// keeps of the Intl level: for each of its six modifiers, the composition
+// of the parser's defaults alone, with what the modifier pins, composed in
+// the first request that composes nothing else and handed to every later
+// one. It holds six compositions at most, each as wide as the defaults the
+// parser already holds, whatever messages the parser meets.
+type sharedCompositions struct {
+	number, currency, date, ago, plural, ordinal atomic.Pointer[composition]
+}
+
+// of is where the composition of the Intl modifier name is kept, nil for a
+// parser that keeps none.
+func (k *sharedCompositions) of(name string) *atomic.Pointer[composition] {
+	if k == nil {
+		return nil
+	}
+
+	switch name {
+	case "number":
+		return &k.number
+	case "currency":
+		return &k.currency
+	case "date":
+		return &k.date
+	case "ago":
+		return &k.ago
+	case "plural":
+		return &k.plural
+	case "ordinal":
+		return &k.ordinal
+	}
+
+	return nil
+}
+
+// request is the composition an Intl modifier asks with: the one the parser
+// keeps, where its supplier shares its options and the props neither of
+// the caller nor of the wrapper add to the parser's defaults, and the
+// resolution's otherwise.
+func (w *walk) request(name string, wrapper any, digits bool, finish func(*composition)) *composition {
+	return w.compose(name, wrapper, w.p.shared.of(name), digits, finish)
+}
+
 // composition is the properties composed under name for a value that came
 // in wrapper, with number's digit properties beneath them where digits is
 // set, and finish applied. It is composed once in a resolution for the
@@ -65,6 +111,12 @@ var nothing composition
 // with the layers and with the wrappers that name properties, never with
 // the placeholders times a layer's width. Nothing of it outlives the walk.
 func (w *walk) composition(name string, wrapper any, digits bool, finish func(*composition)) *composition {
+	return w.compose(name, wrapper, nil, digits, finish)
+}
+
+// compose is composition, or where shared is not nil and only the parser's
+// defaults compose, the composition kept there.
+func (w *walk) compose(name string, wrapper any, shared *atomic.Pointer[composition], digits bool, finish func(*composition)) *composition {
 	own := w.entries(name, wrapper)
 
 	var shown [3]any
@@ -88,6 +140,23 @@ func (w *walk) composition(name string, wrapper any, digits bool, finish func(*c
 		key = composed{layer: unlessEmpty(own[2]), digits: unlessEmpty(shown[2])}
 	}
 
+	// Where the caller's props hold nothing under the name, nor under number
+	// for plural, and the wrapper's add nothing, what composes is the
+	// parser's alone, the same in every resolution.
+	if shared != nil && key == (composed{}) && own[1] == nil && shown[1] == nil {
+		if c := shared.Load(); c != nil {
+			return c
+		}
+
+		c := w.fill(&composition{}, name, own, shown, digits, finish)
+
+		if !shared.CompareAndSwap(nil, c) {
+			c = shared.Load()
+		}
+
+		return c
+	}
+
 	k := w.kept(name)
 	c := &k.shared
 
@@ -103,6 +172,13 @@ func (w *walk) composition(name string, wrapper any, digits bool, finish func(*c
 	}
 
 	c.key = key
+
+	return w.fill(c, name, own, shown, digits, finish)
+}
+
+// fill composes into c the layers own, over the digit properties of shown
+// where digits is set, and applies finish.
+func (w *walk) fill(c *composition, name string, own, shown [3]any, digits bool, finish func(*composition)) *composition {
 	c.props = make(map[string]any, len(w.p.defaults[name]))
 
 	if digits {

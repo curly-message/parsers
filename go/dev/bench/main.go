@@ -118,6 +118,11 @@ func (standIn) PluralRules(_ string, _ map[string]any, input float64) (curly.Cat
 	return curly.CategoryOther, nil
 }
 
+// sharing is standIn, sharing its options across resolutions.
+type sharing struct{ standIn }
+
+func (sharing) SharesOptions() bool { return true }
+
 var english = "en"
 
 func catalogue(p *curly.Parser) {
@@ -325,6 +330,14 @@ var rows = []row{
 
 		return testing.AllocsPerRun(100, func() { catalogue(p) })
 	}},
+	{name: "allocations: resolving five catalogue messages with a stand-in Intl that shares its options", count: func() float64 {
+		p := curly.New(curly.Options{Intl: sharing{}})
+		for range 1 << 10 {
+			catalogue(p)
+		}
+
+		return testing.AllocsPerRun(100, func() { catalogue(p) })
+	}},
 	{name: "bytes allocated: resolving a short plain message", count: func() float64 {
 		const runs = 1000
 
@@ -416,6 +429,12 @@ var rows = []row{
 
 		return testing.AllocsPerRun(100, func() { p.Resolve(plural, context) })
 	}},
+	{name: "allocations: resolving a plural among category keys with a stand-in Intl that shares its options", count: func() float64 {
+		context := curly.Context{Payload: map[string]any{"v": 3.0}, Locale: &english}
+		p := warm(curly.New(curly.Options{Intl: sharing{}}), plural, context)
+
+		return testing.AllocsPerRun(100, func() { p.Resolve(plural, context) })
+	}},
 	{name: "allocations: resolving a number between words", count: func() float64 {
 		context := valued(1234.5)
 		p := warm(curly.New(curly.Options{}), between, context)
@@ -434,6 +453,12 @@ var rows = []row{
 
 		return testing.AllocsPerRun(100, func() { p.Resolve(formatted, context) })
 	}},
+	{name: "allocations: resolving a formatted number with a stand-in Intl that shares its options", count: func() float64 {
+		context := curly.Context{Payload: map[string]any{"v": 1234.5}, Locale: &english}
+		p := warm(curly.New(curly.Options{Intl: sharing{}}), formatted, context)
+
+		return testing.AllocsPerRun(100, func() { p.Resolve(formatted, context) })
+	}},
 	{name: "resolve: five catalogue messages with a stand-in Intl", batch: 1000, setup: func() func() {
 		p := curly.New(curly.Options{Intl: standIn{}})
 
@@ -442,6 +467,8 @@ var rows = []row{
 	{name: "resolve: a short plain message", batch: 10000, setup: resolving(messages[0], curly.Options{}, curly.Context{Payload: payload})},
 	{name: "resolve: a plural among category keys with a stand-in Intl", batch: 10000, setup: resolving(plural, curly.Options{Intl: standIn{}}, curly.Context{Payload: map[string]any{"v": 3.0}, Locale: &english})},
 	{name: "resolve: a formatted number with a stand-in Intl", batch: 10000, setup: resolving(formatted, curly.Options{Intl: standIn{}}, curly.Context{Payload: map[string]any{"v": 1234.5}, Locale: &english})},
+	{name: "resolve: a plural among category keys with a stand-in Intl that shares its options", batch: 10000, setup: resolving(plural, curly.Options{Intl: sharing{}}, curly.Context{Payload: map[string]any{"v": 3.0}, Locale: &english})},
+	{name: "resolve: a formatted number with a stand-in Intl that shares its options", batch: 10000, setup: resolving(formatted, curly.Options{Intl: sharing{}}, curly.Context{Payload: map[string]any{"v": 1234.5}, Locale: &english})},
 	{name: "resolve: a number between words", batch: 10000, setup: resolving(between, curly.Options{}, valued(1234.5))},
 	{name: "resolve: a whole number between words", batch: 10000, setup: resolving(between, curly.Options{}, valued(1234.0))},
 	{name: "resolve: a message with no placeholder", batch: 10000, setup: resolving("Hello, world.", curly.Options{}, curly.Context{Payload: payload})},

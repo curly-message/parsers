@@ -239,7 +239,8 @@ A modifier receives an `Input`:
   read-only, so a write reaches every placeholder sharing the map, and one
   into the nil map panics, which fails the modifier as any panic does. The
   layers, as the payload, do not change while the resolution reads them.
-  Nothing composed outlives its resolution.
+  Nothing composed outlives its resolution, but for the requests of an
+  `Intl` supplier that shares its options (see [The Intl level](#the-intl-level)).
 - `Locale`, `Context.Locale` as the caller supplied it: nil where it supplied
   none, and a copy of its own otherwise.
 
@@ -394,6 +395,22 @@ carries a nil one where no layer holds a property:
 | `plural` | an option whose key is a number equal to the value; failing that, `PluralRules` with the digit properties composed under `number`, its own over them, `number`'s default maximum and `type` `cardinal` |
 | `ordinal` | the same for an integer, with its own properties alone and `type` `ordinal` |
 
+A supplier that also implements `curly.IntlShared`, and whose
+`SharesOptions` reports true when `New` asks it, is handed one map across
+resolutions: where `Context.Props` holds nothing under the modifier's name,
+nor under `number` for `plural`, and a wrapper's `props` add nothing to the
+layers beneath them, the options are those `Options.ModifierDefaults`
+compose with what the modifier pins, and the parser keeps the map it
+composed in the first such request, one for each of the six modifiers, and
+hands it to every later one, on every goroutine. A repeated request then allocates nothing for its options: a
+plural selection with a stand-in supplier allocates 8 times where it
+allocates 12. Go cannot make a map read-only, and the parser does not check
+the promise `SharesOptions` makes, that neither the supplier nor an `Intl`
+its `Resolving` returns ever writes to an options map: a write reaches every
+later request of the parser, and two at once on two goroutines end the
+process, which no `recover` contains. A supplier that does not implement
+it, or reports false, is handed a map of the resolution, as above.
+
 A property is read with ECMAScript's `ToNumber` where the parser computes
 with it, `minimumFractionDigits` and `ratio`: a Go number as itself, a
 `bool` as 1 or 0, `nil` as 0, blank text as 0 and other text by the numeric
@@ -471,6 +488,9 @@ text, which reads the text again but converts nothing.
 So props that alternate between two wrappers are composed at each
 placeholder, and the work grows with the placeholders times the layers'
 width: doubling either doubles the time.
+A supplier that shares its options (see [The Intl level](#the-intl-level))
+has the defaults' composition of each modifier of the Intl level composed
+once for the parser, not once in each resolution.
 
 ## Describing a message
 

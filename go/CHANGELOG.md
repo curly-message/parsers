@@ -1,7 +1,18 @@
 # Changelog
 
-### 1.0.2 (Unreleased)
+### 1.1.0 (Unreleased)
 
+- `IntlShared`, an `Intl` whose `SharesOptions` reports true, promises that
+  it never writes the options of a request: a parser keeps, for each of the
+  six modifiers of the Intl level, the options its `ModifierDefaults`
+  compose, and hands that map to every request where `Context.Props` hold
+  nothing under the modifier's name and a wrapper's props add nothing, in
+  every resolution and on every goroutine, rather than composing it afresh.
+  With a stand-in supplier, a plural selection allocates 8 times where it
+  allocates 12, a formatted number 7 where it allocates 11, and five
+  catalogue messages 52 where they allocate 67. A supplier that does not
+  implement it is asked as before. What a message resolves to does not
+  change.
 - A resolution keeps its scanner in the state it already allocates rather
   than beside it, so each one that reads a placeholder allocates once less:
   a selection among 20 options 7 times where it allocated 8. What a message

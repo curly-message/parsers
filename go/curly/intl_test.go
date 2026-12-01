@@ -488,6 +488,214 @@ func TestIntlRequestsAreComposedOnce(t *testing.T) {
 	}
 }
 
+// holding is an Intl that answers each request with its options as fmt
+// prints them, and keeps every options map it is handed, so that two
+// requests carry one map exactly where the parser handed them the same.
+// It shares its options as shares says.
+type holding struct {
+	shares bool
+	maps   []map[string]any
+}
+
+func (k *holding) SharesOptions() bool { return k.shares }
+
+func (k *holding) keep(options map[string]any) string {
+	k.maps = append(k.maps, options)
+
+	return fmt.Sprint(options)
+}
+
+func (k *holding) NumberFormat(_ string, options map[string]any, input float64) (string, error) {
+	return k.keep(options) + fmt.Sprint(input), nil
+}
+
+func (k *holding) DateTimeFormat(_ string, options map[string]any, input float64) (string, error) {
+	return k.keep(options) + fmt.Sprint(input), nil
+}
+
+func (k *holding) RelativeTimeFormat(_ string, options map[string]any, value float64, unit string) (string, error) {
+	return k.keep(options) + fmt.Sprint(value, unit), nil
+}
+
+func (k *holding) PluralRules(_ string, options map[string]any, _ float64) (curly.Category, error) {
+	k.keep(options)
+
+	return curly.CategoryOther, nil
+}
+
+// panicking is a supplier whose SharesOptions panics.
+type panicking struct{ *holding }
+
+func (panicking) SharesOptions() bool { panic("shares") }
+
+// sameMap is whether a and b are one map, nil being none.
+func sameMap(a, b map[string]any) bool {
+	return a != nil && reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
+}
+
+// sharedDefaults is a layer of defaults for each modifier of the Intl level.
+var sharedDefaults = map[string]any{
+	"number":   map[string]any{"minimumFractionDigits": 1.0},
+	"currency": map[string]any{"currency": "EUR", "ratio": 0.01},
+	"date":     map[string]any{"dateStyle": "short"},
+	"ago":      map[string]any{"format": "days"},
+	"plural":   map[string]any{"x": 1},
+	"ordinal":  map[string]any{"y": 2},
+}
+
+// textDefaults is the layers of defaults whose properties the parser
+// computes with, written as text.
+var textDefaults = map[string]any{
+	"number":   map[string]any{"minimumFractionDigits": "3"},
+	"currency": map[string]any{"currency": "EUR", "ratio": "0.01"},
+}
+
+// A supplier that shares its options is handed, in every resolution, the
+// map the parser composed of its defaults in the first, and is asked as a
+// supplier that does not share them is. Near misses: a supplier that does
+// not share them, one that says it does not, and one whose SharesOptions
+// panics are each handed a map of the resolution; so is one that shares
+// them where the caller's props or a wrapper's add to the defaults, and a
+// host modifier registered under an Intl modifier's name; and a wrapper
+// whose layer is empty adds nothing.
+func TestIntlSharedKeepsTheComposition(t *testing.T) {
+	messages := []string{"{{n:number}}", "{{n:currency}}", "{{n:date}}", "{{n:ago}}", "{{n:plural; other:o}}", "{{n:ordinal; other:o}}"}
+	context := curly.Context{Payload: map[string]any{"n": 86400000.0}, Locale: ptr("en")}
+	wrapped := func(name string, layer map[string]any) curly.Context {
+		return curly.Context{Payload: map[string]any{"n": map[string]any{"value": 86400000.0, "props": map[string]any{name: layer}}}, Locale: ptr("en")}
+	}
+
+	// The modifiers that compute with a property read text as a number.
+	computing := []string{"{{n:number}}", "{{n:currency}}", "{{n:plural; other:o}}"}
+
+	for i, m := range append(messages, computing...) {
+		name, defaults := m[4:strings.IndexAny(m, ";}")], sharedDefaults
+
+		if i >= len(messages) {
+			defaults = textDefaults
+		}
+
+		for _, c := range []struct {
+			name    string
+			shares  bool
+			context curly.Context
+			same    bool
+		}{
+			{"shared", true, context, true},
+			{"an empty wrapper layer", true, wrapped(name, map[string]any{}), true},
+			{"near miss: not shared", false, context, false},
+			{"near miss: the caller's props", true, curly.Context{Payload: context.Payload, Props: map[string]any{name: map[string]any{"z": 3}}, Locale: ptr("en")}, false},
+			{"near miss: a wrapper's props", true, wrapped(name, map[string]any{"z": 3}), false},
+		} {
+			plain, k := &holding{}, &holding{shares: c.shares}
+			want, q := curly.New(curly.Options{Intl: plain, ModifierDefaults: defaults}), curly.New(curly.Options{Intl: k, ModifierDefaults: defaults})
+
+			for range 2 {
+				if got, want := q.Resolve(m, c.context), want.Resolve(m, c.context); got != want {
+					t.Errorf("%s %s %v: got %q, want %q", m, c.name, defaults, got, want)
+				}
+			}
+
+			if len(k.maps) != 2 || sameMap(k.maps[0], k.maps[1]) != c.same || fmt.Sprint(k.maps) != fmt.Sprint(plain.maps) {
+				t.Errorf("%s %s %v: asked with %v, want %v, the same map %v", m, c.name, defaults, k.maps, plain.maps, c.same)
+			}
+		}
+	}
+
+	k := &holding{}
+	p := curly.New(curly.Options{Intl: panicking{k}, ModifierDefaults: sharedDefaults})
+	p.Resolve("{{n:number}}{{n:number}}", context)
+	p.Resolve("{{n:number}}", context)
+
+	if len(k.maps) != 3 || !sameMap(k.maps[0], k.maps[1]) || sameMap(k.maps[1], k.maps[2]) {
+		t.Errorf("a panicking SharesOptions: asked with %v", k.maps)
+	}
+
+	var props []map[string]any
+
+	p = curly.New(curly.Options{Intl: &holding{shares: true}, ModifierDefaults: sharedDefaults, CustomModifiers: map[string]curly.Modifier{
+		"number": func(in curly.Input) (any, error) { props = append(props, in.Props); return "", nil },
+	}})
+
+	p.Resolve("{{n:number}}", context)
+	p.Resolve("{{n:number}}", context)
+
+	if len(props) != 2 || sameMap(props[0], props[1]) {
+		t.Errorf("a host modifier handed %v", props)
+	}
+}
+
+// reading is an Intl that shares its options and answers each request
+// with them as fmt prints them, reading every one.
+type reading struct{}
+
+func (reading) SharesOptions() bool { return true }
+
+func (reading) NumberFormat(_ string, options map[string]any, input float64) (string, error) {
+	return fmt.Sprint(options, input), nil
+}
+
+func (reading) DateTimeFormat(_ string, options map[string]any, input float64) (string, error) {
+	return fmt.Sprint(options, input), nil
+}
+
+func (reading) RelativeTimeFormat(_ string, options map[string]any, value float64, unit string) (string, error) {
+	return fmt.Sprint(options, value, unit), nil
+}
+
+func (reading) PluralRules(_ string, options map[string]any, _ float64) (curly.Category, error) {
+	if len(fmt.Sprint(options)) > 0 {
+		return curly.CategoryOne, nil
+	}
+
+	return curly.CategoryOther, nil
+}
+
+// A parser whose supplier shares its options resolves on many goroutines
+// at once what it resolves on one, the first composition of each modifier
+// among them: under the race detector, publishing the kept map and reading
+// it are no race.
+func TestIntlSharedAcrossGoroutines(t *testing.T) {
+	messages := []string{"{{n:number}}", "{{n:currency}}", "{{n:date}}", "{{n:ago}}", "{{n:plural; one:{{n:number}}; other:o}}", "{{n:ordinal; one:st; other:o}}"}
+	contexts := []curly.Context{
+		{Payload: map[string]any{"n": 86400000.0}, Locale: ptr("en")},
+		{Payload: map[string]any{"n": 86400000.0}, Props: map[string]any{"number": map[string]any{"z": 3}}, Locale: ptr("en")},
+		{Payload: map[string]any{"n": map[string]any{"value": 2.0, "props": map[string]any{"plural": map[string]any{"z": 4}}}}, Locale: ptr("en")},
+	}
+	want := make([]string, len(messages)*len(contexts))
+
+	for i := range want {
+		want[i] = curly.New(curly.Options{Intl: reading{}, ModifierDefaults: sharedDefaults}).Resolve(messages[i%len(messages)], contexts[i/len(messages)])
+	}
+
+	p := curly.New(curly.Options{Intl: reading{}, ModifierDefaults: sharedDefaults})
+	done := make(chan string)
+
+	for g := range 8 {
+		go func() {
+			for pass := range 50 {
+				for i := range want {
+					j := (i*5 + g*7 + pass) % len(want)
+
+					if got := p.Resolve(messages[j%len(messages)], contexts[j/len(messages)]); got != want[j] {
+						done <- got
+
+						return
+					}
+				}
+			}
+
+			done <- ""
+		}()
+	}
+
+	for range 8 {
+		if got := <-done; got != "" {
+			t.Error(got)
+		}
+	}
+}
+
 type writing struct{ supplier }
 
 func (w *writing) NumberFormat(locale string, options map[string]any, input float64) (string, error) {

@@ -36,6 +36,9 @@ func TestResolveAllocations(t *testing.T) {
 		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 7, 5},
 		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 8, 6},
 		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 16, 13},
+		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, sharedEnglish{}, 12, 9},
+		{"{{v:number}} points", map[string]any{"v": 1234.5}, english{}, 13, 12},
+		{"{{v:number}} points", map[string]any{"v": 1234.5}, sharedEnglish{}, 9, 8},
 		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, nil, 21, 19},
 	} {
 		context := curly.Context{Payload: c.payload, Locale: &locale}
@@ -54,6 +57,52 @@ func TestResolveAllocations(t *testing.T) {
 
 		if n := testing.AllocsPerRun(100, func() { keeping.Resolve(c.message, context) }); n > c.kept {
 			t.Errorf("%q kept: %v allocations, ceiling %v", c.message, n, c.kept)
+		}
+	}
+}
+
+// sharedEnglish is english, sharing its options.
+type sharedEnglish struct{ english }
+
+func (sharedEnglish) SharesOptions() bool { return true }
+
+// A supplier that shares its options is asked with the map the parser
+// composed in an earlier resolution, so a resolution allocates neither the
+// map nor the record of what it composed: three allocations fewer for each
+// modifier of the Intl level. Near miss: a date no layer configures asks
+// with no map either way, and allocates as much.
+func TestIntlSharedAllocatesLess(t *testing.T) {
+	if raceEnabled {
+		t.Skip("allocations are not the parser's under the race detector")
+	}
+
+	context := curly.Context{Payload: map[string]any{"n": 86400000.0}, Locale: ptr("en")}
+
+	for _, c := range []struct {
+		message  string
+		defaults map[string]any
+		saved    float64
+	}{
+		{"{{n:number}}", sharedDefaults, 3},
+		{"{{n:currency}}", sharedDefaults, 3},
+		{"{{n:date}}", sharedDefaults, 3},
+		{"{{n:ago}}", sharedDefaults, 3},
+		{"{{n:plural; other:o}}", sharedDefaults, 3},
+		{"{{n:ordinal; other:o}}", sharedDefaults, 3},
+		{"{{n:date}}", nil, 0},
+	} {
+		allocs := func(intl curly.Intl) float64 {
+			p := curly.New(curly.Options{Intl: intl, ModifierDefaults: c.defaults})
+
+			for range 1 << 10 {
+				p.Resolve(c.message, context)
+			}
+
+			return testing.AllocsPerRun(100, func() { p.Resolve(c.message, context) })
+		}
+
+		if plain, shared := allocs(english{}), allocs(sharedEnglish{}); plain-shared < c.saved || c.saved == 0 && shared != plain {
+			t.Errorf("%s: %v allocations shared, %v not", c.message, shared, plain)
 		}
 	}
 }

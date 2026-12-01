@@ -157,7 +157,9 @@ type Context struct {
 // nothing more; and nothing kept is let go: a Parser that keeps a
 // catalogue's messages resolves each faster, and one that meets only texts
 // it never meets again holds that megabyte for as long as it is reachable.
-// The zero Parser keeps nothing.
+// A Parser whose Intl is an IntlShared also keeps, for each of the six
+// modifiers of the Intl level, the options its ModifierDefaults compose,
+// once it first asks with them. The zero Parser keeps nothing.
 type Parser struct {
 	custom         map[string]Modifier
 	defaults       map[string]map[string]any
@@ -165,6 +167,7 @@ type Parser struct {
 	ignoreWrappers bool
 	intl           Intl
 	records        *records
+	shared         *sharedCompositions
 }
 
 // New returns a Parser configured by options.
@@ -174,6 +177,10 @@ func New(options Options) *Parser {
 		ignoreWrappers: options.IgnoreWrappers,
 		intl:           options.Intl,
 		records:        newRecords(),
+	}
+
+	if sharesOptions(options.Intl) {
+		p.shared = &sharedCompositions{}
 	}
 
 	for name, m := range options.CustomModifiers {
