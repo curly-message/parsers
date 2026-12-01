@@ -20,6 +20,14 @@
   read limit refused, in an option whose own text is past that length,
   reported `output-limit` as well as `read-limit`; it reports `read-limit`
   alone.
+* **A parser's `modifierDefaults` are composed once for the parser**, where
+  each resolution composed them again for each modifier name it met: the
+  props a placeholder is handed where nothing but the defaults configures
+  its modifier are the same `Props` in every resolution, kept beside the
+  parser for as long as it lives. Defaults of `stdClass`, or holding one or
+  a reference under a name, may change after the parser is built and are
+  composed for each resolution as before. What is kept is what the parser
+  holds, composed; a parser gains no property.
 * **The key a kept Intl formatter is found under is spelled once**, by
   `serialize`, for each placeholder an Intl modifier formats, where two
   passes of `var_export` spelled it part by part. What is kept, and for how
