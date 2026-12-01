@@ -15,10 +15,14 @@ namespace CurlyMessage\Internal\Intl;
  */
 final readonly class PluralRules
 {
-    /** @param array<string, PluralRule> $rules every category's rule but `other`, in the order ICU asks them */
+    /**
+     * @param array<string, PluralRule> $rules every category's rule but `other`, in the order ICU asks them
+     * @param \NumberFormatter|null $shown what shows a number with the digits the rounding settles, where the number does not decide them
+     */
     private function __construct(
         private Rounding $rounding,
         private array $rules,
+        private ?\NumberFormatter $shown,
     ) {}
 
     /**
@@ -29,14 +33,13 @@ final readonly class PluralRules
         $type = EcmaOptions::string($options, 'type', ['cardinal', 'ordinal'], 'cardinal');
         $rounding = Rounding::read($options, 0, 3);
 
-        return new self($rounding, self::rules($tag->base, $type));
+        return new self($rounding, self::rules($tag->base, $type), $rounding->isSettled() ? Digits::formatter($rounding) : null);
     }
 
     /** The category the number is in. */
     public function select(int|float $number): string
     {
-        $rounding = $this->rounding->isSettled() ? $this->rounding : $this->rounding->settled($number);
-        [$integer, $fraction] = Digits::parts(Digits::shown($number, $rounding));
+        [$integer, $fraction] = Digits::parts($this->shown === null ? Digits::shown($number, $this->rounding->settled($number)) : Digits::written($this->shown, $number));
 
         foreach ($this->rules as $category => $rule) {
             if ($rule->holds($integer, $fraction)) {

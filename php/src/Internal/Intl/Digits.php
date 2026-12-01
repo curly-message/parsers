@@ -18,6 +18,11 @@ final class Digits
     /** @var array<int, \NumberFormatter> */
     private static array $formatters = [];
 
+    private const SETTLED = 16;
+
+    /** @var array<string, \NumberFormatter> by the digits each shows */
+    private static array $settled = [];
+
     /**
      * The shown digits, signed, such as `-1.50`. A percentage is shown as
      * ICU scales it, in decimal, which multiplying the number first would
@@ -35,6 +40,51 @@ final class Digits
 
         $formatter = self::$formatters[$style];
         $rounding->apply($formatter);
+
+        return self::written($formatter, $number);
+    }
+
+    /**
+     * A formatter that shows a number with these digits and no other, in
+     * decimal: one the rounding is told once, rather than each time a
+     * number is shown. A settled rounding only. Kept as the shared ones
+     * are, by the digits alone, for as many roundings as `SETTLED`, the
+     * oldest making room.
+     */
+    public static function formatter(Rounding $rounding): \NumberFormatter
+    {
+        // Each property read by its name: a table of them, as
+        // `get_object_vars` builds, would stay with the rounding.
+        $key = serialize([
+            $rounding->minimumIntegerDigits,
+            $rounding->type,
+            $rounding->minimumFractionDigits,
+            $rounding->maximumFractionDigits,
+            $rounding->minimumSignificantDigits,
+            $rounding->maximumSignificantDigits,
+            $rounding->increment,
+            $rounding->mode,
+            $rounding->stripIfInteger,
+        ]);
+
+        if (isset(self::$settled[$key])) {
+            return self::$settled[$key];
+        }
+
+        if (count(self::$settled) >= self::SETTLED) {
+            unset(self::$settled[array_key_first(self::$settled)]);
+        }
+
+        $formatter = new \NumberFormatter('en@numbers=latn', \NumberFormatter::DECIMAL);
+        $formatter->setAttribute(\NumberFormatter::GROUPING_USED, 0);
+        $rounding->apply($formatter);
+
+        return self::$settled[$key] = $formatter;
+    }
+
+    /** The digits `$formatter` shows the number with, as `shown` writes them. */
+    public static function written(\NumberFormatter $formatter, int|float $number): string
+    {
         $written = $formatter->format($number);
 
         if (!is_string($written)) {
@@ -100,5 +150,6 @@ final class Digits
     public static function clear(): void
     {
         self::$formatters = [];
+        self::$settled = [];
     }
 }
