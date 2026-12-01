@@ -95,4 +95,10 @@ final class Digits
 
         return [$integer === '' ? '0' : $integer, $fraction];
     }
+
+    /** Lets go of every formatter kept, for the tests. @internal */
+    public static function clear(): void
+    {
+        self::$formatters = [];
+    }
 }

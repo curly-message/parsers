@@ -6,6 +6,7 @@ namespace CurlyMessage\Tests\Unit;
 
 use CurlyMessage\Internal\Intl\Api;
 use CurlyMessage\Internal\Intl\Cache;
+use CurlyMessage\Internal\Intl\Digits;
 use CurlyMessage\Internal\Intl\Request;
 use CurlyMessage\Internal\Requests;
 use CurlyMessage\ModifierInput;
@@ -291,6 +292,105 @@ final class IntlTest extends TestCase
         self::assertSame('nd', $parser->resolve('{{n:ordinal; one:st; two:nd; few:rd; other:th}}', ['n' => 22], locale: 'en'));
         self::assertSame('two', $this->requests[2]->category);
         self::assertSame('OTHER', $parser->resolve('{{n:plural; one:ONE; other:OTHER}}', ['n' => 21], locale: 'en'));
+    }
+
+    // A request that rounds to an increment changes nothing a later one that
+    // rounds to significant digits selects. Stripping an integer's zeros
+    // leaves each rounding to the number, so both read the digits the
+    // shared formatter shows.
+    public function testSelectsBySignificantDigitsAfterAnIncrement(): void
+    {
+        $parser = new Parser();
+        $message = '{{n:plural; one:ONE; many:MANY; other:OTHER}}';
+        $significant = ['plural' => ['maximumSignificantDigits' => 3, 'trailingZeroDisplay' => 'stripIfInteger']];
+        $increment = ['plural' => ['roundingIncrement' => 5, 'minimumFractionDigits' => 2, 'maximumFractionDigits' => 2, 'trailingZeroDisplay' => 'stripIfInteger']];
+
+        self::assertSame('ONE', $parser->resolve($message, ['n' => 1.0001], $significant, 'cs'));
+        self::assertSame('MANY', $parser->resolve($message, ['n' => 1.234], $increment, 'cs'));
+        self::assertSame('ONE', $parser->resolve($message, ['n' => 1.0001], $significant, 'cs'));
+    }
+
+    // What a selection reads of the digits it shows is the same whichever
+    // roundings were asked for before it in the process.
+    public function testSelectsByTheDigitsOfEachRoundingWhateverCameBefore(): void
+    {
+        $message = '{{n:plural; one:ONE; few:FEW; many:MANY; other:OTHER}}';
+        $roundings = [
+            [],
+            ['minimumFractionDigits' => 2],
+            ['maximumFractionDigits' => 0],
+            ['minimumFractionDigits' => 1, 'maximumFractionDigits' => 3, 'roundingMode' => 'floor'],
+            ['roundingIncrement' => 5, 'minimumFractionDigits' => 2, 'maximumFractionDigits' => 2],
+            ['roundingIncrement' => 25, 'minimumFractionDigits' => 1, 'maximumFractionDigits' => 1, 'roundingMode' => 'ceil'],
+            ['maximumSignificantDigits' => 3],
+            ['minimumSignificantDigits' => 4, 'roundingMode' => 'trunc'],
+            ['minimumIntegerDigits' => 3, 'maximumFractionDigits' => 1],
+            ['maximumSignificantDigits' => 2, 'maximumFractionDigits' => 2, 'roundingPriority' => 'lessPrecision'],
+            ['minimumFractionDigits' => 2, 'trailingZeroDisplay' => 'stripIfInteger'],
+            ['roundingIncrement' => 5, 'minimumFractionDigits' => 2, 'maximumFractionDigits' => 2, 'trailingZeroDisplay' => 'stripIfInteger'],
+            ['maximumSignificantDigits' => 3, 'trailingZeroDisplay' => 'stripIfInteger'],
+        ];
+        $numbers = [0, 1, 1.0001, 1.25, 1.5, 2.375, 4.99, 0.005, 1234.5678, 21, -3.14159];
+        $asked = [];
+
+        foreach (['cs', 'en'] as $locale) {
+            foreach ($roundings as $rounding) {
+                foreach ($numbers as $number) {
+                    $asked[] = [$locale, $rounding, $number];
+                }
+            }
+        }
+
+        $fresh = [];
+
+        foreach ($asked as [$locale, $rounding, $number]) {
+            Cache::clear();
+            Digits::clear();
+            $fresh[] = (new Parser())->resolve($message, ['n' => $number], ['plural' => $rounding], $locale);
+        }
+
+        $parser = new Parser();
+        $selected = [];
+
+        foreach ([$asked, array_reverse($asked)] as $order) {
+            Cache::clear();
+            $kept = [];
+
+            foreach ($order as $index => [$locale, $rounding, $number]) {
+                $kept[$index] = $parser->resolve($message, ['n' => $number], ['plural' => $rounding], $locale);
+            }
+
+            $selected[] = $order === $asked ? $kept : array_reverse($kept);
+        }
+
+        self::assertContains('MANY', $fresh);
+        self::assertSame($fresh, $selected[0]);
+        self::assertSame($fresh, $selected[1]);
+    }
+
+    // `number` and `currency` weigh significant digits against fraction
+    // digits, and decide whether an integer's zeros are stripped, by the
+    // digits the same shared formatter shows, which a selection that
+    // rounded to an increment changes nothing of.
+    public function testFormatsByTheDigitsOfEachRoundingAfterAnIncrement(): void
+    {
+        $parser = new Parser();
+        $formatted = [
+            ['{{n:number}}', 0.04, ['number' => ['maximumSignificantDigits' => 1, 'maximumFractionDigits' => 1, 'roundingPriority' => 'lessPrecision']], '0'],
+            ['{{n:number}}', 1.2, ['number' => ['minimumSignificantDigits' => 3, 'maximumSignificantDigits' => 3, 'trailingZeroDisplay' => 'stripIfInteger']], '1.20'],
+            ['{{n:currency}}', 0.04, ['currency' => ['currency' => 'EUR', 'maximumSignificantDigits' => 1, 'maximumFractionDigits' => 1, 'roundingPriority' => 'lessPrecision']], "\u{20AC}0.0"],
+            ['{{n:currency}}', 1.2, ['currency' => ['currency' => 'EUR', 'minimumSignificantDigits' => 3, 'maximumSignificantDigits' => 3, 'trailingZeroDisplay' => 'stripIfInteger']], "\u{20AC}1.20"],
+        ];
+
+        foreach ($formatted as [$message, $number, $props, $expected]) {
+            self::assertSame($expected, $parser->resolve($message, ['n' => $number], $props, 'en'));
+        }
+
+        self::assertSame('ONE', $parser->resolve('{{n:plural; one:ONE; other:OTHER}}', ['n' => 1.234], ['plural' => ['roundingIncrement' => 5, 'minimumFractionDigits' => 1, 'maximumFractionDigits' => 1, 'trailingZeroDisplay' => 'stripIfInteger']], 'en'));
+
+        foreach ($formatted as [$message, $number, $props, $expected]) {
+            self::assertSame($expected, $parser->resolve($message, ['n' => $number], $props, 'en'));
+        }
     }
 
     // The digits a wrapper holds under `number` lie over those every
