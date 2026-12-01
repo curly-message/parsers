@@ -2,6 +2,11 @@
 
 ### 1.0.2 (Unreleased)
 
+* **A placeholder that resolves to the empty string is never refused at
+  `MAX_TEXT_LENGTH`**, which an empty result carries no level past. One the
+  read limit refused, in an option whose own text is past that length,
+  reported `output-limit` as well as `read-limit`; it reports `read-limit`
+  alone.
 * **The key a kept Intl formatter is found under is spelled once**, by
   `serialize`, for each placeholder an Intl modifier formats, where two
   passes of `var_export` spelled it part by part. What is kept, and for how

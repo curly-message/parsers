@@ -161,9 +161,9 @@ final class Resolution
             // where the walk meets the message itself, once. The message's own
             // text is the caller's and always renders. A level below the
             // message holds what it places up to the longest text the parser
-            // writes.
+            // writes; an empty result carries it past nothing.
             if ($depth > 1) {
-                if (strlen($resolved) <= Parser::MAX_TEXT_LENGTH - strlen($out)) {
+                if ($resolved === '' || strlen($resolved) <= Parser::MAX_TEXT_LENGTH - strlen($out)) {
                     $out .= $resolved;
                 } else {
                     $this->report(ReportCode::OutputLimit, $open, $close, Parser::MAX_TEXT_LENGTH);

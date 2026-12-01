@@ -5,7 +5,9 @@ declare(strict_types=1);
 // Resolves a message whose placeholders each make and let go of a long text,
 // in the shape the argument names, or whose option places a text one byte
 // short of the longest the parser writes, then one byte more (`longest`) or
-// two (`past`), and writes what the resolution answered as JSON: the output
+// two (`past`), or whose option, past that length on its own text, reaches a
+// placeholder once the payload's reading passed its limit (`refused`), and
+// writes what the resolution answered as JSON: the output
 // where it is short, its length where it is not, and the code and limit of
 // each report. The caller sets the memory limit it is resolved under.
 
@@ -42,7 +44,8 @@ $output = match ($argv[1] ?? '') {
     'lists' => $parser->resolve(str_repeat('{{x:list; default:D;}}', 30), ['x' => 'a']),
     'longest' => $parser->resolve('{{x:length; a:{{x:longest}}{{x:one}}}}', ['x' => 'a']),
     'past' => $parser->resolve('{{x:length; a:{{x:longest}}{{x:two}}}}', ['x' => 'a']),
-    default => throw new RuntimeException('Name the shape: separate, texts, lists, longest or past.'),
+    'refused' => $parser->resolve('{{a; default:{{x}}bbbbbbbbbb{{q:zz}};}}after', ['x' => str_repeat('c', Parser::MAX_TEXT_LENGTH - 5)]),
+    default => throw new RuntimeException('Name the shape: separate, texts, lists, longest, past or refused.'),
 };
 
 echo json_encode(['output' => strlen($output) > 64 ? strlen($output) : $output, 'reports' => $reports]);
