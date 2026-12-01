@@ -108,6 +108,7 @@ pub(crate) fn refused_while_unwinding() {
 /// refusal made as they drop fails this call, which failed already, and never
 /// the one around it. The flag is the OS thread's, so where fibers that share
 /// it interleave, a refusal on one can fail another's call instead.
+#[inline]
 pub(crate) fn contained<T>(call: impl FnOnce() -> T) -> Option<T> {
     let outer = REFUSED_UNWINDING
         .try_with(|refused| refused.replace(false))

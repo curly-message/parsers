@@ -93,10 +93,7 @@ impl<'w> ModifierInput<'w> {
 
     /// The key of the option at `at`, escapes removed.
     pub fn option_key(&self, at: usize) -> Option<&str> {
-        self.placeholder
-            .options()
-            .get(at)
-            .map(|option| &*option.key)
+        self.walker.option_key(self.placeholder, at)
     }
 
     /// The value of the option at `at`, rendered on the first ask (section

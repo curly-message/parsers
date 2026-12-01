@@ -478,6 +478,71 @@ answers (section 13). In this crate it grows as follows:
   again at every `number`, `currency` and `plural` placeholder, since
   `plural` reads `number`'s digits. Converting text grows with its length.
 
+## What a parser keeps
+
+A `Parser` keeps a record of the messages it resolves often: where each
+placeholder of a message closes and what each declares, its key, its
+modifier, its options and its inline default, which the message's text
+settles alone. A later resolution of the same text reads them from the
+record instead of scanning and parsing the text again. Neither a payload,
+nor what an option renders to, nor a result is kept, so a message resolves
+to the same text, with the same reports, with a record as without.
+
+* The records of one parser are counted as holding 1 MiB at most
+  (1 048 576 bytes), each allocation counted a quarter above its size, or
+  32 bytes above where that is more, and the table that finds them and
+  the marks of the messages sighted, 64 KiB, counted with them.
+  `Hello, {{name}}!` is counted 300 bytes.
+* One record is counted as holding 4 KiB at most, which `{{name}}` written
+  28 times passes, and so does `{{gender; male:He; female:She}}` written 15
+  times. Such a message is read afresh each time it resolves, and the parser
+  marks it, by the hash of its text and for a table entry, so that it is not
+  read for a record twice. A message longer than 8 KiB is not looked up at
+  all, and neither is one that holds no `{{`.
+* Nothing kept is let go while the parser, or a clone of it, which shares
+  its records, is reachable. Once the megabyte is spent the parser keeps
+  nothing more, and a message it holds no record of resolves as before. A
+  program that resolves a catalogue makes one `Parser` and keeps it; one
+  that would hold no memory between resolutions makes a `Parser` for each.
+* One lookup in 16 a thread makes, at gaps it draws at random, is a sight
+  of its message. A parser keeps nothing of its first 16 sights and hashes
+  nothing before them, so one made for a few resolutions pays for no
+  record. After them a sight marks its message, in one of 32 768 places its
+  hash names and by 10 more bits of that hash, and a message sighted where
+  its own mark stands is read for a record and kept: a message is kept in
+  proportion to how often it is resolved, whatever the order messages
+  arrive in, and one resolved once is not read for a record, but where it
+  shares its place and those bits with another, about one sight in 30 000
+  of a stream of new messages. The marks are forgotten every 2 048 sights,
+  so a message is kept once it is sighted twice within some 32 000 lookups
+  of the parser with no other sighted at its place between the two.
+* A message the parser holds no record of costs a lookup a hash of its
+  text and a read of its place among the marks. It is looked for in the
+  table only where a message that is kept shares that place, and then in
+  the levels of the table the place names.
+* A thread counts the lookups that find no record and takes 8 from the
+  count for each that finds one. At 64 it looks up only the messages it
+  sights, one in 16, until one of them is found: a thread goes on looking
+  every message up for as long as one in nine is found, and a stream of
+  messages each new to the parser costs each resolution a counter of the
+  thread's and, one time in 16, the hash. The count and the gaps are the
+  thread's across the parsers it resolves with, so a thread that leaves a
+  parser it found nothing in, or a new one, passes over fewer than 32
+  lookups in the next before it looks a message up there.
+* A lookup takes no lock and writes to nothing the parser's threads share:
+  a record is written once and read as it stands, and what paces the
+  lookups is each thread's own. A sight, until the megabyte is spent, takes
+  the one lock of the parser where it is free, and where it is taken keeps
+  nothing of its message and does not wait; under it, it writes its mark,
+  bits of a word the threads read, or the record and the bit that names
+  its level, and the sight that finds the megabyte spent writes one flag.
+  After that a sight reads the flag and writes nothing.
+* A text is found by a hash keyed at random for each parser, in 16 slots
+  of each of at most five levels of the table, so no set of messages makes
+  a lookup long. The hash is a short one, a multiplication for every 8
+  bytes: texts made to share it share those 16 slots, and all they cost is
+  that some of them are not kept.
+
 ## Values
 
 A payload is an [`Object`]: its own entries, in the order they were first
@@ -650,9 +715,11 @@ with how rustc splits the crate.
   one message, without `intl` and with every Intl modifier and `timeStyle`
   used.
 * **Counts**, which a change must not grow: the allocations of resolving and
-  describing catalogue messages, the `Display` calls of a value many
-  placeholders read, the bytes of stack a level of nesting and a resolution
-  a modifier starts take, and the crates in the parser's dependency tree,
+  describing catalogue messages, and of resolving them once the parser
+  keeps them, the `Display` calls of a value many
+  placeholders read, the bytes of stack a level of nesting, a resolution
+  a modifier starts and one an option of an Intl request starts take, and
+  the crates in the parser's dependency tree,
   without features (the parser alone) and with `intl`. No public type
   computes over what a caller passes, so nothing costs a consumer's compiler
   more as their code grows; the dependency tree is what the crate adds to

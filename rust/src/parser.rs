@@ -6,6 +6,7 @@ use crate::convert::{Converted, Record, Txt};
 use crate::depth::{InProgress, ReentryLimit, contained, refused_while_unwinding};
 use crate::intl::Intl;
 use crate::modifier::Modifier;
+use crate::records::Records;
 use crate::report::Report;
 use crate::syntax::unescape;
 use crate::value::{Object, Value};
@@ -20,11 +21,15 @@ pub(crate) struct Config {
     pub(crate) modifiers: Modifiers,
     pub(crate) modifier_defaults: Option<Object>,
     pub(crate) intl: Option<Box<dyn Intl>>,
+    pub(crate) records: Records,
 }
 
 /// Resolves messages (section 5). It is cheap to clone and may be shared
-/// across threads: what it holds is its configuration, and every resolution
-/// keeps its own state.
+/// across threads: what it holds is its configuration and a bounded record
+/// of the messages it resolves often, which its clones share, and every
+/// resolution keeps its own state. A record holds where a message's
+/// placeholders close and what each declares, never a payload or a result,
+/// so a message resolves to the same text with one as without.
 #[derive(Clone)]
 pub struct Parser {
     config: Arc<Config>,
@@ -162,8 +167,10 @@ impl Parser {
             return unescaped(text, record);
         }
 
-        let walker = Walker::new(&self.config, &text, *context, record);
-        let output = walker.render(0, text.len(), 1);
+        let message: &str = &text;
+        let kept = self.config.records.of(message);
+        let walker = Walker::new(&self.config, message, *context, record, kept);
+        let output = walker.render(0, message.len(), 1);
 
         // The walk's record holds the last reference to what a modifier
         // answered with, so dropping it runs the host's code too.
@@ -267,6 +274,7 @@ impl ParserBuilder {
                 modifiers: self.modifiers,
                 modifier_defaults: self.modifier_defaults,
                 intl: self.intl,
+                records: Records::new(),
             }),
         }
     }

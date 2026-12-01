@@ -168,6 +168,58 @@ fn resolving(parser: Parser, message: String, payload: Object) -> Box<dyn FnMut(
     })
 }
 
+// A selection as a catalogue writes one, and a line of several values.
+const SELECT: &str = "{{gender; male:He; female:She; default:They}} replied.";
+
+fn ten() -> Object {
+    (0..10)
+        .map(|index| (format!("p{index}"), format!("v{index}")))
+        .collect()
+}
+
+// One iteration of a time row: resolving each of `messages` over the
+// catalogue's payload, in `en`, each with a suffix no earlier iteration
+// wrote, so that every text is new to the parser. The suffix is eight
+// letters written in place, which costs both sides of a comparison the same
+// few nanoseconds.
+fn fresh(parser: Parser, messages: &'static [&'static str]) -> Box<dyn FnMut()> {
+    let payload = catalogue_payload();
+    let mut texts: Vec<String> = messages.iter().map(|&message| message.to_owned()).collect();
+    let mut index = 0_u32;
+
+    Box::new(move || {
+        for (text, message) in texts.iter_mut().zip(messages) {
+            text.truncate(message.len());
+            text.extend((0..8).map(|digit| char::from(b'a' + (index >> (4 * digit) & 15) as u8)));
+            index += 1;
+
+            black_box(parser.resolve(
+                text.as_str(),
+                &Context::new().payload(&payload).locale("en"),
+            ));
+        }
+    })
+}
+
+// One iteration of a time row: four threads sharing one parser, each
+// resolving `message` 10 000 times.
+fn shared(message: &'static str) -> Box<dyn FnMut()> {
+    let parser = Parser::new();
+    let payload = catalogue_payload();
+
+    Box::new(move || {
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..10_000 {
+                        black_box(parser.resolve(message, &Context::new().payload(&payload)));
+                    }
+                });
+            }
+        });
+    })
+}
+
 fn describing(message: String) -> Box<dyn FnMut()> {
     Box::new(move || {
         black_box(cst(&message));
@@ -202,6 +254,38 @@ fn stack_mark() -> usize {
     let local = 0_u8;
 
     std::ptr::from_ref(black_box(&local)).addr()
+}
+
+// An option of an Intl modifier's request that describes itself by
+// resolving the message that reads it again, `levels` deep, and leaves a
+// mark of the stack at each.
+struct Requested {
+    marks: Arc<Mutex<Vec<usize>>>,
+    levels: usize,
+    resolution: Arc<Mutex<Option<(Parser, Object)>>>,
+}
+
+impl fmt::Display for Requested {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let level = {
+            let mut marks = self.marks.lock().unwrap();
+
+            marks.push(stack_mark());
+            marks.len()
+        };
+
+        if level < self.levels {
+            let (parser, props) = self.resolution.lock().unwrap().clone().unwrap();
+            let payload = Object::new().with("n", 0);
+
+            black_box(parser.resolve(
+                "{{n:number}}",
+                &Context::new().payload(&payload).props(&props).locale("en"),
+            ));
+        }
+
+        formatter.write_str("decimal")
+    }
 }
 
 // The bytes of stack each level takes, from the marks a modifier left at
@@ -273,6 +357,29 @@ const ROWS: &[Row] = &[
                     );
                 }
             })
+        }),
+    },
+    Row {
+        name: "allocations: resolving five catalogue messages a parser keeps",
+        measure: Measure::Count(|| {
+            let parser = intl_parser();
+            let payload = catalogue_payload();
+            let resolve = || {
+                for message in MESSAGES {
+                    black_box(
+                        parser.resolve(message, &Context::new().payload(&payload).locale("en")),
+                    );
+                }
+            };
+
+            // Enough resolutions that a parser which keeps messages keeps
+            // each of these, whichever it reads for a record and however
+            // far apart.
+            for _ in 0..1_024 {
+                resolve();
+            }
+
+            allocations(resolve)
         }),
     },
     Row {
@@ -408,6 +515,30 @@ const ROWS: &[Row] = &[
         }),
     },
     Row {
+        name: "stack bytes: per resolution an option of an Intl request starts",
+        measure: Measure::Count(|| {
+            let marks: Arc<Mutex<Vec<usize>>> = Arc::default();
+            let resolution: Arc<Mutex<Option<(Parser, Object)>>> = Arc::default();
+            let style = Value::host(Requested {
+                marks: Arc::clone(&marks),
+                levels: 6,
+                resolution: Arc::clone(&resolution),
+            });
+            let parser = intl_parser();
+            let props = Object::new().with("number", Object::new().with("style", style));
+            let payload = Object::new().with("n", 0);
+
+            *resolution.lock().unwrap() = Some((parser.clone(), props.clone()));
+            black_box(parser.resolve(
+                "{{n:number}}",
+                &Context::new().payload(&payload).props(&props).locale("en"),
+            ));
+            *resolution.lock().unwrap() = None;
+
+            per_level(&marks.lock().unwrap())
+        }),
+    },
+    Row {
         name: "stack bytes: per resolution a modifier starts",
         measure: Measure::Count(|| {
             let marks: Arc<Mutex<Vec<usize>>> = Arc::default();
@@ -480,6 +611,48 @@ const ROWS: &[Row] = &[
         measure: Measure::Time {
             batch: 100_000,
             setup: || resolving(Parser::new(), BARE.to_owned(), catalogue_payload()),
+        },
+    },
+    Row {
+        name: "resolve: a bare placeholder, each text new to the parser",
+        measure: Measure::Time {
+            batch: 100_000,
+            setup: || fresh(Parser::new(), &[BARE]),
+        },
+    },
+    Row {
+        name: "resolve: five catalogue messages, each text new to the parser",
+        measure: Measure::Time {
+            batch: 1_000,
+            setup: || fresh(intl_parser(), &MESSAGES),
+        },
+    },
+    Row {
+        name: "resolve: a selection among three options",
+        measure: Measure::Time {
+            batch: 100_000,
+            setup: || resolving(Parser::new(), SELECT.to_owned(), catalogue_payload()),
+        },
+    },
+    Row {
+        name: "resolve: 10 placeholders",
+        measure: Measure::Time {
+            batch: 10_000,
+            setup: || resolving(Parser::new(), flat(10), ten()),
+        },
+    },
+    Row {
+        name: "resolve: a bare placeholder 10 000 times on each of four threads sharing a parser",
+        measure: Measure::Time {
+            batch: 10,
+            setup: || shared(BARE),
+        },
+    },
+    Row {
+        name: "resolve: a selection 10 000 times on each of four threads sharing a parser",
+        measure: Measure::Time {
+            batch: 10,
+            setup: || shared(SELECT),
         },
     },
     Row {

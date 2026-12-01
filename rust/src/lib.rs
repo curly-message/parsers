@@ -18,6 +18,7 @@ mod modifier;
 mod number;
 mod parser;
 mod props;
+mod records;
 mod report;
 mod scan;
 mod syntax;

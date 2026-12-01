@@ -97,6 +97,11 @@ pub(crate) fn trimmed(text: &str, from: usize, to: usize) -> (usize, usize) {
 /// placeholder writes (section 6, note 5). A caller that passes no scanner
 /// divides by escapes alone: a key, a modifier name and an option key hold no
 /// placeholder (note 10).
+///
+/// Each call names its separator and whether it has a scanner, and the loop
+/// is written for both where it is inlined: standing apart, it tests them
+/// at every byte.
+#[inline(always)]
 pub(crate) fn find(
     text: &str,
     from: usize,
@@ -152,25 +157,70 @@ pub(crate) fn named(text: &str, from: usize, to: usize) -> Named<'_> {
     }
 }
 
+/// A name a placeholder declares: the span of the message that spells it, or
+/// its text where an escape sequence makes the two differ. It borrows
+/// nothing, so a parser can keep it past the message it was read from
+/// (`records`), and reads against any copy of that message's text.
+pub(crate) enum Name {
+    Span(usize, usize),
+    Unescaped(String),
+}
+
+impl Name {
+    /// What `named` read, without the borrow of the message.
+    pub(crate) fn of(named: Named<'_>) -> Self {
+        match named.name {
+            Cow::Borrowed(_) => Self::Span(named.start, named.end),
+            Cow::Owned(name) => Self::Unescaped(name),
+        }
+    }
+
+    /// The name, read from the text of the message that declares it.
+    pub(crate) fn read<'t>(&'t self, text: &'t str) -> &'t str {
+        match self {
+            Self::Span(start, end) => text.get(*start..*end).unwrap_or_default(),
+            Self::Unescaped(name) => name,
+        }
+    }
+
+    /// The bytes the name holds beside itself.
+    pub(crate) fn capacity(&self) -> usize {
+        match self {
+            Self::Span(..) => 0,
+            Self::Unescaped(name) => name.capacity(),
+        }
+    }
+}
+
 /// An option a placeholder declares, its value left as a span to render: a
 /// value is message text, and rendering it is work the modifier asks for
 /// rather than work reading the placeholder does (section 9.4).
-pub(crate) struct Segment<'m> {
-    pub(crate) key: Cow<'m, str>,
+pub(crate) struct Segment {
+    pub(crate) key: Name,
     pub(crate) value: (usize, usize),
 }
 
 /// What a placeholder declares (section 6): the key it names, the modifier it
-/// names, its options in source order and the default it states inline.
-pub(crate) struct Placeholder<'m> {
-    pub(crate) key: Option<Cow<'m, str>>,
-    pub(crate) modifier: Cow<'m, str>,
-    pub(crate) options: Vec<Segment<'m>>,
+/// names, its options in source order and the default it states inline. The
+/// key and the modifier are held as `N`: borrowing the message for the walk
+/// that reads them at once, or as a [`Name`] for a parser to keep.
+pub(crate) struct Placeholder<N = Name> {
+    pub(crate) key: Option<N>,
+    pub(crate) modifier: N,
+    pub(crate) options: Vec<Segment>,
     pub(crate) inline_default: Option<(usize, usize)>,
 }
 
-/// Reads the placeholder `scan` derived between `open` and `close`.
-pub(crate) fn placeholder<'m>(scan: &Scanner<'m>, open: usize, close: usize) -> Placeholder<'m> {
+/// Reads the placeholder `scan` derived between `open` and `close`, its key
+/// and its modifier each held as `name` makes of what was read. It is read
+/// in the walk's own frame, where what it returns is never built whole.
+#[inline(always)]
+pub(crate) fn placeholder<'m, N>(
+    scan: &Scanner<'m>,
+    open: usize,
+    close: usize,
+    name: impl Fn(Named<'m>) -> N,
+) -> Placeholder<N> {
     let text = scan.text();
     let from = open.saturating_add(2);
     let to = close.saturating_sub(2);
@@ -213,15 +263,15 @@ pub(crate) fn placeholder<'m>(scan: &Scanner<'m>, open: usize, close: usize) -> 
             inline_default.get_or_insert(value);
         } else {
             options.push(Segment {
-                key: option_key.name,
+                key: Name::of(option_key),
                 value,
             });
         }
     }
 
     Placeholder {
-        key: (key.start != key.end).then_some(key.name),
-        modifier: modifier.name,
+        key: (key.start != key.end).then(|| name(key)),
+        modifier: name(modifier),
         options,
         inline_default,
     }
