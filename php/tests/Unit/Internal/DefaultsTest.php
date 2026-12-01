@@ -172,5 +172,32 @@ final class DefaultsTest extends TestCase
         self::assertSame('1.00', $parser->resolve('{{n:number}}', ['n' => 1], null, 'en'));
         $defaults->number = ['minimumFractionDigits' => 1];
         self::assertSame('1.0', $parser->resolve('{{n:number}}', ['n' => 1], null, 'en'));
+        self::assertSame(0, Cache::asks());
+    }
+
+    // Locale data is kept for 64 locales, and so is what kept props asked
+    // in each.
+    #[RequiresPhpExtension('intl')]
+    public function testRecordsTheRequestsOfKeptPropsInAsManyLocalesAsLocaleDataIsKept(): void
+    {
+        $parser = new Parser([], ['number' => ['minimumFractionDigits' => 2]]);
+        $locales = [];
+
+        $available = \ResourceBundle::getLocales('');
+
+        foreach (is_array($available) ? $available : [] as $locale) {
+            if (count($locales) < 72 && is_string($locale) && !str_contains($locale, '@')) {
+                $locales[] = $locale;
+            }
+        }
+
+        self::assertCount(72, $locales);
+
+        foreach ($locales as $locale) {
+            $parser->resolve('{{n:number}}{{n:plural; other:x}}', ['n' => 1], null, $locale);
+        }
+
+        self::assertSame(2 * 64, Cache::asks());
+        self::assertSame('1.00', $parser->resolve('{{n:number}}', ['n' => 1], null, 'en'));
     }
 }

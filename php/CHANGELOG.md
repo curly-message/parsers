@@ -28,6 +28,14 @@
   a reference under a name, may change after the parser is built and are
   composed for each resolution as before. What is kept is what the parser
   holds, composed; a parser gains no property.
+* **An Intl modifier finds its formatter again without reading its props**
+  where they are a parser's `modifierDefaults` alone, which are kept beside
+  the parser: what each modifier asked for in a locale is recorded by the
+  key its formatter is kept under, for 64 locales, the oldest making room,
+  and nothing more is kept: about 1.3 KB for a modifier's first locale and
+  165 bytes for each further one, beside the parser for as long as it
+  lives, as the README's Memory section counts. A formatter the cache let
+  go is built again.
 * **The key a kept Intl formatter is found under is spelled once**, by
   `serialize`, for each placeholder an Intl modifier formats, where two
   passes of `var_export` spelled it part by part. What is kept, and for how
