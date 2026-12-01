@@ -326,7 +326,10 @@ the ECMA-402 properties it performs; those it cannot express in any request,
 which `Parser::unexpressible()` lists by name, and any other name the props
 hold are ignored and keep nothing more. A request whose locale, or the value of a property its
 facility reads, is longer than 64 bytes as it is written is built every time
-and not kept.
+and not kept. Where the props a placeholder is handed are a parser's
+`modifierDefaults` alone, kept as [Limits](#limits) says, the formatter each
+modifier asked for in a locale is found again without reading them, in 64
+locales for each modifier, the oldest making room.
 These live in static properties, so under PHP-FPM or mod_php they last one
 request, and each request pays for building the first formatter of each locale
 and kind it uses.
@@ -586,9 +589,14 @@ for what it resolves. What a resolution holds is bounded by its message, by
 grows with anything outside the call; beside it the process holds the records
 of [what is kept](#what-is-kept), a megabyte at most, which a host that sizes
 `memory_limit` closely counts in; and beside each parser that lives, its
-`modifierDefaults` composed as [Limits](#limits) says: about 2 KB beside
-what they hold for each name they configure that a placeholder has resolved
-through, which grows with the parsers a host keeps alive and goes with each.
+`modifierDefaults` composed as [Limits](#limits) says, and what each Intl
+modifier asked of them in each locale, as [Intl](#intl) says. Beside what
+they hold, that is about 3 KB for each modifier they configure that a
+placeholder has formatted through them in one locale, and about 165 bytes
+for each further locale, up to 64: about 13.5 KB for one modifier in 64
+locales, and about 86 KB for defaults that configure all six Intl modifiers,
+each formatted in 64. It grows with the parsers a host keeps alive, not with
+what they resolve, and goes with each parser.
 Within those bounds, these end a process
 at PHP's default `memory_limit` of 128M, measured on PHP 8.3 by
 [`tools/memory.php`](tools/memory.php) in the shape each row names, which it

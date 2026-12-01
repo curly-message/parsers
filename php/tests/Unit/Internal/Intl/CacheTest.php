@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CurlyMessage\Tests\Unit\Internal\Intl;
 
 use CurlyMessage\Internal\Intl\Cache;
+use CurlyMessage\Props;
 use PHPUnit\Framework\TestCase;
 
 final class CacheTest extends TestCase
@@ -63,5 +64,34 @@ final class CacheTest extends TestCase
         self::assertNull(Cache::key('NumberFormat', 'en', ['style' => $longest . 'x']));
         self::assertNull(Cache::key('NumberFormat', 'en', ['style' => ['percent']]));
         self::assertNull(Cache::key('NumberFormat', 'en', ['style' => new \stdClass()]));
+    }
+
+    // A locale asked again, once its formatter made room for others, is
+    // recorded where it was and makes no other locale give up its place;
+    // a locale asked for the first time makes the first recorded do so.
+    public function testRecordsALocaleAskedAgainWithoutDroppingAnother(): void
+    {
+        Cache::clear();
+        $props = new Props();
+
+        for ($at = 0; $at < 64; $at += 1) {
+            Cache::formatter("k{$at}", static fn(): string => 'built');
+            Cache::ask($props, 'number', "l{$at}", "k{$at}");
+        }
+
+        Cache::ask($props, 'number', 'l10', 'k10');
+
+        self::assertSame(64, Cache::asks());
+        self::assertNotNull(Cache::asked($props, 'number', 'l0'));
+        self::assertNotNull(Cache::asked($props, 'number', 'l10'));
+
+        Cache::formatter('k64', static fn(): string => 'built');
+        Cache::ask($props, 'number', 'l64', 'k64');
+
+        self::assertSame(64, Cache::asks());
+        self::assertNull(Cache::asked($props, 'number', 'l0'));
+        self::assertNotNull(Cache::asked($props, 'number', 'l1'));
+        self::assertNotNull(Cache::asked($props, 'number', 'l64'));
+        Cache::clear();
     }
 }

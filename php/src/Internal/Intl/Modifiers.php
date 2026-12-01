@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CurlyMessage\Internal\Intl;
 
 use CurlyMessage\Internal\Comparisons;
+use CurlyMessage\Internal\Defaults;
 use CurlyMessage\ModifierInput;
 use CurlyMessage\Props;
 use CurlyMessage\ReportCode;
@@ -86,7 +87,7 @@ final class Modifiers
     {
         $number = self::formattable($input->value);
 
-        return self::ask(Api::NumberFormat, $locale, new Options($input->props, self::shownDigits($input->props, $numbers)), $number, $observe, $numbers);
+        return self::ask(Api::NumberFormat, $locale, new Options($input->props, self::shownDigits($input->props, $numbers)), $number, $observe, $numbers, $input->props, 'number');
     }
 
     /** @param (\Closure(Request): void)|null $observe */
@@ -100,7 +101,7 @@ final class Modifiers
             throw new \ValueError('The value is not a date');
         }
 
-        return self::ask(Api::DateTimeFormat, $locale, new Options($input->props), $instant, $observe, $numbers);
+        return self::ask(Api::DateTimeFormat, $locale, new Options($input->props), $instant, $observe, $numbers, $input->props, 'date');
     }
 
     /** @param (\Closure(Request): void)|null $observe */
@@ -117,7 +118,7 @@ final class Modifiers
 
         // The style is what the modifier is rather than a property it
         // layers, so it is pinned over every layer.
-        return self::ask(Api::NumberFormat, $locale, new Options($props, ['style' => 'currency'], ['ratio' => true]), $product, $observe, $numbers);
+        return self::ask(Api::NumberFormat, $locale, new Options($props, ['style' => 'currency'], ['ratio' => true]), $product, $observe, $numbers, $props, 'currency');
     }
 
     /**
@@ -152,7 +153,7 @@ final class Modifiers
             throw new \ValueError('The format names no rung of the ladder');
         }
 
-        return self::ask(Api::RelativeTimeFormat, $locale, new Options($props, ['numeric' => $numeric], ['format' => true]), self::climbed($milliseconds, $format), $observe, $numbers);
+        return self::ask(Api::RelativeTimeFormat, $locale, new Options($props, ['numeric' => $numeric], ['format' => true]), self::climbed($milliseconds, $format), $observe, $numbers, $props, 'ago');
     }
 
     /**
@@ -256,7 +257,7 @@ final class Modifiers
         }
 
         $shown = $type === 'cardinal' ? self::shownDigits($input->props, $numbers) : [];
-        $category = self::ask(Api::PluralRules, $locale, new Options($input->props, ['type' => $type] + $shown), $number, $observe, $numbers);
+        $category = self::ask(Api::PluralRules, $locale, new Options($input->props, ['type' => $type] + $shown), $number, $observe, $numbers, $input->props, $type === 'cardinal' ? 'plural' : 'ordinal');
 
         foreach ($input->options as $option) {
             if ($option->key === $category) {
@@ -298,14 +299,17 @@ final class Modifiers
     /**
      * The facility's answer to one request, observed once it answered or
      * refused, where anything observes; the refusal goes on to the modifier.
+     * The options are read from `$props` alone, by what the modifier `$as`
+     * pins over them, so props kept beside their parser find the facility
+     * they asked for before.
      *
      * @param int|float|array{int|float, string} $request
      * @param (\Closure(Request): void)|null $observe
      */
-    private static function ask(Api $api, string $locale, Options $options, int|float|array $request, ?\Closure $observe, Numbers $numbers): string
+    private static function ask(Api $api, string $locale, Options $options, int|float|array $request, ?\Closure $observe, Numbers $numbers, Props $props, string $as): string
     {
         try {
-            $answer = Facility::perform($api, $locale, $options, $request, $numbers);
+            $answer = Facility::perform($api, $locale, $options, $request, $numbers, Defaults::isKept($props) ? $props : null, $as);
         } catch (\Throwable $refusal) {
             if ($observe !== null) {
                 $observe(new Request($api, $options, $request));

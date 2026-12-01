@@ -4,12 +4,19 @@ declare(strict_types=1);
 
 namespace CurlyMessage\Internal\Intl;
 
+use CurlyMessage\Props;
+
 /**
  * What the facilities build once and use again: formatters by the request
  * that built them, and what ICU's data says of a locale. Each table is
  * bounded and drops its oldest entry first, and a key longer than a locale
  * or an option is ever written builds its value without keeping it, so what
  * a process holds is bounded by these numbers rather than by its payloads.
+ * Beside them, the key each request was kept under is recorded by the props
+ * it was made with, for as long as those props live; props kept beside a
+ * parser live as long as it does, so that record is bounded by the parsers
+ * the host keeps alive: about 1.3 KB for the first locale a modifier asks
+ * in, and 165 bytes for each of up to 63 more.
  *
  * @internal
  */
@@ -26,6 +33,16 @@ final class Cache
 
     /** @var array<string, array<string, mixed>> */
     private static array $locales = [];
+
+    /**
+     * The key each request of a modifier was kept under, by the props it
+     * was made with, the modifier's name and the locale: props kept beside
+     * their parser stand for the same properties every time, so what they
+     * ask of a facility in a locale is spelled once.
+     *
+     * @var \WeakMap<Props, array<string, array<string, string>>>|null
+     */
+    private static ?\WeakMap $asked = null;
 
     /**
      * The value built for `$key`, built now where none is kept. A null key
@@ -57,6 +74,40 @@ final class Cache
         self::$formatters[$key] = $built;
 
         return $built;
+    }
+
+    /**
+     * The formatter the request `$as` made in `$locale` with `$props` was
+     * kept under, where it is still kept.
+     */
+    public static function asked(Props $props, string $as, string $locale): mixed
+    {
+        $key = self::$asked === null ? null : self::$asked[$props][$as][$locale] ?? null;
+
+        return $key === null ? null : self::$formatters[$key] ?? null;
+    }
+
+    /**
+     * Records that the request `$as` made in `$locale` with `$props` is kept
+     * under `$key`. Each modifier keeps as many locales for the props as
+     * locale data is kept for, and the first recorded makes room for a
+     * locale not yet recorded; one recorded again keeps its place.
+     */
+    public static function ask(Props $props, string $as, string $locale, string $key): void
+    {
+        $asked = self::$asked ??= new \WeakMap();
+        $kept = $asked[$props] ?? [];
+        $locales = $kept[$as] ?? [];
+
+        if (!isset($locales[$locale]) && count($locales) >= self::LOCALES) {
+            // Sliced rather than unset, so the table stays as large as it
+            // holds: an append after an unset doubles it.
+            $locales = array_slice($locales, 1, null, true);
+        }
+
+        $locales[$locale] = $key;
+        $kept[$as] = $locales;
+        $asked[$props] = $kept;
     }
 
     /**
@@ -106,6 +157,19 @@ final class Cache
     {
         self::$formatters = [];
         self::$locales = [];
+        self::$asked = null;
+    }
+
+    /** How many requests are recorded by the props they were made with, for the tests. @internal */
+    public static function asks(): int
+    {
+        $asks = 0;
+
+        foreach (self::$asked ?? [] as $kept) {
+            $asks += array_sum(array_map(count(...), $kept));
+        }
+
+        return $asks;
     }
 
     /** How many values are kept, for the tests. @internal */
