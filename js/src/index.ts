@@ -1041,8 +1041,9 @@ export const createParser: Parser.FullFactory = (parserOptions) => {
   let oldest = 0;
   let keptCharacters = 0;
 
-  const structureOf = (source: string) => {
-    if (source.length > KEPT_LENGTH || (!source.includes('{{') && !source.includes('\\'))) return structure(source);
+  // A text that holds `{{` or a backslash, read through what is kept.
+  const keptOf = (source: string) => {
+    if (source.length > KEPT_LENGTH) return structure(source);
 
     const known = kept.get(source);
 
@@ -1088,10 +1089,18 @@ export const createParser: Parser.FullFactory = (parserOptions) => {
   // wrote, and nothing behind it is read on its account. The conversion is
   // the resolution's own, so a payload value that is the message converts
   // once.
+  //
+  // Text converts to itself, and a call has returned a text that holds
+  // neither `{{` nor a backslash before it asks for its structure, so text is
+  // looked up as it is.
   const messageStructure = (message: Parser.Value, recorded: Recorded) => {
+    if (typeof message === 'string') return keptOf(message);
+
     const value = text(message, recorded);
 
-    return value === undefined ? undefined : structureOf(value);
+    if (value === undefined) return undefined;
+
+    return !value.includes('{{') && !value.includes('\\') ? structure(value) : keptOf(value);
   };
 
   return {
