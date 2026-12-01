@@ -152,6 +152,8 @@ final readonly class Rounding
             $formatter->setAttribute(\NumberFormatter::SIGNIFICANT_DIGITS_USED, 1);
             $formatter->setAttribute(\NumberFormatter::MAX_SIGNIFICANT_DIGITS, $this->maximumSignificantDigits);
             $formatter->setAttribute(\NumberFormatter::MIN_SIGNIFICANT_DIGITS, $this->minimumSignificantDigits);
+            // ICU applies an increment over significant digits as well.
+            $formatter->setAttribute(\NumberFormatter::ROUNDING_INCREMENT, 0);
 
             return;
         }

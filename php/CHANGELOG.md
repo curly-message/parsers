@@ -2,6 +2,19 @@
 
 ### 1.0.2 (Unreleased)
 
+* **`plural`, `number` and `currency` round by significant digits whatever
+  was asked before them.** The formatter that shows the digits a selection
+  reads, and that `number` and `currency` weigh one rounding against
+  another by, is shared, and a request that rounded to an increment kept it
+  for a later request of significant digits, in 1.0.0 and 1.0.1:
+  `{{n:plural; one:a; many:b; other:c}}` of `1.0001` in `cs` with
+  `maximumSignificantDigits: 3` selected `b` after a selection that rounded
+  to an increment (`roundingIncrement: 5` over two fraction digits), and
+  selects `a`; `{{n:number}}` of `0.04` in `en` with
+  `roundingPriority: 'lessPrecision'` over `maximumSignificantDigits: 1`
+  and `maximumFractionDigits: 1` wrote `0.04`, and writes `0`; and with
+  `trailingZeroDisplay: 'stripIfInteger'` over three significant digits,
+  `1.2` wrote `1.2`, and writes `1.20`, as each does in a fresh process.
 * **A placeholder that resolves to the empty string is never refused at
   `MAX_TEXT_LENGTH`**, which an empty result carries no level past. One the
   read limit refused, in an option whose own text is past that length,
