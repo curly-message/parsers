@@ -66,6 +66,12 @@
   `findIndex` or `indexOf` now does. What a message resolves to, what it
   reads of the payload and what it reports do not change.
 
+* **A message written as text resolves again in less time.** A string is
+  looked up among the messages a parser keeps as it is, without converting
+  it or searching it a second time for `{{` and a backslash. A message of
+  another type converts and is searched as before. What a message resolves
+  to, what it reads of the payload and what it reports do not change.
+
 ## 3.2.2
 
 * **`eq`'s table of option keys lives with the placeholder it describes.**
