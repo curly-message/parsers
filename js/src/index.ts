@@ -228,6 +228,20 @@ const ownSlice = (layers: any[], name: string, onRaise?: () => void) => layers.r
   return isLayer(to) ? mergeLayer(from, to, onRaise) : from;
 }, Object.create(null));
 
+// What composing a layer's slice under one name reads, read without composing
+// it, for a modifier handed nothing composed: every entry is read in the order
+// `ownSlice` reads it, so a getter or a proxy among the layers sees what it
+// would, and a refusal reports as it would.
+const readSlice = (layer: any, name: string, onRaise: () => void) => {
+  const to = isLayer(layer) ? ownValue(layer, name, onRaise) : undefined;
+
+  if (!isLayer(to)) return;
+
+  const keys = ownKeys(to, onRaise);
+
+  for (let index = 0; index < keys.length; index += 1) ownValue(to, keys[index], onRaise);
+};
+
 // The names this format defines as selections — the comparisons and the plural
 // selections — typed off the registry so a name that stops being a built-in
 // stops compiling here. A message that writes one has asked for a selection
@@ -692,6 +706,24 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
         raised();
       };
       const wrapperProps = ownValue(wrapper, 'props', propsRaised);
+
+      // The format's own `eq` reads no props, and is handed none, so what
+      // configures it is read and nothing is composed of it.
+      if (modifier === defaultModifiers.eq) {
+        readSlice(modifierDefaults, modifierName, propsRaised);
+        readSlice(props, modifierName, propsRaised);
+        readSlice(wrapperProps, modifierName, propsRaised);
+
+        current = placeholder;
+
+        const index = equalOf(placeholder, valueText);
+        const answer = index < 0 ? defaultText() : plainText(source, scanOf, segments[index].value) ?? render(segments[index].value, depth + 1);
+
+        current = around;
+
+        return answer;
+      }
+
       // Where no layer is one, nothing configures any modifier, and the
       // composition is the empty one there is nothing to read for.
       const layers = isLayer(modifierDefaults) || isLayer(props) || isLayer(wrapperProps) ? [modifierDefaults, props, wrapperProps] : undefined;
@@ -723,10 +755,10 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       // the read the call would make of it.
       const categories = modifier === defaultModifiers.plural || modifier === defaultModifiers.ordinal ? categorized.get(modifier) : undefined;
 
-      if (categories || modifier === defaultModifiers.eq) {
+      if (categories) {
         current = placeholder;
 
-        const index = categories ? categories(valueText, segments, modifierProps, locale, exactOf(placeholder)) : equalOf(placeholder, valueText);
+        const index = categories(valueText, segments, modifierProps, locale, exactOf(placeholder));
         const answer = index < 0 ? defaultText() : plainText(source, scanOf, segments[index].value) ?? render(segments[index].value, depth + 1);
 
         current = around;
