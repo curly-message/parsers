@@ -326,10 +326,14 @@ the ECMA-402 properties it performs; those it cannot express in any request,
 which `Parser::unexpressible()` lists by name, and any other name the props
 hold are ignored and keep nothing more. A request whose locale, or the value of a property its
 facility reads, is longer than 64 bytes as it is written is built every time
-and not kept. Where the props a placeholder is handed are a parser's
-`modifierDefaults` alone, kept as [Limits](#limits) says, the formatter each
-modifier asked for in a locale is found again without reading them, in 64
-locales for each modifier, the oldest making room.
+and not kept. Where a plural's properties settle the digits it selects by
+for every number, its rules hold a formatter that shows those digits,
+shared by the rules of every locale that settle the same; 16 are kept by
+their digits, the oldest making room. Where the props a placeholder is
+handed are a parser's `modifierDefaults` alone, kept as [Limits](#limits)
+says, the formatter each modifier asked for in a locale is found again
+without reading them, in 64 locales for each modifier, the oldest making
+room.
 These live in static properties, so under PHP-FPM or mod_php they last one
 request, and each request pays for building the first formatter of each locale
 and kind it uses.

@@ -36,6 +36,11 @@
   165 bytes for each further one, beside the parser for as long as it
   lives, as the README's Memory section counts. A formatter the cache let
   go is built again.
+* **`plural` keeps a formatter of its own for the digits it selects by**,
+  where its properties settle them for every number, in place of telling
+  the one formatter every request shares its digits on each selection.
+  Sixteen are kept by their digits, the oldest making room, and the rules
+  of every locale that settle the same share one.
 * **The key a kept Intl formatter is found under is spelled once**, by
   `serialize`, for each placeholder an Intl modifier formats, where two
   passes of `var_export` spelled it part by part. What is kept, and for how

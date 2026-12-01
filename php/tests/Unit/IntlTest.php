@@ -329,6 +329,7 @@ final class IntlTest extends TestCase
             ['minimumFractionDigits' => 2, 'trailingZeroDisplay' => 'stripIfInteger'],
             ['roundingIncrement' => 5, 'minimumFractionDigits' => 2, 'maximumFractionDigits' => 2, 'trailingZeroDisplay' => 'stripIfInteger'],
             ['maximumSignificantDigits' => 3, 'trailingZeroDisplay' => 'stripIfInteger'],
+            ...array_map(static fn(int $digits): array => ['maximumFractionDigits' => $digits, 'minimumIntegerDigits' => 2], range(0, 20)),
         ];
         $numbers = [0, 1, 1.0001, 1.25, 1.5, 2.375, 4.99, 0.005, 1234.5678, 21, -3.14159];
         $asked = [];
