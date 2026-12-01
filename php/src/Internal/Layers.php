@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace CurlyMessage\Internal;
 
+use CurlyMessage\Parser;
 use CurlyMessage\Props;
 use CurlyMessage\Undefined;
 
@@ -53,8 +54,14 @@ final class Layers
     /** @var array<array-key, array<string, Props>> */
     private array $handed = [];
 
-    /** @param list<mixed> $shared the layers of props every placeholder of the resolution shares, the lowest first */
-    public function __construct(private readonly array $shared = []) {}
+    /** What `$parser` keeps of the lowest shared layer, looked up once a placeholder asks; false where it keeps nothing. */
+    private Defaults|false|null $defaults = null;
+
+    /**
+     * @param list<mixed> $shared the layers of props every placeholder of the resolution shares, the lowest first
+     * @param Parser|null $parser the parser whose `modifierDefaults` the lowest of them is, which keeps what they compose to where they cannot change
+     */
+    public function __construct(private readonly array $shared = [], private readonly ?Parser $parser = null) {}
 
     public static function isContainer(mixed $value): bool
     {
@@ -227,7 +234,7 @@ final class Layers
     {
         // Most placeholders hold no wrapper, and nothing lies beneath.
         if ($own === null && $beneath === null) {
-            return $this->handed[$name][''] ??= Props::composed($this->lower($name, null, ''));
+            return $this->handed[$name][''] ??= $this->kept($name, null, '') ?? Props::composed($this->lower($name, null, ''));
         }
 
         $slice = $this->slice($own, $name);
@@ -235,7 +242,7 @@ final class Layers
         $variant = $beneath === null ? '' : $beneath[0] . "\0" . implode("\0", $beneath[1]);
 
         if ($slice === [] && $under === []) {
-            return $this->handed[$name][$variant] ??= Props::composed($this->lower($name, $beneath, $variant));
+            return $this->handed[$name][$variant] ??= $this->kept($name, $beneath, $variant) ?? Props::composed($this->lower($name, $beneath, $variant));
         }
 
         $layers = $this->lower($name, $beneath, $variant);
@@ -271,6 +278,33 @@ final class Layers
         $this->handed = [];
         $this->enumerated = null;
         Contained::release($held);
+    }
+
+    /**
+     * What the lowest shared layer composes to, as kept beside its parser,
+     * where no layer above it holds anything under `$name` or `$beneath`.
+     *
+     * @param array{string, list<string>}|null $beneath
+     */
+    private function kept(string $name, ?array $beneath, string $variant): ?Props
+    {
+        if ($this->parser === null) {
+            return null;
+        }
+
+        $defaults = $this->defaults ??= Defaults::of($this->parser, $this->shared[0] ?? []) ?? false;
+
+        if ($defaults === false) {
+            return null;
+        }
+
+        for ($at = count($this->shared) - 1; $at > 0; $at -= 1) {
+            if ($this->own($this->shared[$at], $name) !== Undefined::Value || ($beneath !== null && $this->own($this->shared[$at], $beneath[0]) !== Undefined::Value)) {
+                return null;
+            }
+        }
+
+        return $defaults->props($name, $beneath, $variant);
     }
 
     /**

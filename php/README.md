@@ -524,7 +524,13 @@ machine takes a few times as long.
 - **Props composed from their layers**: `modifierDefaults` and the call's
   `props` are composed once in a resolution for each modifier name, which
   grows with the properties they hold under that name. For 100 000
-  properties that is about 7 ms, the same for one placeholder as for 100. A
+  properties that is about 7 ms, the same for one placeholder as for 100.
+  Where the call's `props` hold nothing under that name, and
+  `modifierDefaults` is an array that holds no `stdClass` there and no
+  reference, which nothing can change once the parser is built, they are
+  composed once for the parser instead, and kept beside it for as long as it
+  lives: one composition for each name they configure, and one more for
+  `plural` with the digits it takes from `number`. A
   wrapper's own props are laid over them uncopied, and an Intl modifier reads
   only the properties its formatter reads, by name. So what a placeholder
   costs does not grow with what a wrapper holds: 100 placeholders over a
@@ -579,7 +585,11 @@ for what it resolves. What a resolution holds is bounded by its message, by
 `MAX_NESTING`, by `MAX_TEXT_LENGTH` and by the re-entry bound, and none of it
 grows with anything outside the call; beside it the process holds the records
 of [what is kept](#what-is-kept), a megabyte at most, which a host that sizes
-`memory_limit` closely counts in. Within those bounds, these end a process
+`memory_limit` closely counts in; and beside each parser that lives, its
+`modifierDefaults` composed as [Limits](#limits) says: about 2 KB beside
+what they hold for each name they configure that a placeholder has resolved
+through, which grows with the parsers a host keeps alive and goes with each.
+Within those bounds, these end a process
 at PHP's default `memory_limit` of 128M, measured on PHP 8.3 by
 [`tools/memory.php`](tools/memory.php) in the shape each row names, which it
 runs at another limit too. Another shape holds what its row says it holds, and

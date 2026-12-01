@@ -112,7 +112,8 @@ final class Resolution
         private readonly mixed $id,
         mixed $customModifiers,
         bool $referenced,
-        private readonly mixed $modifierDefaults,
+        mixed $modifierDefaults,
+        Parser $parser,
         private readonly ?\Closure $onReport,
         private readonly ?\Closure $onRequest,
         private readonly bool $recognizeWrappers,
@@ -120,7 +121,7 @@ final class Resolution
     ) {
         $this->record = Records::of($message);
         $this->scanner = new Scanner($message, $this->record === null ? [] : $this->record->verdicts);
-        $this->layers = new Layers([$modifierDefaults, $props]);
+        $this->layers = new Layers([$modifierDefaults, $props], $parser);
         $this->numbers = new Numbers();
 
         // Only a placeholder that names a modifier or declares an option

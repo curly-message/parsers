@@ -175,6 +175,7 @@ final class Parser
                 $this->customModifiers,
                 $this->referenced,
                 $this->modifierDefaults,
+                $this,
                 $this->onReport,
                 Requests::of($this),
                 $this->recognizeWrappers,
