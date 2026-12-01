@@ -162,6 +162,26 @@ describe('the text length', () => {
   it('a text of more escape sequences than an engine\'s array holds unescapes', () => {
     expect(resolved(`${'\\{'.repeat(70_000_000)}{{y}}`, { y: 'q' })).toEqual({ output: 70_000_001, reports: [] });
   }, 0);
+  // The scan records a verdict for every opening pair it is asked about, and
+  // each brace of a run opens one: a message of the length asks about more
+  // positions than an engine's `Map` holds (2^24 in V8).
+  it('a message of the length, each code unit opening a pair, resolves', () => {
+    expect(resolved(`${'{'.repeat(L - 6)} {{y}}`, { y: 'q' })).toEqual({ output: L - 4, reports: [] });
+  }, 0);
+  it('a message of more positions than a `Map` holds reads no verdict off the prototype', () => {
+    const proto = Object.prototype as any;
+    const message = `{{y}}${'{'.repeat(2 ** 24)} {{y}}`;
+
+    for (const [name, value] of [['0', 3], ['0', -1], ['1', 9]] as const) {
+      proto[name] = value;
+
+      try {
+        expect(resolved(message, { y: 'q' })).toEqual({ output: 2 ** 24 + 3, reports: [] });
+      } finally {
+        delete proto[name];
+      }
+    }
+  }, 0);
 });
 
 // `İ` (U+0130) is the one character whose lower case is longer than itself.
