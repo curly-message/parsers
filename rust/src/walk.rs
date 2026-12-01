@@ -8,6 +8,7 @@ use crate::formatting::{Asked, Conversions, Formatting};
 use crate::modifier::{Modifier, ModifierInput};
 use crate::parser::{Config, Context};
 use crate::props::{Layers, Props};
+use crate::records::Record as Kept;
 use crate::report::{Code, Report};
 use crate::scan::Scanner;
 use crate::syntax::{self, Segment, unescape};
@@ -82,7 +83,7 @@ pub(crate) struct Ph<'a> {
     // The name the modifier answers to, `eq` where the placeholder names
     // none: the name its props are composed under.
     name: Cow<'a, str>,
-    options: Vec<Segment<'a>>,
+    options: Options<'a>,
     // What a modifier's input has rendered of the options, and which of them
     // it is rendering.
     rendered: Vec<Rendered>,
@@ -97,6 +98,36 @@ pub(crate) struct Ph<'a> {
     default_in_progress: Cell<bool>,
     // How many of its option values and its default are being produced.
     producing: Cell<usize>,
+}
+
+// The options a placeholder declares: those read for this resolution, or
+// those of the record the parser keeps of the message, where it keeps one.
+// The two stand side by side, one of them empty, so that a placeholder is
+// moved and dropped as it was before a parser kept anything.
+struct Options<'a> {
+    read: Vec<Segment>,
+    kept: &'a [Segment],
+}
+
+impl std::ops::Deref for Options<'_> {
+    type Target = [Segment];
+
+    fn deref(&self) -> &[Segment] {
+        if self.kept.is_empty() {
+            &self.read
+        } else {
+            self.kept
+        }
+    }
+}
+
+// What a placeholder declares, as the walk reads it: from the message, or
+// from the record the parser keeps of it.
+struct Declared<'a> {
+    key: Option<Cow<'a, str>>,
+    modifier: Cow<'a, str>,
+    options: Options<'a>,
+    inline_default: Option<(usize, usize)>,
 }
 
 #[derive(Default)]
@@ -116,7 +147,7 @@ impl<'a> Ph<'a> {
         self.value_text.as_deref()
     }
 
-    pub(crate) fn options(&self) -> &[Segment<'a>] {
+    pub(crate) fn options(&self) -> &[Segment] {
         &self.options
     }
 }
@@ -170,10 +201,14 @@ impl<'a> Walker<'a> {
         message: &'a str,
         context: Context<'a>,
         record: Record,
+        kept: Option<&'a Kept>,
     ) -> Self {
         Self {
             config,
-            scan: Scanner::new(message),
+            scan: match kept {
+                Some(kept) => Scanner::kept(message, kept),
+                None => Scanner::new(message),
+            },
             payload: context.payload,
             props: context.props,
             locale: context.locale,
@@ -283,6 +318,37 @@ impl<'a> Walker<'a> {
         }
     }
 
+    // What a placeholder declares, off the record the parser keeps of the
+    // message or read from its text.
+    fn declared(&self, open: usize, close: usize) -> Declared<'a> {
+        let text = self.scan.text();
+
+        match self.scan.declared(open) {
+            Some(kept) => Declared {
+                key: kept.key.as_ref().map(|key| Cow::Borrowed(key.read(text))),
+                modifier: Cow::Borrowed(kept.modifier.read(text)),
+                options: Options {
+                    read: Vec::new(),
+                    kept: &kept.options,
+                },
+                inline_default: kept.inline_default,
+            },
+            None => {
+                let read = syntax::placeholder(&self.scan, open, close, |named| named.name);
+
+                Declared {
+                    key: read.key,
+                    modifier: read.modifier,
+                    options: Options {
+                        read: read.options,
+                        kept: &[],
+                    },
+                    inline_default: read.inline_default,
+                }
+            }
+        }
+    }
+
     // The steps of one placeholder, in the order their reports are observable.
     fn placeholder(&self, open: usize, close: usize, depth: usize) -> Step<'a> {
         // The budget is tested before this placeholder reads, so one that found
@@ -294,7 +360,7 @@ impl<'a> Walker<'a> {
             return Step::Settled(Outcome::Done(Txt::Borrowed("")));
         }
 
-        let declared = syntax::placeholder(&self.scan, open, close);
+        let declared = self.declared(open, close);
         let key = declared.key.as_deref();
         let entry = key.and_then(|key| self.payload?.get(key));
         // The payload's root `default` is the fallback itself, never
@@ -393,7 +459,7 @@ impl<'a> Walker<'a> {
         match modifier {
             Resolved::Builtin(builtin) => {
                 let value = ph.value_text.as_deref().unwrap_or_default();
-                let selected = builtin.select(value, &ph.options);
+                let selected = builtin.select(self.scan.text(), value, &ph.options);
                 let current = Current::format_defined();
                 let outcome = match selected {
                     Selected::Option(at) => self.option(ph, at),
@@ -434,6 +500,11 @@ impl<'a> Walker<'a> {
     // value, through its props' conversion and the facility's call, to the
     // end of what a selection selected; the chain a failure takes renders
     // after the call.
+    //
+    // A request and its answer are most of what one placeholder stands on
+    // the stack, so they stand in a frame of their own: a level of `render`
+    // that a host's modifier holds in progress does not carry them.
+    #[inline(never)]
     fn intl(&self, formatting: Formatting, ph: Ph<'a>) -> (Outcome<'a>, Option<Current>) {
         let Some(facility) = self.config.intl.as_deref() else {
             return (self.chain(ph), None);
@@ -445,7 +516,7 @@ impl<'a> Walker<'a> {
         };
         let current = Current::format_defined();
         let value = ph.value_text.as_deref().unwrap_or_default();
-        let input = match formatting.input(value, &ph.options) {
+        let input = match formatting.input(self.scan.text(), value, &ph.options) {
             Ok(input) => input,
             Err(Asked::Option(at)) => return (self.option(ph, at), Some(current)),
             Err(_) => {
@@ -471,7 +542,12 @@ impl<'a> Walker<'a> {
             Some(Ok(text)) => (Outcome::Done(Txt::Owned(text)), None),
             Some(Err(category)) => {
                 let category = category.as_str();
-                let outcome = match ph.options.iter().position(|option| option.key == category) {
+                let text = self.scan.text();
+                let selected = ph
+                    .options
+                    .iter()
+                    .position(|option| option.key.read(text) == category);
+                let outcome = match selected {
                     Some(at) => self.option(ph, at),
                     None => self.chain(ph),
                 };
@@ -675,6 +751,16 @@ impl<'a> Walker<'a> {
         'a: 'p,
     {
         [self.config.modifier_defaults.as_ref(), self.props, own]
+    }
+
+    /// The key of the option at `at`, escapes removed.
+    pub(crate) fn option_key<'p>(&self, ph: &'p Ph<'a>, at: usize) -> Option<&'p str>
+    where
+        'a: 'p,
+    {
+        ph.options
+            .get(at)
+            .map(|option| option.key.read(self.scan.text()))
     }
 
     pub(crate) fn locale(&self) -> Option<&'a str> {

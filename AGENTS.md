@@ -358,6 +358,7 @@ Map of `rust/`:
 | `src/intl.rs`, `src/formatting.rs` | the `Intl` interface the Intl modifiers delegate to, and the modifiers' requests |
 | `src/ecma.rs`, `src/icu.rs` | with `intl`: ECMA-402's reading of a request's options, and `IcuIntl`, with `UNEXPRESSIBLE` |
 | `src/report.rs` | `Report`, `Code`, `Origin` and the escaped excerpt |
+| `src/records.rs` | what a parser keeps of the messages it resolves often: the scan's verdicts and the declarations, within a budget of 1 MiB |
 | `tests/` | the suite, linked against the crate as a consumer links it; `tests/conformance/adapter.rs` is the adapter of section 14.3 |
 | `conformance/` | `curly-message-conformance`, `publish = false`: the runner of the set, the vendored release and Node's answers to its requests |
 | `bench/` | `curly-message-bench`, `publish = false`: the programs the rows run; `bench/rows.mjs`, `bench/prepare.sh`; `bench/harness.mjs` and `bench/check/` are the family's copies |
@@ -433,6 +434,21 @@ The rules of `js/` above hold here, in their Rust form:
   That is where the port falls short of section 13, which counts per thread
   of execution, and the README's Limits and the docs of `MAX_REENTRY` and
   `ReentryLimit` say so.
+- **What a parser keeps is written once and never let go.** The records of
+  `src/records.rs` stand in slots each written once, so a resolution borrows
+  one for as long as it borrows the parser, with no lock and no count, and a
+  lookup writes to nothing the parser's threads share: what paces the lookups
+  and the sights is each thread's own. A sight, one lookup in 16 until the
+  budget is spent, takes the parser's one lock where it is free and writes a
+  mark or a record; the one that finds the budget spent writes a
+  flag, and nothing shared is written after it. A record is paid for out of
+  1 MiB by no less than an allocator sets aside for it, and holds what the
+  message's text settles alone, never a payload, an option's rendering or a
+  result. The frame of `Walker::render` is what each level of a resolution in
+  progress stands on the stack, and the benchmark's stack rows gate it: the
+  request of an Intl modifier (`Walker::intl`) and a lookup of the records
+  (`Records::paced`) stand in frames of their own, and are not inlined into
+  it.
 - **A report carries message text, escaped.** `LINE_TERM` (`src/scan.rs`)
   plays its role in `js/`: the scanner and the report escaping both read it.
 - **The scan is a hand-written walk** that records each opening pair's

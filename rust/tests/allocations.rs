@@ -476,3 +476,92 @@ fn a_refusal_lets_go_of_the_text_written_before_it() {
         "still held after the refusal: {held}"
     );
 }
+
+// What paces the messages a parser keeps is the thread's, so what is kept is
+// counted on a thread that has resolved nothing.
+fn alone<T: Send>(run: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| scope.spawn(run).join().unwrap())
+}
+
+const SELECTION: &str = "{{gender; male:He; female:She; default:They}} replied to {{name}}.";
+
+// The most resolutions of one message, on a thread that resolved nothing
+// else, before a parser keeps it: the 16 sights it keeps nothing of, the one
+// that marks the message and the one that reads it, each at most 31
+// resolutions after the one before.
+const KEPT_FOR_SURE: usize = (16 + 2) * 31;
+
+#[test]
+fn a_message_resolved_again_is_neither_scanned_nor_parsed_again() {
+    alone(|| {
+        let parser = Parser::new();
+        let payload = Object::new().with("gender", "female").with("name", "Ada");
+        let context = Context::new().payload(&payload);
+        let (first, expected) = allocations(|| parser.resolve(SELECTION, &context));
+
+        for _ in 0..KEPT_FOR_SURE {
+            parser.resolve(SELECTION, &context);
+        }
+
+        for _ in 0..100 {
+            let (again, output) = allocations(|| parser.resolve(SELECTION, &context));
+
+            assert_eq!(output, expected);
+            // Neither the scan's openings nor the selection's options.
+            assert_eq!(first - again, 2, "{first}");
+        }
+    });
+}
+
+#[test]
+fn a_parser_keeps_nothing_of_the_first_messages_it_resolves() {
+    alone(|| {
+        let parser = Parser::new();
+        let payload = Object::new().with("gender", "female").with("name", "Ada");
+        let context = Context::new().payload(&payload);
+
+        parser.resolve(SELECTION, &context);
+
+        let before = LIVE.with(Cell::get);
+
+        for _ in 0..15 {
+            parser.resolve(SELECTION, &context);
+        }
+
+        assert_eq!(LIVE.with(Cell::get), before);
+    });
+}
+
+#[test]
+fn what_a_parser_keeps_stays_within_its_budget() {
+    alone(|| {
+        let parser = Parser::new();
+        let payload = Object::new().with("gender", "female").with("name", "Ada");
+        let context = Context::new().payload(&payload);
+        // Each message often enough for a parser to keep it.
+        let stream = |range: std::ops::Range<usize>| {
+            for index in range {
+                let message = format!("{SELECTION} Message {index} of a catalogue.");
+
+                for _ in 0..64 {
+                    parser.resolve(message.as_str(), &context);
+                }
+            }
+        };
+
+        parser.resolve(SELECTION, &context);
+
+        let before = LIVE.with(Cell::get);
+
+        stream(0..5_000);
+
+        let kept = LIVE.with(Cell::get) - before;
+
+        assert!(kept <= 1 << 20, "{kept}");
+        assert!(kept > 1 << 18, "{kept}");
+
+        stream(5_000..6_000);
+
+        assert_eq!(LIVE.with(Cell::get) - before, kept);
+    });
+}

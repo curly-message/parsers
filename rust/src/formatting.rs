@@ -203,8 +203,9 @@ impl Formatting {
     }
 
     /// The input a value is, tested before any property is read, or what the
-    /// placeholder settles without one.
-    pub(crate) fn input(self, value: &str, options: &[Segment<'_>]) -> Result<f64, Asked> {
+    /// placeholder settles without one. The options' keys are read from
+    /// `text`, the message.
+    pub(crate) fn input(self, text: &str, value: &str, options: &[Segment]) -> Result<f64, Asked> {
         let input = match self {
             Self::Date => modifier_input(value).or_else(|| date_input(value)),
             _ => modifier_input(value),
@@ -221,7 +222,7 @@ impl Formatting {
             // wherever it is written, before any category is asked for.
             if let Some(at) = options
                 .iter()
-                .position(|option| modifier_input(&option.key) == Some(input))
+                .position(|option| modifier_input(option.key.read(text)) == Some(input))
             {
                 return Err(Asked::Option(at));
             }

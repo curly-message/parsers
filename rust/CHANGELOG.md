@@ -2,6 +2,25 @@
 
 ### 1.0.2 (Unreleased)
 
+* **A parser keeps a record of the messages it resolves often.** Where
+  each placeholder of a message closes and what it declares are kept, within
+  1 MiB for a parser and 4 KiB for a message, and a later resolution of the
+  same text reads them instead of scanning and parsing it again: a bare
+  placeholder resolves in about a quarter less time, a selection among
+  three options in about 40% less, `eq` over five options in about 60%
+  less. Nothing kept is let go while the parser or a clone of it is
+  reachable; a resolution takes no lock to read a record, a message is
+  read for a record only once it was sighted twice, and a thread that finds
+  few of its messages kept looks up one in 16 of them. What a message resolves to does not change. The
+  README's *What a parser keeps* states the bounds.
+* **A level of a resolution in progress stands less on the stack where a
+  host's modifier holds it.** The request of an Intl modifier and its
+  answer left the frame every level of a walk stands: 1 472 bytes a level
+  of a modifier reading an option, from 2 640, in the benchmark's build. A
+  level an Intl facility holds in progress, by resolving from inside a
+  request, stands more than it did, about 450 bytes in that build, which
+  the benchmark counts as the stack of a resolution an option of an Intl
+  request starts.
 * **`IcuIntl` formats the double the string conversion writes.** Where two
   shortest digit strings read back as a double, `IcuIntl` took the upper
   one, as Rust's `{:e}` writes it, while the string conversion takes the

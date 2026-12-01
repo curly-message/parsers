@@ -44,19 +44,19 @@ impl Builtin {
         )
     }
 
-    // A comparison reads keys alone. The option it selects is message text,
-    // which the walk renders after it, so no comparison reaches the walk
-    // again.
-    pub(crate) fn select(self, value: &str, options: &[Segment<'_>]) -> Selected {
+    // A comparison reads keys alone, each from `text`, the message. The
+    // option it selects is message text, which the walk renders after it, so
+    // no comparison reaches the walk again.
+    pub(crate) fn select(self, text: &str, value: &str, options: &[Segment]) -> Selected {
         let found = match self {
-            Self::Eq => equal(value, options),
-            Self::Ne => unequal(value, options),
-            Self::Lt => ordered(value, options, Ordering::Less),
-            Self::Gt => ordered(value, options, Ordering::Greater),
-            Self::Lte => equal(value, options).or_else(|| ordered(value, options, Ordering::Less)),
-            Self::Gte => {
-                equal(value, options).or_else(|| ordered(value, options, Ordering::Greater))
-            }
+            Self::Eq => equal(text, value, options),
+            Self::Ne => unequal(text, value, options),
+            Self::Lt => ordered(text, value, options, Ordering::Less),
+            Self::Gt => ordered(text, value, options, Ordering::Greater),
+            Self::Lte => equal(text, value, options)
+                .or_else(|| ordered(text, value, options, Ordering::Less)),
+            Self::Gte => equal(text, value, options)
+                .or_else(|| ordered(text, value, options, Ordering::Greater)),
         };
 
         found.map_or(Selected::Default, Selected::Option)
@@ -66,20 +66,20 @@ impl Builtin {
 // The value is lowercased once, ahead of the options: what that costs grows
 // with the value, and a comparison's cost adds it to its options rather than
 // multiplying the two.
-fn equal(value: &str, options: &[Segment<'_>]) -> Option<usize> {
+fn equal(text: &str, value: &str, options: &[Segment]) -> Option<usize> {
     let needle = value.to_lowercase();
 
     options
         .iter()
-        .position(|option| option.key.to_lowercase() == needle)
+        .position(|option| option.key.read(text).to_lowercase() == needle)
 }
 
-fn unequal(value: &str, options: &[Segment<'_>]) -> Option<usize> {
+fn unequal(text: &str, value: &str, options: &[Segment]) -> Option<usize> {
     let needle = value.to_lowercase();
 
     options
         .iter()
-        .position(|option| option.key.to_lowercase() != needle)
+        .position(|option| option.key.read(text).to_lowercase() != needle)
 }
 
 // A numeric comparison reads only the options it can order: a key that is no
@@ -87,12 +87,12 @@ fn unequal(value: &str, options: &[Segment<'_>]) -> Option<usize> {
 // stably, so ties keep source order and the options themselves stay as
 // written. `Less` asks for the first key greater than the value, scanning
 // upward; `Greater` for the first key less than it, scanning downward.
-fn ordered(value: &str, options: &[Segment<'_>], direction: Ordering) -> Option<usize> {
+fn ordered(text: &str, value: &str, options: &[Segment], direction: Ordering) -> Option<usize> {
     let input = to_number(value);
     let mut keys: Vec<(usize, f64)> = options
         .iter()
         .enumerate()
-        .map(|(at, option)| (at, to_number(&option.key)))
+        .map(|(at, option)| (at, to_number(option.key.read(text))))
         .filter(|(_, key)| !key.is_nan())
         .collect();
 

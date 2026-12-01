@@ -1,5 +1,8 @@
 use std::cell::Cell;
 
+use crate::records::Record;
+use crate::syntax::Placeholder;
+
 /// The format's `line-term` production (section 6, note 1): the four code
 /// points a placeholder holds in no position. Every rule that reads the set
 /// reads it from here, so an amendment moves one list.
@@ -95,6 +98,40 @@ struct Opening {
 const UNREAD: usize = 0;
 const REFUSED: usize = 1;
 
+/// An opening as a parser keeps it (`records`): where it stands, where the
+/// placeholder opening there ends, 0 where none derives, and which of the
+/// record's declarations is that placeholder's. A record is of a message at
+/// most `records::KEPT_LENGTH` long, which each of the three is within.
+pub(crate) struct Settled {
+    pub(crate) at: u32,
+    pub(crate) close: u32,
+    pub(crate) declared: u32,
+}
+
+// The openings a scan reads its verdicts from: its own, settled as they are
+// asked about, or a record's, each settled before the record was kept.
+enum Openings<'m> {
+    Own(Vec<Opening>),
+    Kept(&'m Record),
+}
+
+// Where an opening stands, for the search both kinds of openings share.
+trait Standing {
+    fn at(&self) -> usize;
+}
+
+impl Standing for Opening {
+    fn at(&self) -> usize {
+        self.at
+    }
+}
+
+impl Standing for Settled {
+    fn at(&self) -> usize {
+        self.at as usize
+    }
+}
+
 const BRACES: u64 = u64::from_le_bytes([b'{'; 8]);
 const LOW: u64 = u64::from_le_bytes([0x7f; 8]);
 
@@ -156,7 +193,7 @@ fn openings(text: &str) -> Vec<Opening> {
 /// message that nests deeply costs time growing faster than any polynomial.
 pub(crate) struct Scanner<'m> {
     text: &'m str,
-    openings: Vec<Opening>,
+    openings: Openings<'m>,
     last: Cell<usize>,
     #[cfg(test)]
     steps: Cell<usize>,
@@ -166,11 +203,48 @@ impl<'m> Scanner<'m> {
     pub(crate) fn new(text: &'m str) -> Self {
         Self {
             text,
-            openings: openings(text),
+            openings: Openings::Own(openings(text)),
             last: Cell::new(0),
             #[cfg(test)]
             steps: Cell::new(0),
         }
+    }
+
+    /// A scan of a message a parser keeps a record of, which reads every
+    /// verdict from the record.
+    pub(crate) fn kept(text: &'m str, record: &'m Record) -> Self {
+        Self {
+            text,
+            openings: Openings::Kept(record),
+            last: Cell::new(0),
+            #[cfg(test)]
+            steps: Cell::new(0),
+        }
+    }
+
+    /// What the placeholder opening at `open` declares, where the scan reads
+    /// a record and one derives there.
+    pub(crate) fn declared(&self, open: usize) -> Option<&'m Placeholder> {
+        let Openings::Kept(record) = self.openings else {
+            return None;
+        };
+        let settled = record.openings();
+        let opening = settled.get(self.slot(settled, open)?)?;
+
+        record.declared().get(opening.declared as usize)
+    }
+
+    /// Every opening the message holds, each settled: where it stands, and
+    /// where the placeholder opening there ends, where one derives.
+    pub(crate) fn settled(&self) -> Vec<(usize, Option<usize>)> {
+        let Openings::Own(openings) = &self.openings else {
+            return Vec::new();
+        };
+
+        openings
+            .iter()
+            .map(|opening| (opening.at, self.end(opening.at)))
+            .collect()
     }
 
     pub(crate) fn text(&self) -> &'m str {
@@ -191,20 +265,20 @@ impl<'m> Scanner<'m> {
     }
 
     // The slot of the opening at `open`, where one stands there.
-    fn slot(&self, open: usize) -> Option<usize> {
+    fn slot<T: Standing>(&self, openings: &[T], open: usize) -> Option<usize> {
+        let stands = |slot: usize| {
+            openings
+                .get(slot)
+                .is_some_and(|opening| opening.at() == open)
+        };
         let last = self.last.get();
-        let near = [last, last.saturating_add(1)].into_iter().find(|&slot| {
-            self.openings
-                .get(slot)
-                .is_some_and(|opening| opening.at == open)
-        });
+        let near = [last, last.saturating_add(1)]
+            .into_iter()
+            .find(|&slot| stands(slot));
         let slot = near.or_else(|| {
-            let slot = self.openings.partition_point(|opening| opening.at < open);
+            let slot = openings.partition_point(|opening| opening.at() < open);
 
-            self.openings
-                .get(slot)
-                .is_some_and(|opening| opening.at == open)
-                .then_some(slot)
+            stands(slot).then_some(slot)
         })?;
 
         self.last.set(slot);
@@ -212,30 +286,43 @@ impl<'m> Scanner<'m> {
         Some(slot)
     }
 
-    fn verdict(&self, slot: usize) -> Option<Option<usize>> {
-        match self.openings.get(slot).map(|opening| opening.verdict.get()) {
+    fn verdict(openings: &[Opening], slot: usize) -> Option<Option<usize>> {
+        match openings.get(slot).map(|opening| opening.verdict.get()) {
             None | Some(UNREAD) => None,
             Some(REFUSED) => Some(None),
             Some(close) => Some(Some(close)),
         }
     }
 
-    fn settle(&self, slot: usize, verdict: Option<usize>) {
-        if let Some(opening) = self.openings.get(slot) {
+    fn settle(openings: &[Opening], slot: usize, verdict: Option<usize>) {
+        if let Some(opening) = openings.get(slot) {
             opening.verdict.set(verdict.unwrap_or(REFUSED));
         }
     }
 
     #[cfg(test)]
     fn known(&self, open: usize) -> Option<Option<usize>> {
-        self.verdict(self.slot(open)?)
+        let Openings::Own(openings) = &self.openings else {
+            return None;
+        };
+
+        Self::verdict(openings, self.slot(openings, open)?)
     }
 
     /// Where a complete placeholder opening at `open` ends, or nothing.
     pub(crate) fn end(&self, open: usize) -> Option<usize> {
-        let slot = self.slot(open)?;
+        let openings = match &self.openings {
+            Openings::Own(openings) => openings.as_slice(),
+            Openings::Kept(record) => {
+                let settled = record.openings();
+                let opening = settled.get(self.slot(settled, open)?)?;
 
-        if let Some(known) = self.verdict(slot) {
+                return (opening.close != 0).then_some(opening.close as usize);
+            }
+        };
+        let slot = self.slot(openings, open)?;
+
+        if let Some(known) = Self::verdict(openings, slot) {
             return known;
         }
 
@@ -289,11 +376,11 @@ impl<'m> Scanner<'m> {
                         break;
                     }
 
-                    let Some(slot) = self.slot(at) else {
+                    let Some(slot) = self.slot(openings, at) else {
                         break;
                     };
 
-                    match self.verdict(slot) {
+                    match Self::verdict(openings, slot) {
                         Some(Some(close)) => frame.at = close,
                         Some(None) => break,
                         None => outer.push(std::mem::replace(
@@ -309,7 +396,7 @@ impl<'m> Scanner<'m> {
                 b'}' if self.pair(at, b'}') => {
                     let close = at.saturating_add(2);
 
-                    self.settle(frame.slot, Some(close));
+                    Self::settle(openings, frame.slot, Some(close));
 
                     match outer.pop() {
                         Some(parent) => {
@@ -340,10 +427,10 @@ impl<'m> Scanner<'m> {
 
         // Every construct still open when the scan dies is one whose closing
         // pair never arrived, so each of them derives nothing.
-        self.settle(frame.slot, None);
+        Self::settle(openings, frame.slot, None);
 
         for frame in outer {
-            self.settle(frame.slot, None);
+            Self::settle(openings, frame.slot, None);
         }
 
         None
