@@ -58,6 +58,14 @@
   the parser reads them as it is built, and a `date` no context or wrapper
   configures takes that reading: about 30% less work for such a date. What
   is read and reported does not change.
+* **A walk allocates no stack of its own.** A span the walk renders no
+  option or default in allocates no frames, and one that does renders them
+  on the stack the last walk on its thread gave back, which each thread
+  keeps empty, with room for 8 levels at most: about 10% less work for a
+  bare placeholder and 16% less for a selection among three options. A
+  level of a resolution in progress stands 32 bytes more on the stack,
+  1 488 bytes a level of a modifier reading an option in the benchmark's
+  build, from 1 456.
 
 ## 1.0.1
 

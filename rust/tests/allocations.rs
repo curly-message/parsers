@@ -497,6 +497,10 @@ fn a_message_resolved_again_is_neither_scanned_nor_parsed_again() {
         let parser = Parser::new();
         let payload = Object::new().with("gender", "female").with("name", "Ada");
         let context = Context::new().payload(&payload);
+
+        // The first walk on the thread allocates the frames the thread keeps.
+        parser.resolve(SELECTION, &context);
+
         let (first, expected) = allocations(|| parser.resolve(SELECTION, &context));
 
         for _ in 0..KEPT_FOR_SURE {
@@ -510,6 +514,24 @@ fn a_message_resolved_again_is_neither_scanned_nor_parsed_again() {
             // Neither the scan's openings nor the selection's options.
             assert_eq!(first - again, 2, "{first}");
         }
+    });
+}
+
+// A message longer than a parser keeps a record of, so that each resolution
+// of it does the same work whatever the thread's pace draws.
+#[test]
+fn a_walk_renders_its_options_on_the_stack_the_thread_keeps() {
+    alone(|| {
+        let parser = Parser::new();
+        let payload = Object::new().with("gender", "female").with("name", "Ada");
+        let context = Context::new().payload(&payload);
+        let message = format!("{SELECTION}{}", " ".repeat(1 << 13));
+        let (first, expected) = allocations(|| parser.resolve(&message, &context));
+        let (again, output) = allocations(|| parser.resolve(&message, &context));
+
+        assert_eq!(output, expected);
+        // The frames the first walk allocated, and gave back to the thread.
+        assert_eq!(first - again, 1, "{first} {again}");
     });
 }
 

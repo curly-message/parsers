@@ -543,6 +543,12 @@ to the same text, with the same reports, with a record as without.
   bytes: texts made to share it share those 16 slots, and all they cost is
   that some of them are not kept.
 
+Beside what a parser keeps, each thread keeps at most one stack for a walk
+to render options and defaults on, empty. A walk that renders one takes
+that stack, or allocates its own where the thread holds none, and at its
+end gives back the stack it rendered on where that has room for 8 levels at
+most, and lets it go otherwise.
+
 ## Values
 
 A payload is an [`Object`]: its own entries, in the order they were first
