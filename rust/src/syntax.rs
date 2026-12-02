@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::scan::{Scanner, char_at, escape_end, is_blank};
+use crate::scan::{Scanner, char_at, escape_end, is_blank, is_blank_ascii};
 
 /// Whether a backslash in front of this character cancels a structural
 /// meaning rather than denoting itself (section 7). The syntax reserves a
@@ -48,15 +48,21 @@ pub(crate) fn unescape(text: &str) -> Cow<'_, str> {
 /// holds every placeholder nested in it, so reading the whole span at each
 /// level would read a message nested n levels deep n times over.
 pub(crate) fn trimmed(text: &str, from: usize, to: usize) -> (usize, usize) {
+    let bytes = text.as_bytes();
     let mut start = from;
 
+    // A byte of ASCII is a whole character, read without decoding it.
     while start < to {
-        match char_at(text, start) {
-            Some(character) if is_blank(character) => {
-                start = start.saturating_add(character.len_utf8())
-            }
-            _ => break,
-        }
+        let width = match bytes.get(start).copied().and_then(is_blank_ascii) {
+            Some(true) => 1,
+            Some(false) => break,
+            None => match char_at(text, start) {
+                Some(character) if is_blank(character) => character.len_utf8(),
+                _ => break,
+            },
+        };
+
+        start = start.saturating_add(width);
     }
 
     if start >= to {
@@ -64,18 +70,18 @@ pub(crate) fn trimmed(text: &str, from: usize, to: usize) -> (usize, usize) {
     }
 
     let mut end = to;
-    let bytes = text.as_bytes();
 
     while end > start {
-        let Some(last) = text.get(..end).and_then(|head| head.chars().next_back()) else {
-            break;
+        let last = end.saturating_sub(1);
+        let width = match bytes.get(last).copied().and_then(is_blank_ascii) {
+            Some(true) => 1,
+            Some(false) => break,
+            None => match text.get(..end).and_then(|head| head.chars().next_back()) {
+                Some(character) if is_blank(character) => character.len_utf8(),
+                _ => break,
+            },
         };
-
-        if !is_blank(last) {
-            break;
-        }
-
-        let blank = end.saturating_sub(last.len_utf8());
+        let blank = end.saturating_sub(width);
         // A blank is text where a backslash consumes it, which is where an
         // odd run of them inside the span precedes it.
         let run = bytes.get(from..blank).map_or(0, |head| {
@@ -274,5 +280,117 @@ pub(crate) fn placeholder<'m, N>(
         modifier: name(modifier),
         options,
         inline_default,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::indexing_slicing,
+        clippy::arithmetic_side_effects
+    )]
+
+    use super::trimmed;
+    use crate::scan::{char_at, is_blank};
+
+    // `trimmed` read a character at a time, every one of them decoded.
+    fn by_characters(text: &str, from: usize, to: usize) -> (usize, usize) {
+        let mut start = from;
+
+        while start < to {
+            match char_at(text, start) {
+                Some(character) if is_blank(character) => start += character.len_utf8(),
+                _ => break,
+            }
+        }
+
+        if start >= to {
+            return (from, from);
+        }
+
+        let mut end = to;
+
+        while end > start {
+            let last = text.get(..end).unwrap().chars().next_back().unwrap();
+
+            if !is_blank(last) {
+                break;
+            }
+
+            let blank = end - last.len_utf8();
+            let run = text.as_bytes()[from..blank]
+                .iter()
+                .rev()
+                .take_while(|&&byte| byte == b'\\')
+                .count();
+
+            if run % 2 == 1 {
+                break;
+            }
+
+            end = blank;
+        }
+
+        (start, end)
+    }
+
+    #[test]
+    fn the_ascii_path_trims_as_the_characters_do() {
+        let blanks: Vec<char> = ('\0'..='\u{ffff}').filter(|&c| is_blank(c)).collect();
+        let others = [
+            'x',
+            '\\',
+            ':',
+            '{',
+            '\u{e9}',
+            '\u{2027}',
+            '\u{20ac}',
+            '\u{1f600}',
+        ];
+        let ascii: Vec<char> = blanks.iter().copied().filter(char::is_ascii).collect();
+        let wide: Vec<char> = blanks.iter().copied().filter(|c| !c.is_ascii()).collect();
+        let alphabets: [Vec<char>; 3] = [
+            ascii.iter().copied().chain(['x', '\\', ':']).collect(),
+            wide.iter()
+                .copied()
+                .chain(['\u{e9}', '\u{2027}', '\u{20ac}', '\\'])
+                .collect(),
+            blanks.iter().copied().chain(others).collect(),
+        ];
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut random = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % bound as u64) as usize
+        };
+        let mut compared = 0;
+
+        assert_eq!(ascii.len(), 6);
+        assert_eq!(wide.len(), 19);
+
+        for alphabet in &alphabets {
+            for _ in 0..20_000 {
+                let length = random(12);
+                let text: String = (0..length)
+                    .map(|_| alphabet[random(alphabet.len())])
+                    .collect();
+                let bounds: Vec<usize> = (0..=text.len())
+                    .filter(|&at| text.is_char_boundary(at))
+                    .collect();
+                let from = bounds[random(bounds.len())];
+                let to = bounds[random(bounds.len())].max(from);
+
+                assert_eq!(
+                    trimmed(&text, from, to),
+                    by_characters(&text, from, to),
+                    "{text:?} from {from} to {to}"
+                );
+                compared += 1;
+            }
+        }
+
+        assert_eq!(compared, 60_000);
     }
 }

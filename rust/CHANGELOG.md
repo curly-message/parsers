@@ -76,6 +76,13 @@
   for a selection among three options new to it, 30% for an option key of
   50 000 characters. What a message resolves
   to and its tree do not change.
+* **Padding in ASCII is read off its bytes.** Trimming a key, a modifier
+  name, an option key or a value reads a character of ASCII off its byte,
+  where it decoded each character and compared it with each of the 25 of
+  the whitespace class: about 3% fewer instructions again for five catalogue
+  messages each new to the parser, 5% for a selection among three options
+  new to it, and a third for a placeholder of 10 000 blanks. What a span
+  trims to does not change.
 
 ## 1.0.1
 
