@@ -197,6 +197,18 @@ final class RecordsTest extends TestCase
         self::assertCount(2, self::table());
     }
 
+    public function testFindsNoRecordTheTableNoLongerHolds(): void
+    {
+        $record = Records::admit('{{a}} again');
+
+        self::assertSame($record, Records::of('{{a}} again'));
+
+        Records::clear();
+
+        self::assertNotSame($record, Records::of('{{a}} again'));
+        self::assertSame([0, 0], Records::kept());
+    }
+
     public function testReadsFewRecordsForAProcessThatResolvesEachMessageOnce(): void
     {
         $parser = new Parser();
@@ -240,6 +252,8 @@ final class RecordsTest extends TestCase
         self::assertSame([$fit, $fit * $each], Records::kept());
         self::assertSame($text(1), self::table()[0]->text);
         self::assertSame($text($fit), self::table()[$fit - 1]->text);
+        // The record last found goes with the table's, and is not found again.
+        self::assertNotSame($first, Records::of($text(0)));
 
         for ($at = 0; $at < 5 * $fit; $at += 1) {
             Records::admit("again {$at} {{a}} {{b; c:d}}");

@@ -61,7 +61,8 @@
 * **What a message's text settles is kept between resolutions**: where its
   opening pairs close and what its placeholders declare, for the messages a
   process resolves often, shared by every parser in it. A message resolved
-  again is neither scanned nor parsed again: `{{v:eq; a:A; b:B; c:C}}` takes
+  again is neither scanned nor parsed again, and one resolved again before
+  any other is found by its text, unhashed: `{{v:eq; a:A; b:B; c:C}}` takes
   about 6 us where it took 13, a line with a number and a plural 30 where it
   took 53. The records are counted as holding 1 MiB at most for the process
   and the oldest make room; a process that resolves each message once looks
