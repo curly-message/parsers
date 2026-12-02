@@ -459,6 +459,14 @@ TIMES: dict[str, tuple[int, Callable[[], Callable[[], object]]]] = {
         50,
         lambda: resolving("{{n:plural; one:file; other:files}}", {"n": 1.5}),
     ),
+    "resolve: a number that is rounded": (
+        50,
+        lambda: resolving("{{n:number}}", {"n": 3.14159265}),
+    ),
+    "resolve: a plural of a number that is rounded": (
+        50,
+        lambda: resolving("{{n:plural; one:file; other:files}}", {"n": 3.14159265}),
+    ),
     "resolve: 100 numbers and 100 plurals over call props": (
         5,
         lambda: (

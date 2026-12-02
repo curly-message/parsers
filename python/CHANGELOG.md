@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **A double whose digits a request rounds none of is written from its
+  shortest text**, with no `Decimal`, by `number` in its decimal style and
+  standard notation and by `plural` and `ordinal` (`{{n:number}}`: about
+  19 µs to 13 µs; `{{n:plural; ...}}` in `en`: about 47 µs to 40 µs). A double
+  written with an exponent and every other style and notation keep the
+  `Decimal` path.
 * **A `plural` or `ordinal` reads no digit option off a layer whose `number`
   entry is no dict**, which holds none: 116 Python calls to 98 for
   `{{n:plural; one:a; other:b}}`, about 48 µs to 47 µs in `en`.

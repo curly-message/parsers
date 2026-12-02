@@ -23,7 +23,15 @@ from babel.numbers import (
 )
 
 from .._utils import MISSING
-from .digits import PRECISION, Digits, Rounded, format_numeric, read_digits, selection_operand
+from .digits import (
+    PRECISION,
+    Digits,
+    Rounded,
+    format_numeric,
+    read_digits,
+    selection_operand,
+    shown_unrounded,
+)
 from .locale import babel_locale
 from .validate import (
     LOCALE_MATCHERS,
@@ -241,10 +249,8 @@ def _no_currency(width: int) -> str:
     return ""
 
 
-def _sign_of(display: str, number: Decimal) -> str:
-    """Which sign the number shows under ``signDisplay``: ``"-"``, ``"+"`` or none."""
-    negative = number.is_signed()
-    zero = not number
+def _sign_of(display: str, negative: bool, zero: bool) -> str:
+    """Which sign a number shows under ``signDisplay``: ``"-"``, ``"+"`` or none."""
     if display == "never":
         return ""
     if display == "auto":
@@ -307,10 +313,8 @@ def _grouped(integer: str, pattern: NumberPattern, grouping: str | None, separat
     return separator.join(reversed(groups))
 
 
-def _digits_text(
-    rounded: Rounded, pattern: NumberPattern, spec: NumberSpec, symbols: Symbols
-) -> str:
-    integer, point, fraction = rounded.text.partition(".")
+def _digits_text(shown: str, pattern: NumberPattern, spec: NumberSpec, symbols: Symbols) -> str:
+    integer, point, fraction = shown.partition(".")
     currency = spec.style == "currency" and spec.currency_display != "name"
     group = symbols.get("currencyGroup", symbols["group"]) if currency else symbols["group"]
     decimal_symbol = (
@@ -348,10 +352,12 @@ def _compact_formats(locale: Locale, display: str) -> Any:
     return formats.get(display) or formats["short"]
 
 
-def _round(spec: NumberSpec, locale: Locale, value: Decimal) -> tuple[Rounded, int, str | None]:
+def _round(
+    spec: NumberSpec, locale: Locale, value: Decimal, *, exact: bool
+) -> tuple[Rounded, int, str | None]:
     """``ComputeExponent`` and the rounding of the scaled number, as one."""
     if spec.notation == "standard" or not value:
-        return format_numeric(spec.digits, value), 0, None
+        return format_numeric(spec.digits, value, exact=exact), 0, None
     magnitude = value.adjusted()
     exponent, key = _exponent_for(spec, locale, magnitude)
     rounded = format_numeric(spec.digits, value.scaleb(-exponent))
@@ -452,11 +458,24 @@ def format_number(tag: object, spec: NumberSpec, value: float) -> str:
     """``new Intl.NumberFormat(tag, options).format(value)``, the options read into ``spec``."""
     locale, _ = babel_locale(tag)
     symbols, decimal_pattern = _latin(locale)
+    text = repr(float(value))
+    plain = spec.style == "decimal" and spec.notation == "standard"
+    if plain:
+        # A plain number that shows every digit it has is written without a
+        # `Decimal`: its digits are its shortest text's.
+        negative = text.startswith("-")
+        shown = shown_unrounded(spec.digits, text.removeprefix("-"))
+        if shown is not None:
+            sign = _sign_of(spec.sign_display, negative, not value)
+            core = _digits_text(shown, decimal_pattern, spec, symbols)
+            return _wrap(decimal_pattern, core, sign, symbols)
     with decimal.localcontext(PRECISION):
-        number = Decimal(repr(float(value)))
+        number = Decimal(text)
         if spec.style == "percent":
             number = number.scaleb(2)
-        rounded, exponent, key = _round(spec, locale, number)
+        # A plain number `shown_unrounded` declined is not read for its digits
+        # again.
+        rounded, exponent, key = _round(spec, locale, number, exact=not plain)
         operand = selection_operand(rounded)
         if spec.style == "currency" and spec.currency_display != "name":
             pattern = locale.currency_formats[spec.currency_sign]
@@ -464,7 +483,7 @@ def format_number(tag: object, spec: NumberSpec, value: float) -> str:
             pattern = locale.percent_formats[None]
         else:
             pattern = decimal_pattern
-        core = _digits_text(rounded, decimal_pattern if key else pattern, spec, symbols)
+        core = _digits_text(rounded.text, decimal_pattern if key else pattern, spec, symbols)
         if spec.notation in ("scientific", "engineering"):
             core += symbols["exponential"]
             if exponent < 0:
@@ -477,7 +496,7 @@ def format_number(tag: object, spec: NumberSpec, value: float) -> str:
                 key
             ) or formats["other"][key]
             core = _wrap(compact, core, "", symbols)
-        sign = _sign_of(spec.sign_display, rounded.number)
+        sign = _sign_of(spec.sign_display, rounded.number.is_signed(), not rounded.number)
         if spec.style == "currency" and spec.currency is not None:
             if spec.currency_display == "name":
                 shown = _wrap(pattern, core, sign, symbols)

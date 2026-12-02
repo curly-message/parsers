@@ -9,7 +9,7 @@ from decimal import Decimal
 from babel import Locale
 from babel.plural import PluralRule
 
-from .digits import PRECISION, Digits, format_numeric, read_digits, selection_operand
+from .digits import PRECISION, Digits, format_numeric, read_digits, shown_unrounded
 from .locale import babel_locale
 from .validate import LOCALE_MATCHERS, Options, get_string
 
@@ -39,6 +39,9 @@ def select(tag: object, spec: PluralSpec, value: float) -> str:
     ``1`` shown as ``1.0`` takes the category ``1.0`` does.
     """
     locale, _ = babel_locale(tag)
+    text = repr(float(value))
+    shown = shown_unrounded(spec.digits, text.removeprefix("-"))
     with decimal.localcontext(PRECISION):
-        operand = selection_operand(format_numeric(spec.digits, Decimal(repr(float(value)))))
-        return str(_rule(locale, spec.kind)(operand))
+        if shown is None:
+            shown = format_numeric(spec.digits, Decimal(text), exact=False).text
+        return str(_rule(locale, spec.kind)(Decimal(shown)))
