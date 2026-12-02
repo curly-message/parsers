@@ -269,10 +269,32 @@ def _exact_fixed(x: Decimal, minimum: int, maximum: int) -> Rounded | None:
     return Rounded(x, f"{integer}.{fraction}" if fraction else integer, len(integer), -maximum)
 
 
-def format_numeric(digits: Digits, x: Decimal) -> Rounded:
+def shown_unrounded(digits: Digits, plain: str) -> str | None:
+    """The digits a request shows of a double it rounds nothing of, or ``None``.
+
+    ``plain`` is the double's shortest text, the one ``Decimal(repr(value))``
+    reads, without its sign. The digits are those :func:`format_numeric`
+    writes, read off it without a ``Decimal``. A double that text writes with
+    an exponent is left to :func:`format_numeric`.
+    """
+    if digits.rounding != _FRACTION or digits.increment != 1 or "e" in plain:
+        return None
+    found = _unrounded(plain, digits.minimum_fraction, digits.maximum_fraction)
+    if found is None:
+        return None
+    integer, fraction = found
+    if digits.strip_if_integer and not fraction.strip("0"):
+        fraction = ""
+    integer = integer.rjust(digits.minimum_integer, "0")
+    return f"{integer}.{fraction}" if fraction else integer
+
+
+def format_numeric(digits: Digits, x: Decimal, *, exact: bool = True) -> Rounded:
     """``FormatNumericToString``: ``x`` rounded, its sign kept, and its digits unsigned.
 
-    The caller runs it inside :data:`PRECISION`.
+    The caller runs it inside :data:`PRECISION`. ``exact=False`` is passed by
+    a caller :func:`shown_unrounded` already answered ``None``, so that a
+    number whose text it read is not read for its digits again.
     """
     negative = x.is_signed()
     magnitude = x.copy_abs()
@@ -282,12 +304,12 @@ def format_numeric(digits: Digits, x: Decimal) -> Rounded:
             magnitude, digits.minimum_significant, digits.maximum_significant, mode
         )
     elif digits.rounding == _FRACTION:
-        exact = (
+        unrounded = (
             _exact_fixed(magnitude, digits.minimum_fraction, digits.maximum_fraction)
-            if digits.increment == 1
+            if exact and digits.increment == 1
             else None
         )
-        result = exact or _raw_fixed(
+        result = unrounded or _raw_fixed(
             magnitude, digits.minimum_fraction, digits.maximum_fraction, digits.increment, mode
         )
     else:
