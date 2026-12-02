@@ -3,8 +3,9 @@
 ``SetNumberFormatDigitOptions`` decides the digits a request asks for, and
 ``FormatNumericToString`` rounds a number to them, here over ``Decimal`` so
 that the digits are the decimal ones ECMA-402 rounds rather than a binary
-approximation of them. The rounded number is the one both formatted and asked
-for its plural category: its exponent carries the fraction digits shown.
+approximation of them. The digits written for the rounded number are both the
+ones formatted and the ones asked for its plural category, fraction digits and
+all.
 """
 
 from __future__ import annotations
@@ -249,6 +250,25 @@ def _raw_fixed(x: Decimal, minimum: int, maximum: int, increment: int, mode: str
     return Rounded(rounded, _cut(text, maximum - minimum), integer, -f)
 
 
+def _unrounded(plain: str, minimum: int, maximum: int) -> tuple[str, str] | None:
+    # A number with no more fraction digits than the most shown is its own
+    # rounding, whatever the mode: its digits are read off its text, written
+    # out in full, with as many trailing zeros as the least shown.
+    integer, _, fraction = plain.partition(".")
+    fraction = fraction.rstrip("0")
+    if len(fraction) > maximum:
+        return None
+    return integer, fraction.ljust(minimum, "0")
+
+
+def _exact_fixed(x: Decimal, minimum: int, maximum: int) -> Rounded | None:
+    found = _unrounded(_plain(x), minimum, maximum)
+    if found is None:
+        return None
+    integer, fraction = found
+    return Rounded(x, f"{integer}.{fraction}" if fraction else integer, len(integer), -maximum)
+
+
 def format_numeric(digits: Digits, x: Decimal) -> Rounded:
     """``FormatNumericToString``: ``x`` rounded, its sign kept, and its digits unsigned.
 
@@ -262,7 +282,12 @@ def format_numeric(digits: Digits, x: Decimal) -> Rounded:
             magnitude, digits.minimum_significant, digits.maximum_significant, mode
         )
     elif digits.rounding == _FRACTION:
-        result = _raw_fixed(
+        exact = (
+            _exact_fixed(magnitude, digits.minimum_fraction, digits.maximum_fraction)
+            if digits.increment == 1
+            else None
+        )
+        result = exact or _raw_fixed(
             magnitude, digits.minimum_fraction, digits.maximum_fraction, digits.increment, mode
         )
     else:

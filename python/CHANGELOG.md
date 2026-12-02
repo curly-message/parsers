@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* **A number with no more fraction digits than the most a request shows is
+  not rounded**: it rounds to itself under every mode, so its digits are read
+  off its text (`{{n:number}}`: about 23 µs to 19 µs; `{{n:plural; ...}}` in
+  `cs`: about 62 µs to 52 µs).
 * **An Intl modifier whose layers compose no props for it reads its request
   once for the process**, not once per resolution: the request is decided by
   the props alone and nothing writes it once read, so one is kept for each of
