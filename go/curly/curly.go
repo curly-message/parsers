@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync"
 )
 
 // The limits of section 13. Each is a number the format documents rather
@@ -450,7 +451,8 @@ func (p *Parser) resolve(message any, context Context, c *lineage) string {
 		return unesc(text)
 	}
 
-	w := &walk{
+	w := walks.Get().(*walk)
+	*w = walk{
 		p:          p,
 		payload:    context.Payload,
 		payloadPtr: reflect.ValueOf(context.Payload).Pointer(),
@@ -462,6 +464,26 @@ func (p *Parser) resolve(message any, context Context, c *lineage) string {
 		lineage:    c,
 	}
 
+	text := w.resolve(message)
+
+	// A walk with no lineage was handed to no host code, so nothing reaches
+	// it once the call returns; one with a lineage can be read after, and is
+	// left to the collector. A walk the call left by a panic is reused by
+	// none.
+	if w.lineage == nil {
+		*w = walk{}
+		walks.Put(w)
+	}
+
+	return text
+}
+
+// walks holds the walks of resolutions that returned with no lineage, for
+// a later resolution to reuse.
+var walks = sync.Pool{New: func() any { return new(walk) }}
+
+// resolve is the walk over message, under the walk's lock.
+func (w *walk) resolve(message any) string {
 	mu := w.lock()
 
 	mu.Lock()
@@ -478,7 +500,7 @@ func (p *Parser) resolve(message any, context Context, c *lineage) string {
 
 	w.src = source
 	w.sc.s = source
-	w.sc.rec = p.records.pending()
+	w.sc.rec = w.p.records.pending()
 
 	return w.render(0, len(source), 1)
 }
