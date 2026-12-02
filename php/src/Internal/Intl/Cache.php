@@ -68,6 +68,9 @@ final class Cache
         $built = $build();
 
         if (count(self::$formatters) >= self::FORMATTERS) {
+            // Unset rather than sliced, which would copy the table for each
+            // formatter built: the slots it doubles to are small beside the
+            // formatters it holds.
             unset(self::$formatters[array_key_first(self::$formatters)]);
         }
 
@@ -100,9 +103,7 @@ final class Cache
         $locales = $kept[$as] ?? [];
 
         if (!isset($locales[$locale]) && count($locales) >= self::LOCALES) {
-            // Sliced rather than unset, so the table stays as large as it
-            // holds: an append after an unset doubles it.
-            $locales = array_slice($locales, 1, null, true);
+            $locales = self::withoutOldest($locales);
         }
 
         $locales[$locale] = $key;
@@ -139,13 +140,29 @@ final class Cache
         $table = self::$locales[$kind] ?? [];
 
         if (count($table) >= self::LOCALES) {
-            unset($table[array_key_first($table)]);
+            $table = self::withoutOldest($table);
         }
 
         $table[$key] = $built;
         self::$locales[$kind] = $table;
 
         return $built;
+    }
+
+    /**
+     * The table but for its oldest entry, its keys kept: sliced rather than
+     * unset, so the table stays as large as it holds, since an append after
+     * an unset doubles a table of 32 entries or more.
+     *
+     * @template T
+     *
+     * @param array<string, T> $table
+     *
+     * @return array<string, T>
+     */
+    private static function withoutOldest(array $table): array
+    {
+        return array_slice($table, 1, null, true);
     }
 
     /**

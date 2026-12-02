@@ -20,6 +20,10 @@
   read limit refused, in an option whose own text is past that length,
   reported `output-limit` as well as `read-limit`; it reports `read-limit`
   alone.
+* **What ICU's data says of a locale is kept in a table that stays as large
+  as it holds.** Each kind of it is kept for 64 locales, and the oldest
+  making room for another doubled the kind's table, which held about 5.6 KB
+  more once a process had used more than 64 locales.
 * **A parser's `modifierDefaults` are composed once for the parser**, where
   each resolution composed them again for each modifier name it met: the
   props a placeholder is handed where nothing but the defaults configures

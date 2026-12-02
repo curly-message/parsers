@@ -94,4 +94,38 @@ final class CacheTest extends TestCase
         self::assertNotNull(Cache::asked($props, 'number', 'l64'));
         Cache::clear();
     }
+
+    // A table of locale data makes room for a locale by dropping its
+    // oldest, and keeps the size it had when full however many locales pass
+    // through it.
+    public function testKeepsATableOfLocaleDataAsLargeAsItHoldsWhenFull(): void
+    {
+        $kept = static fn(int $at, int $value): int => Cache::locale('kind', sprintf('l%07d', $at), static fn(): int => $value);
+        $used = [0, 0];
+
+        // The second pass measures what the first left warm.
+        for ($pass = 0; $pass < 2; $pass += 1) {
+            Cache::clear();
+            $before = memory_get_usage();
+
+            for ($at = 0; $at < 64; $at += 1) {
+                $kept($at, 1);
+            }
+
+            $full = memory_get_usage() - $before;
+
+            for ($at = 64; $at < 256; $at += 1) {
+                $kept($at, 1);
+            }
+
+            $used = [$full, memory_get_usage() - $before];
+        }
+
+        self::assertSame(64, Cache::size());
+        // A table that doubled would hold 5.6 KB more.
+        self::assertLessThan($used[0] + 1024, $used[1]);
+        self::assertSame(1, $kept(192, 2));
+        self::assertSame(2, $kept(191, 2));
+        Cache::clear();
+    }
 }
