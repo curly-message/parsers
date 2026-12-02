@@ -1,6 +1,7 @@
 package curly
 
 import (
+	"math"
 	"reflect"
 	"sync"
 )
@@ -248,6 +249,8 @@ type slot struct {
 	d        declaration
 	wrapper  any
 	value    string
+	number   float64
+	numeric  bool
 	options  []string
 	rendered []settling
 	fallback string
@@ -427,7 +430,31 @@ func (w *walk) begin(open, close, depth int) slot {
 
 	s.value, s.has = w.payloadText(entry, present, at, s.spelling)
 
+	// The text of a float64 is the shortest that reads back as it, so the
+	// value is kept as the number its text reads as, but for -0, which
+	// reads as 0, and NaN, which reads as no number.
+	if x, ok := entry.(float64); ok && s.has && x == x {
+		s.number, s.numeric = x+0, true
+	}
+
 	return s
+}
+
+// toNumber is the value as the numeric conversion reads its text.
+func (s *slot) toNumber() (float64, bool) {
+	if s.numeric {
+		return s.number, true
+	}
+
+	return toNumber(s.value)
+}
+
+// formattable is the value where a formatting modifier can format it, as
+// formattable reads its text.
+func (s *slot) formattable() (float64, bool) {
+	x, ok := s.toNumber()
+
+	return x, ok && !math.IsInf(x, 0)
 }
 
 // payloadText is the text a value read from the payload converts to,

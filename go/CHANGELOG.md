@@ -37,9 +37,9 @@
   128 bytes at each level of nesting, and moves to the heap only past them,
   so a message with a placeholder allocates its text once: where the parser
   has not kept the message, a placeholder between words 3 times where it
-  allocated 5. Each level of nesting stands up to about 200 bytes more on
-  the goroutine's stack with this and the changes above, so the lineage
-  `MaxReentry` bounds takes about 14.1 MB of it on a 64-bit platform where
+  allocated 5. Each level of nesting stands up to about 240 bytes more on
+  the goroutine's stack with this and the changes beside it, so the lineage
+  `MaxReentry` bounds takes about 14.3 MB of it on a 64-bit platform where
   it took 12.7 MB, in the costliest shape measured, as the README's Limits
   now say. What a message resolves to does not change.
 - The default of two fraction digits that `number` and `plural` hand the
@@ -48,6 +48,11 @@
   allocates once less: where the parser has not kept the message, a number
   formatted with no layer 8 times, where it allocated 12 before the changes
   above. What a message resolves to does not change.
+- A number read from the payload as a `float64` is kept beside its text for
+  the modifiers that compare or format it, rather than read back from that
+  text: its text is the shortest that reads back as it, so they compare and
+  format what they did, and `-0`, whose text is `0`, is kept as `0`. What a
+  message resolves to does not change.
 
 ## 1.0.1
 
