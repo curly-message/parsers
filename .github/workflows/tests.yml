@@ -9,12 +9,16 @@ on:
         type: string
 
 jobs:
+  # GitHub places few macOS jobs at once, so macOS runs the newest Node
+  # alone, and Linux and Windows run each.
   Tests:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         node-version: [22, 24]
         os: [ubuntu-latest, windows-latest, macOS-latest]
+        exclude:
+          - { os: macOS-latest, node-version: 22 }
     defaults:
       run:
         working-directory: ${{ inputs.package }}
