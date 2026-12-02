@@ -81,6 +81,13 @@
   the payload, the context and the props, and what it reports do not
   change.
 
+* **An entry of the payload, the context, the options or the props is read
+  in less time.** Whether an entry is an own enumerable one is asked of its
+  descriptor rather than through `propertyIsEnumerable`, which asks the
+  target the same one question, so a proxy's traps and a getter see the
+  calls they saw. What a message resolves to, what it reads and what it
+  reports do not change.
+
 ## 3.2.2
 
 * **`eq`'s table of option keys lives with the placeholder it describes.**
