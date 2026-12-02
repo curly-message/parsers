@@ -1,7 +1,7 @@
 import * as defaultModifiers from './modifiers';
 import type { Cst, Parser, Modifier, Locale, Report } from './types';
-import type { Placeholder, Scanner, Span, Structure } from './utils';
-import { categorized, EVERY_TERMINATOR, failureCode, getModifierInput, lowered, MAX_TEXT_LENGTH, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, scanner, structure, unicodeEscape } from './utils';
+import type { Placeholder, Raiser, Scanner, Span, Structure } from './utils';
+import { categorized, EVERY_TERMINATOR, failureCode, getModifierInput, lowered, MAX_TEXT_LENGTH, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, raise, scanner, structure, unicodeEscape } from './utils';
 
 export type { Cst, Parser, Modifier, Locale, Report };
 
@@ -38,25 +38,6 @@ type Wrappers = Map<object, boolean | undefined>;
  * first write to it.
  */
 type Recorded = { conversions?: Conversions, wrappers?: Wrappers };
-
-/**
- * What the walk reads. It sees the message's id on top of what resolving one
- * needs, because a report names the message it came from, and what the call
- * around it has already converted and recognized. The option bag's own entries
- * reach it read: the modifiers a message can name and the defaults they read
- * are the call's own structure, read once for the call like the context's
- * entries, so the walk composes over them and asks the bag nothing. The walk
- * carries the host's props without reading one, so it names no props type of
- * its own.
- */
-type WalkProps = { value: Structure, props?: any, locale?: Locale, parserOptions?: Parser.Options<Modifier.Key, any>, modifierFor: (name: string) => Modifier.T<any, any> | undefined, modifierDefaults?: Modifier.Props, onReport?: Parser.OnReport, onSuspectValue?: Parser.OnSuspectValue, recognizeWrappers: boolean, payload?: Parser.Payload, id?: Parser.Id, recorded: Recorded };
-
-/**
- * Resolves a message. One walk produces the whole output: what a placeholder
- * resolves to is data and is never read back as syntax, so there is nothing to
- * repeat and nothing to answer with but the text.
- */
-type Interpolation = (config: WalkProps) => string;
 
 // A `Date`, a `RegExp` and a `Map` all say what they are through `toString`,
 // and so does a type an application declared or derived; a plain object says
@@ -171,10 +152,10 @@ const text = (value: any, recorded: Recorded): string | undefined => {
 // past, and every chain the format resolves reads its links through here. The
 // conversion behind it runs once for a value; the report does not, because each
 // link that finds nothing is a defect of its own.
-const describedText = (declared: any, onUndescribed: () => void, recorded: Recorded) => {
+const describedText = (declared: any, onUndescribed: Raiser, recorded: Recorded) => {
   const output = text(declared, recorded);
 
-  if (declared !== undefined && output === undefined) onUndescribed();
+  if (declared !== undefined && output === undefined) raise(onUndescribed);
 
   return output;
 };
@@ -189,7 +170,7 @@ const WRAPPED = ['value', 'default', 'props'];
 // entry is a defect of its own. An entry that refused is neither a wrapper nor
 // a value, so the answer is `undefined` and the caller reads it as absent
 // rather than converting it, which would ask it the same question again.
-const isWrapped = (value: any, recorded: Recorded, onRaise?: () => void) => {
+const isWrapped = (value: any, recorded: Recorded, onRaise?: Raiser) => {
   if (!isPlainObject(value)) return false;
 
   const wrappers = recorded.wrappers ??= new Map();
@@ -203,7 +184,7 @@ const isWrapped = (value: any, recorded: Recorded, onRaise?: () => void) => {
 
   const wrapped = wrappers.get(value);
 
-  if (wrapped === undefined) onRaise?.();
+  if (wrapped === undefined) raise(onRaise);
 
   return wrapped;
 };
@@ -222,7 +203,7 @@ const isLayer = (value: any) => !!value && (typeof value === 'object' || typeof 
 // composed under `number` beneath it. What leaves is the parser's own copy, so
 // a modifier that writes into what it was handed reaches neither the next
 // placeholder nor the caller.
-const ownSlice = (layers: any[], name: string, onRaise?: () => void) => layers.reduce((from, layer) => {
+const ownSlice = (layers: any[], name: string, onRaise?: Raiser) => layers.reduce((from, layer) => {
   const to = isLayer(layer) ? ownValue(layer, name, onRaise) : undefined;
 
   return isLayer(to) ? mergeLayer(from, to, onRaise) : from;
@@ -232,7 +213,7 @@ const ownSlice = (layers: any[], name: string, onRaise?: () => void) => layers.r
 // it, for a modifier handed nothing composed: every entry is read in the order
 // `ownSlice` reads it, so a getter or a proxy among the layers sees what it
 // would, and a refusal reports as it would.
-const readSlice = (layer: any, name: string, onRaise: () => void) => {
+const readSlice = (layer: any, name: string, onRaise: Raiser) => {
   const to = isLayer(layer) ? ownValue(layer, name, onRaise) : undefined;
 
   if (!isLayer(to)) return;
@@ -252,7 +233,7 @@ const SELECTIONS: Modifier.DefaultKeys[] = ['eq', 'ne', 'lt', 'gt', 'lte', 'gte'
 
 // Whether the modifier answering to a name is the selection this format
 // defines under it, and not one a host registered in its place.
-const isSelection = (name: string, modifierFor: (name: string) => unknown) => SELECTIONS.includes(name as Modifier.DefaultKeys) && modifierFor(name) === defaultModifiers[name as Modifier.DefaultKeys];
+const isSelection = (name: string, modifier: unknown) => SELECTIONS.includes(name as Modifier.DefaultKeys) && modifier === defaultModifiers[name as Modifier.DefaultKeys];
 
 // The properties that decide which digits a number is shown with, which are
 // the ones the host's plural rules take from its number formatting so that a
@@ -262,7 +243,7 @@ const SHOWN_DIGITS = ['minimumIntegerDigits', 'minimumFractionDigits', 'maximumF
 // The digit properties the layers hold under `number`, composed per property
 // and read name by name, so that nothing else `number` is configured with is
 // read on `plural`'s account.
-const shownDigitsOf = (layers: any[], onRaise?: () => void) => layers.reduce((from, layer) => {
+const shownDigitsOf = (layers: any[], onRaise?: Raiser) => layers.reduce((from, layer) => {
   const entry = isLayer(layer) ? ownValue(layer, 'number', onRaise) : undefined;
 
   if (!isLayer(entry)) return from;
@@ -373,9 +354,6 @@ let reentered = 0;
 // option value, none for the default.
 type Producing = { slot: Span | undefined, below: Producing | undefined };
 
-// A placeholder's read of an option value or, given no span, of its default.
-type TextOf = (slot: Span | undefined, mine: boolean) => Text;
-
 // What a modifier of the format is handed: the fields of the input a host's
 // modifier is handed, each text read through an accessor the class states
 // once. A read is the current modifier's where the placeholder that made the
@@ -384,29 +362,29 @@ type TextOf = (slot: Span | undefined, mine: boolean) => Text;
 class OwnOption {
   readonly #slot: Span;
 
-  readonly #textOf: TextOf;
+  readonly #reading: Reading;
 
-  constructor(readonly key: string, slot: Span, textOf: TextOf) {
+  constructor(readonly key: string, slot: Span, reading: Reading) {
     this.#slot = slot;
-    this.#textOf = textOf;
+    this.#reading = reading;
   }
 
   // The marker passes as text: only the format's own modifiers are handed
   // this, and they hand it back unread.
   get value() {
-    return this.#textOf(this.#slot, current === this.#textOf) as string;
+    return this.#reading.textOf(this.#slot, current === this.#reading) as string;
   }
 }
 
 class OwnInput {
-  readonly #textOf: TextOf;
+  readonly #reading: Reading;
 
-  constructor(readonly value: string, readonly options: OwnOption[], readonly props: any, readonly locale: Locale | undefined, readonly parserOptions: Parser.Options<Modifier.Key, any> | undefined, textOf: TextOf) {
-    this.#textOf = textOf;
+  constructor(readonly value: string, readonly options: OwnOption[], readonly props: any, readonly locale: Locale | undefined, readonly parserOptions: Parser.Options<Modifier.Key, any> | undefined, reading: Reading) {
+    this.#reading = reading;
   }
 
   get defaultValue() {
-    return this.#textOf(undefined, current === this.#textOf) as string;
+    return this.#reading.textOf(undefined, current === this.#reading) as string;
   }
 }
 
@@ -491,149 +469,122 @@ const suspect = (declaredText: string, placeholder: string, id: Parser.Id | unde
 // own text is syntax and is scanned for placeholders; what a placeholder
 // resolves to is data and is never scanned again, so nesting is what the
 // message spells rather than what a payload arranges (section 12).
-const interpolate: Interpolation = ({ value: { source, root }, props, payload, parserOptions, modifierFor, modifierDefaults, onReport, onSuspectValue, recognizeWrappers, locale, id: messageId, recorded }) => {
+//
+// The walk is an object and its steps are methods, so a resolution allocates
+// what it holds and nothing per step: a message resolved again, whose spans
+// are all read, costs the walk, a reading per placeholder and the text.
+class Walk {
+  // What the call has converted and recognized, the tables made by the first
+  // write to each.
+  conversions?: Conversions;
+
+  wrappers?: Wrappers;
+
+  // The call's own structure, read once for the call by `resolveCall` in the
+  // order a report of it names: the id first, so a read of the id that
+  // refuses reports with none.
+  id: Parser.Id | undefined = undefined;
+
+  payload: Parser.Payload | undefined = undefined;
+
+  props: Modifier.Props | undefined = undefined;
+
+  locale: Locale | undefined = undefined;
+
+  registered: Record<string, Modifier.T<any, any>> | undefined = undefined;
+
+  modifierDefaults: Modifier.Props | undefined = undefined;
+
+  onSuspectValue: Parser.OnSuspectValue | undefined = undefined;
+
+  recognizeWrappers = true;
+
+  source = '';
+
   // One scanner for the walk, made only if it reads a span no walk read
   // before: a verdict is final, so the span an opening brace derives is
   // settled once however many times the walk asks for it.
-  let scan: Scanner | undefined;
-  const scanOf = () => scan ??= scanner(source);
+  scan: Scanner | undefined = undefined;
 
   // What the output carries and what the payload is read for are budgets of
   // the resolution rather than of a placeholder: each is spent by what reaches
   // it, and what one placeholder spends is gone for every placeholder after
   // it (section 13).
-  let output = MAX_OUTPUT_LENGTH;
-  let read = MAX_READ_LENGTH;
+  output = MAX_OUTPUT_LENGTH;
+
+  read = MAX_READ_LENGTH;
+
   // A modifier may keep its input past the call, and the input's accessors
   // close over this walk. Once the walk has returned they answer what it
   // already rendered, so a read after the resolution renders nothing,
   // reports nothing and runs no host code.
-  let closed = false;
+  closed = false;
+
+  constructor(readonly parserOptions: Parser.Options<Modifier.Key, any> | undefined, readonly reported: string, readonly onReport: Parser.OnReport | undefined) {}
+
+  // A context entry or an entry of the option bag that refuses to be read.
+  raised() {
+    report('unserializable-value', this.reported, this.id, this.onReport);
+  }
+
+  scanOf() {
+    return this.scan ??= scanner(this.source);
+  }
+
+  // A name is looked up in the host's table and then in the built-in
+  // registry, which nothing writes to, rather than the two merged anew.
+  modifierFor(name: string): Modifier.T<any, any> | undefined {
+    return this.registered?.[name] ?? builtInModifiers[name];
+  }
 
   // Value text is what a placeholder takes from the payload, and every
   // character of it is spent whether or not any of it reaches the output: a
   // placeholder that reads a long value and selects nothing from it has
   // still done the reading.
-  const readText = (declared: any, raised: () => void, spelling: string) => {
-    const declaredText = typeof declared === 'string' ? declared : describedText(declared, raised, recorded);
+  readText(declared: any, reading: Reading) {
+    const declaredText = typeof declared === 'string' ? declared : describedText(declared, reading, this);
 
     if (declaredText !== undefined) {
-      read -= declaredText.length;
-      suspect(declaredText, spelling, messageId, onSuspectValue);
+      this.read -= declaredText.length;
+      suspect(declaredText, reading.placeholder.spelling, this.id, this.onSuspectValue);
     }
 
     return declaredText;
-  };
+  }
 
-  const resolvePlaceholder = (placeholder: Placeholder, depth: number): Text | Span => {
+  resolvePlaceholder(placeholder: Placeholder, depth: number): Text | Span {
     const { spelling, key, modifier: modifierKey, options: segments, inlineDefault } = placeholder;
     // A link that refuses to be read is not a link nobody passed. `ownValue`
     // answers nothing either way, because resolution must not throw; the
-    // difference between the two is what a report is for.
-    const raised = () => report('unserializable-value', spelling, messageId, onReport);
+    // difference between the two is what a report is for, and the reading
+    // is what reports it.
+    const reading = new Reading(this, placeholder, depth);
 
     // The budget is tested before this placeholder reads, so one that found a
     // budget and spent it past the limit resolved all the same, and this is
     // the one that pays for it.
-    if (read < 0) {
-      report('read-limit', spelling, messageId, onReport);
+    if (this.read < 0) {
+      report('read-limit', spelling, this.id, this.onReport);
 
       return '';
     }
 
-    const entry = ownValue(payload, key, raised);
+    const entry = ownValue(this.payload, key, reading);
     // The payload's root `default` is the fallback itself, never configuration.
     // A caller that turned recognition off passes entries it did not write, so
     // an entry shaped like a wrapper is a value here and converts as one.
-    const wrapped = recognizeWrappers && key !== 'default' ? isWrapped(entry, recorded, raised) : false;
+    const wrapped = this.recognizeWrappers && key !== 'default' ? isWrapped(entry, this, reading) : false;
     const wrapper = wrapped ? entry : undefined;
-    const value = wrapper ? ownValue(wrapper, 'value', raised) : wrapped === undefined ? undefined : entry;
-    const valueText = readText(value, raised, spelling);
+    const value = wrapper ? ownValue(wrapper, 'value', reading) : wrapped === undefined ? undefined : entry;
+    const valueText = this.readText(value, reading);
 
     // A placeholder that names no modifier and declares no option is its
     // value, where it has one and is within the nesting limit: nothing below
     // would read, call or report anything else for it.
     if (valueText !== undefined && !modifierKey && !segments.length && depth <= MAX_NESTING) return valueText;
 
-    const payloadText = (declared: any) => readText(declared, raised, spelling);
-
-    // An option value is the message's own text, so it is rendered rather than
-    // read, and the placeholders it writes resolve one level deeper. A
-    // modifier asks for the options it was given when it wants them and may
-    // ask twice, so what a read produced is kept and not produced again, and
-    // an option the modifier passes over is never rendered at all, so however
-    // deeply it nests it costs nothing and reaches no limit. The default is
-    // kept the same way, under no span: its chain is walked once.
-    //
-    // A modifier may keep what it was handed, so not every read is made
-    // while the modifier called for this placeholder is the current one, and
-    // code beneath that call may read one option from inside the render of
-    // another. Either read stands at this placeholder's depth and not at
-    // its reader's, so the nesting limit does not count it: a flat message
-    // whose modifiers each read what the one before kept goes a level deeper
-    // per placeholder. Those are counted while they produce their text, and
-    // one made with `MAX_REENTRY` of them in progress is refused. A read of
-    // what is being produced is refused whatever the count and whoever makes
-    // it: it has no text yet, and producing it inside itself would resolve
-    // its placeholders twice. A refused read answers the empty string, fails
-    // nothing and is not kept, so a later read produces the text. A read of text already produced is none of
-    // these: it holds no place and answers what is kept.
-    let produced: Map<Span | undefined, Text> | undefined;
-    let producing: Producing | undefined;
-    const textOf: TextOf = (slot, mine) => {
-      const known = produced?.get(slot);
-
-      if (known !== undefined) return known;
-      if (closed) return '';
-
-      let inside = producing;
-
-      while (inside && inside.slot !== slot) inside = inside.below;
-
-      const own = mine && !producing;
-
-      if (inside || (!own && reentered >= MAX_REENTRY)) return '';
-
-      const below = producing;
-
-      producing = { slot, below };
-
-      if (!own) reentered += 1;
-
-      try {
-        const text = slot ? plainText(source, scanOf, slot) ?? render(slot, depth + 1) : declaredDefault() ?? (inlineDefault ? plainText(source, scanOf, inlineDefault) ?? render(inlineDefault, depth + 1) : '');
-
-        (produced ??= new Map()).set(slot, text);
-
-        return text;
-      } finally {
-        // Each is put back by an assignment and none by a call: the host's
-        // stack may have run out under the read, and a call made on the way
-        // out of it could raise in turn and leave the rest as it stood.
-        producing = below;
-
-        if (!own) reentered -= 1;
-      }
-    };
-
-    let built: any[] | undefined;
-    const optionsOf = () => built ??= segments.map((segment) => ({ key: segment.key, get value() { return readByHost(textOf(segment.value, current === built), closed); } }));
-
-    // A placeholder can name `default` itself, and then the chain's payload
-    // link is the entry it has already read as its value. One entry is read
-    // once: reading it again would describe a single value that cannot become
-    // text as two, and would spend the read budget twice over.
-    const payloadDefault = key === 'default' ? () => valueText : () => payloadText(ownValue(payload, 'default', raised));
-
-    // The wrapper speaks for its own value, the payload for every key it does
-    // not carry, and the message only for what neither of them says. Converting
-    // one costs a full serialization, so a link waits for the one before it to
-    // come back empty, and the chain waits for a reader.
-    const declaredDefault = () => payloadText(ownValue(wrapper, 'default', raised)) ?? payloadDefault();
-
-    // The walk taking this placeholder's fallback chain reads the default as
-    // the modifier called for the placeholder does while it is current.
-    const defaultText = () => textOf(undefined, true);
+    reading.wrapper = wrapper;
+    reading.valueText = valueText;
 
     // The nesting limit bounds resolution and not derivation: every
     // placeholder's span is settled before the walk starts, and what the limit
@@ -646,9 +597,9 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // span is handed back for the walk to render in this placeholder's place
     // rather than rendered from here, a call deeper per level.
     if (depth > MAX_NESTING) {
-      report('nesting-limit', spelling, messageId, onReport);
+      report('nesting-limit', spelling, this.id, this.onReport);
 
-      return declaredDefault() ?? inlineDefault ?? '';
+      return reading.declaredDefault() ?? inlineDefault ?? '';
     }
 
     const hasModifier = !!modifierKey;
@@ -656,10 +607,10 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // A modifier nobody registered is a defect in the message, not a selection:
     // running `eq` in its place would render a plausible answer to a question the
     // message never asked.
-    if (hasModifier && modifierFor(modifierKey) === undefined) {
-      report('unknown-modifier', spelling, messageId, onReport);
+    if (hasModifier && this.modifierFor(modifierKey) === undefined) {
+      report('unknown-modifier', spelling, this.id, this.onReport);
 
-      return defaultText();
+      return reading.defaultText();
     }
 
     // A selection selects among the options a placeholder declares, so one
@@ -671,21 +622,21 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // a selection it names was asked nothing. A host that registered its own
     // modifier under the name replaced the format's, so the placeholder asks
     // the host's modifier and is no selection either.
-    if (key !== undefined && !segments.length && isSelection(modifierKey, modifierFor)) {
-      report('missing-options', spelling, messageId, onReport);
+    if (key !== undefined && !segments.length && isSelection(modifierKey, this.modifierFor(modifierKey))) {
+      report('missing-options', spelling, this.id, this.onReport);
 
-      return defaultText();
+      return reading.defaultText();
     }
 
     // An absent value is nothing to compare against, whatever the modifier
     // asks: the placeholder takes the fallback chain rather than measuring the
     // host's own word for absence.
-    if (valueText === undefined) return defaultText();
+    if (valueText === undefined) return reading.defaultText();
 
     if (!hasModifier && !segments.length) return valueText;
 
     const modifierName = hasModifier ? modifierKey : 'eq';
-    const modifier = modifierFor(modifierName)!;
+    const modifier = this.modifierFor(modifierName)!;
 
     const around = current;
 
@@ -699,12 +650,8 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       // modifier nobody configured reads an object all the same.
       // Props are one input of the placeholder, however many layers and
       // properties make them up, so what refuses among them reports once.
-      let propsRefused = false;
-      const propsRaised = () => {
-        if (propsRefused) return;
-        propsRefused = true;
-        raised();
-      };
+      const propsRaised = new Once(reading);
+      const { modifierDefaults, props } = this;
       const wrapperProps = ownValue(wrapper, 'props', propsRaised);
 
       // The format's own `eq` reads no props, and is handed none, so what
@@ -717,7 +664,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
         current = placeholder;
 
         const index = equalOf(placeholder, valueText);
-        const answer = index < 0 ? defaultText() : plainText(source, scanOf, segments[index].value) ?? render(segments[index].value, depth + 1);
+        const answer = index < 0 ? reading.defaultText() : this.option(segments[index].value, depth);
 
         current = around;
 
@@ -758,8 +705,8 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       if (categories) {
         current = placeholder;
 
-        const index = categories(valueText, segments, modifierProps, locale, exactOf(placeholder));
-        const answer = index < 0 ? defaultText() : plainText(source, scanOf, segments[index].value) ?? render(segments[index].value, depth + 1);
+        const index = categories(valueText, segments, modifierProps, this.locale, exactOf(placeholder));
+        const answer = index < 0 ? reading.defaultText() : this.option(segments[index].value, depth);
 
         current = around;
 
@@ -768,12 +715,12 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
 
       // `OwnInput` mirrors the fields of the literal a host's modifier is handed.
       const own = modifier === builtInModifiers[modifierName];
-      const options = own ? segments.map((segment) => new OwnOption(segment.key, segment.value, textOf)) : optionsOf();
+      const options = own ? segments.map((segment) => new OwnOption(segment.key, segment.value, reading)) : reading.optionsOf();
       const input = own
-        ? new OwnInput(valueText, options, modifierProps, locale, parserOptions, textOf)
-        : { value: valueText, options, props: modifierProps, get defaultValue() { return readByHost(textOf(undefined, current === options), closed); }, locale, parserOptions };
+        ? new OwnInput(valueText, options, modifierProps, this.locale, this.parserOptions, reading)
+        : { value: valueText, options, props: modifierProps, get defaultValue() { return readByHost(reading.textOf(undefined, current === options), reading.walk.closed); }, locale: this.locale, parserOptions: this.parserOptions };
 
-      current = own ? textOf : options;
+      current = own ? reading : options;
 
       const answer: unknown = modifier(input);
 
@@ -783,7 +730,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       // the marker, which they hand back as the text they selected.
       if (typeof answer === 'string' || answer === OVERLONG) return answer;
 
-      return describedText(answer, raised, recorded) ?? defaultText();
+      return describedText(answer, reading, this) ?? reading.defaultText();
     } catch (failure) {
       current = around;
 
@@ -792,14 +739,21 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
       // failure it has always been.
       const code = failureCode(failure) ?? 'failed-modifier';
 
-      report(code, spelling, messageId, onReport);
+      report(code, spelling, this.id, this.onReport);
 
       // A locale nobody supplied is the one failure the chain does not answer:
       // a declared default stands in for a value the modifier cannot read,
       // never for the locale it would have formatted in.
-      return code === 'missing-locale' ? '' : defaultText();
+      return code === 'missing-locale' ? '' : reading.defaultText();
     }
-  };
+  }
+
+  // An option value or an inline default as the walk renders it: its text,
+  // where it writes no placeholder, and otherwise the span rendered one level
+  // deeper.
+  option(span: Span, depth: number): Text {
+    return plainText(this.source, this, span) ?? this.render(span, depth + 1);
+  }
 
   // The inline default a refused placeholder hands back, rendered one level
   // deeper in the placeholder's place, onto the parts of the span it is nested
@@ -816,8 +770,8 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
   // would carry the parts past the room the level has left is not written,
   // and the walk carries on, so everything is still read and reported; it
   // answers the text, or the marker where it is not all written.
-  const follow = (span: Span, depth: number, room: number): Text => {
-    const spans = [{ ...partsOf(source, scanOf, span), next: 0 }];
+  follow(span: Span, depth: number, room: number): Text {
+    const spans = [{ ...partsOf(this.source, this, span), next: 0 }];
     const parts: string[] = [];
     let left = room;
     const push = (piece: Text) => {
@@ -841,7 +795,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
         continue;
       }
 
-      const resolved = resolvePlaceholder(frame.placeholders[frame.next], depth + spans.length - 1);
+      const resolved = this.resolvePlaceholder(frame.placeholders[frame.next], depth + spans.length - 1);
 
       frame.next += 1;
 
@@ -849,7 +803,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
         push(resolved);
         push(frame.texts[frame.next]);
       } else {
-        const inner = partsOf(source, scanOf, resolved);
+        const inner = partsOf(this.source, this, resolved);
 
         push(inner.texts[0]);
         spans.push({ ...inner, next: 0 });
@@ -857,7 +811,7 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     }
 
     return left >= 0 ? parts.join('') : OVERLONG;
-  };
+  }
 
   // A span below the message: the characters it wrote itself, with their
   // escape sequences removed, and the placeholders it wrote resolved. Each
@@ -867,15 +821,15 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
   // hands up `OVERLONG`, but resolves every placeholder it writes, so what
   // they read and report is what a host that holds the text reads and
   // reports.
-  const render = (span: Span, depth: number): Text => {
-    const { texts, placeholders } = partsOf(source, scanOf, span);
+  render(span: Span, depth: number): Text {
+    const { texts, placeholders } = partsOf(this.source, this, span);
     let text = texts[0];
     let index = 0;
 
     for (; index < placeholders.length; index += 1) {
-      const resolved = resolvePlaceholder(placeholders[index], depth);
+      const resolved = this.resolvePlaceholder(placeholders[index], depth);
       const after = texts[index + 1];
-      const piece = typeof resolved === 'object' ? follow(resolved, depth + 1, MAX_TEXT_LENGTH - text.length) : resolved;
+      const piece = typeof resolved === 'object' ? this.follow(resolved, depth + 1, MAX_TEXT_LENGTH - text.length) : resolved;
 
       if (piece === OVERLONG || text.length + piece.length + after.length > MAX_TEXT_LENGTH) break;
 
@@ -890,60 +844,185 @@ const interpolate: Interpolation = ({ value: { source, root }, props, payload, p
     // Past the length, nothing more of the level is written, and every
     // placeholder it writes still resolves.
     for (index += 1; index < placeholders.length; index += 1) {
-      const resolved = resolvePlaceholder(placeholders[index], depth);
+      const resolved = this.resolvePlaceholder(placeholders[index], depth);
 
-      if (typeof resolved === 'object') follow(resolved, depth + 1, -1);
+      if (typeof resolved === 'object') this.follow(resolved, depth + 1, -1);
     }
 
     return OVERLONG;
-  };
-
-  try {
-    // The message, rendered as a span below it is, but that its own text is
-    // the caller's and always renders, so it never hands up the marker.
-    const { texts, placeholders } = partsOf(source, scanOf, root);
-    let text = texts[0];
-    // How far the output limit lies beyond the text length, where the length
-    // binds first at the message.
-    let beyond = 0;
-
-    // What the results may add beside the message's own text is bounded by
-    // the text length too. Unescaped text is never longer than the source,
-    // so below this the output limit binds first and the length is never
-    // counted; above it, where the length binds first, the output is lowered
-    // to it, and a result past it is told apart by how far the output limit
-    // lies beyond.
-    if (source.length > MAX_TEXT_LENGTH - MAX_OUTPUT_LENGTH) {
-      const room = Math.max(0, texts.reduce((left, piece) => left - piece.length, MAX_TEXT_LENGTH));
-
-      if (room < output) {
-        beyond = output - room;
-        output = room;
-      }
-    }
-
-    for (let index = 0; index < placeholders.length; index += 1) {
-      const resolved = resolvePlaceholder(placeholders[index], 1) as Text;
-
-      // Only what the output carries is counted, and a result nested in
-      // another reaches the output through the one around it, so the charge
-      // is made where the walk meets the message itself and a result is
-      // counted once. A placeholder of the message is within the nesting
-      // limit, so it hands back no span.
-      if (resolved !== OVERLONG && resolved.length <= output) {
-        output -= resolved.length;
-
-        text += resolved;
-      } else report('output-limit', placeholders[index].spelling, messageId, onReport, resolved !== OVERLONG && resolved.length <= output + beyond ? MAX_TEXT_LENGTH : undefined);
-
-      text += texts[index + 1];
-    }
-
-    return text;
-  } finally {
-    closed = true;
   }
-};
+
+  // The message, rendered as a span below it is, but that its own text is the
+  // caller's and always renders, so it never hands up the marker.
+  run(root: Span) {
+    try {
+      const { texts, placeholders } = partsOf(this.source, this, root);
+      let text = texts[0];
+      // How far the output limit lies beyond the text length, where the length
+      // binds first at the message.
+      let beyond = 0;
+
+      // What the results may add beside the message's own text is bounded by
+      // the text length too. Unescaped text is never longer than the source,
+      // so below this the output limit binds first and the length is never
+      // counted; above it, where the length binds first, the output is lowered
+      // to it, and a result past it is told apart by how far the output limit
+      // lies beyond.
+      if (this.source.length > MAX_TEXT_LENGTH - MAX_OUTPUT_LENGTH) {
+        const room = Math.max(0, texts.reduce((left, piece) => left - piece.length, MAX_TEXT_LENGTH));
+
+        if (room < this.output) {
+          beyond = this.output - room;
+          this.output = room;
+        }
+      }
+
+      for (let index = 0; index < placeholders.length; index += 1) {
+        const resolved = this.resolvePlaceholder(placeholders[index], 1) as Text;
+
+        // Only what the output carries is counted, and a result nested in
+        // another reaches the output through the one around it, so the charge
+        // is made where the walk meets the message itself and a result is
+        // counted once. A placeholder of the message is within the nesting
+        // limit, so it hands back no span.
+        if (resolved !== OVERLONG && resolved.length <= this.output) {
+          this.output -= resolved.length;
+
+          text += resolved;
+        } else report('output-limit', placeholders[index].spelling, this.id, this.onReport, resolved !== OVERLONG && resolved.length <= this.output + beyond ? MAX_TEXT_LENGTH : undefined);
+
+        text += texts[index + 1];
+      }
+
+      return text;
+    } finally {
+      this.closed = true;
+    }
+  }
+}
+
+// What refuses among one input however many of its entries refuse, a
+// placeholder's props or the registry, which reports once.
+class Once {
+  refused = false;
+
+  constructor(readonly inner: { raised: () => void }) {}
+
+  raised() {
+    if (this.refused) return;
+    this.refused = true;
+    this.inner.raised();
+  }
+}
+
+// One placeholder as the walk resolves it: what it read of the payload, and
+// what its option values and its default produced.
+//
+// An option value is the message's own text, so it is rendered rather than
+// read, and the placeholders it writes resolve one level deeper. A modifier
+// asks for the options it was given when it wants them and may ask twice, so
+// what a read produced is kept and not produced again, and an option the
+// modifier passes over is never rendered at all, so however deeply it nests it
+// costs nothing and reaches no limit. The default is kept the same way, under
+// no span: its chain is walked once.
+//
+// A modifier may keep what it was handed, so not every read is made while the
+// modifier called for this placeholder is the current one, and code beneath
+// that call may read one option from inside the render of another. Either
+// read stands at this placeholder's depth and not at its reader's, so the
+// nesting limit does not count it: a flat message whose modifiers each read
+// what the one before kept goes a level deeper per placeholder. Those are
+// counted while they produce their text, and one made with `MAX_REENTRY` of
+// them in progress is refused. A read of what is being produced is refused
+// whatever the count and whoever makes it: it has no text yet, and producing
+// it inside itself would resolve its placeholders twice. A refused read
+// answers the empty string, fails nothing and is not kept, so a later read
+// produces the text. A read of text already produced is none of these: it
+// holds no place and answers what is kept.
+class Reading {
+  wrapper: any = undefined;
+
+  valueText: string | undefined = undefined;
+
+  produced: Map<Span | undefined, Text> | undefined = undefined;
+
+  producing: Producing | undefined = undefined;
+
+  built: any[] | undefined = undefined;
+
+  constructor(readonly walk: Walk, readonly placeholder: Placeholder, readonly depth: number) {}
+
+  raised() {
+    report('unserializable-value', this.placeholder.spelling, this.walk.id, this.walk.onReport);
+  }
+
+  textOf(slot: Span | undefined, mine: boolean): Text {
+    const known = this.produced?.get(slot);
+
+    if (known !== undefined) return known;
+    if (this.walk.closed) return '';
+
+    let inside = this.producing;
+
+    while (inside && inside.slot !== slot) inside = inside.below;
+
+    const own = mine && !this.producing;
+
+    if (inside || (!own && reentered >= MAX_REENTRY)) return '';
+
+    const below = this.producing;
+
+    this.producing = { slot, below };
+
+    if (!own) reentered += 1;
+
+    try {
+      const { inlineDefault } = this.placeholder;
+      const text = slot ? this.walk.option(slot, this.depth) : this.declaredDefault() ?? (inlineDefault ? this.walk.option(inlineDefault, this.depth) : '');
+
+      (this.produced ??= new Map()).set(slot, text);
+
+      return text;
+    } finally {
+      // Each is put back by an assignment and none by a call: the host's
+      // stack may have run out under the read, and a call made on the way
+      // out of it could raise in turn and leave the rest as it stood.
+      this.producing = below;
+
+      if (!own) reentered -= 1;
+    }
+  }
+
+  // The walk taking this placeholder's fallback chain reads the default as
+  // the modifier called for the placeholder does while it is current.
+  defaultText() {
+    return this.textOf(undefined, true);
+  }
+
+  // The wrapper speaks for its own value, the payload for every key it does
+  // not carry, and the message only for what neither of them says. Converting
+  // one costs a full serialization, so a link waits for the one before it to
+  // come back empty, and the chain waits for a reader.
+  //
+  // A placeholder can name `default` itself, and then the chain's payload
+  // link is the entry it has already read as its value. One entry is read
+  // once: reading it again would describe a single value that cannot become
+  // text as two, and would spend the read budget twice over.
+  declaredDefault() {
+    const { walk } = this;
+
+    return walk.readText(ownValue(this.wrapper, 'default', this), this) ?? (this.placeholder.key === 'default' ? this.valueText : walk.readText(ownValue(walk.payload, 'default', this), this));
+  }
+
+  // The options a host's modifier is handed, made once for the placeholder.
+  optionsOf() {
+    return this.built ??= this.placeholder.options.map((segment) => hostOption(this, segment.key, segment.value));
+  }
+}
+
+// An option as a host's modifier is handed it: `key` and `value` its own
+// entries, the value read when it is asked for.
+const hostOption = (reading: Reading, key: string, slot: Span) => ({ key, get value() { return readByHost(reading.textOf(slot, current === reading.built), reading.walk.closed); } });
 
 // What a parser keeps of the messages it resolved, so a message resolved
 // again is not read again. The bound is in characters as well as in messages,
@@ -990,19 +1069,23 @@ const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | 
   // name the message is one of the entries, so the message is what a report
   // of one carries: `reported`. Both are the call's own structure, read once
   // for the call: a pass composes over what the call holds rather than
-  // asking the bag again.
-  const id: Parser.Id | undefined = ownValue(context, 'id', () => report('unserializable-value', reported, undefined, onReport));
-  const callRaised = () => report('unserializable-value', reported, id, onReport);
-  const payload: Parser.Payload | undefined = ownValue(context, 'payload', callRaised);
-  const props: Modifier.Props | undefined = ownValue(context, 'props', callRaised);
-  const locale: Locale | undefined = ownValue(context, 'locale', callRaised);
-  const customModifiers: Modifier.CustomModifiers | undefined = ownValue(parserOptions, 'customModifiers', callRaised);
-  const modifierDefaults: Modifier.Props | undefined = ownValue(parserOptions, 'modifierDefaults', callRaised);
-  const onSuspectValue: Parser.OnSuspectValue | undefined = ownValue(parserOptions, 'onSuspectValue', callRaised) ?? undefined;
+  // asking the bag again. The walk holds them, and reports a refusal with the
+  // id it holds, which is none while the id itself is read.
+  const walk = new Walk(parserOptions, reported, onReport);
+
+  walk.id = ownValue(context, 'id', walk);
+  walk.payload = ownValue(context, 'payload', walk);
+  walk.props = ownValue(context, 'props', walk);
+  walk.locale = ownValue(context, 'locale', walk);
+
+  const customModifiers: Modifier.CustomModifiers | undefined = ownValue(parserOptions, 'customModifiers', walk);
+
+  walk.modifierDefaults = ownValue(parserOptions, 'modifierDefaults', walk);
+  walk.onSuspectValue = ownValue(parserOptions, 'onSuspectValue', walk) ?? undefined;
   // Recognition is on where the caller says nothing (specification, section
   // 4.1), so an entry that refuses to be read leaves it where it was and is
   // reported like every other refusal.
-  const recognizeWrappers = !!(ownValue(parserOptions, 'recognizeWrappers', callRaised) ?? true);
+  walk.recognizeWrappers = !!(ownValue(parserOptions, 'recognizeWrappers', walk) ?? true);
   // Each layer of the registry contributes the modifiers it holds and nothing
   // else: an entry that cannot be called is not one a message can name and
   // not one that shadows the name it would replace. Filtered after the
@@ -1011,13 +1094,7 @@ const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | 
   // registry, which nothing writes to, rather than the two merged anew. The
   // registry is one input of the call however many of its entries refuse,
   // so it reports once.
-  let registryRefused = false;
-  const registered = customModifiers === undefined ? undefined : ownModifiers(customModifiers, () => {
-    if (registryRefused) return;
-    registryRefused = true;
-    callRaised();
-  });
-  const modifierFor = (name: string): Modifier.T<any, any> | undefined => registered?.[name] ?? builtInModifiers[name];
+  walk.registered = customModifiers === undefined ? undefined : ownModifiers(customModifiers, new Once(walk));
   // One value converts once, however many placeholders read it: the walk is
   // the costly step. So is one entry asked once whether it configures its
   // value, because asking enumerates it. The call is the scope — a payload
@@ -1027,8 +1104,7 @@ const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | 
   // resolution, once the call has read what every call reads.
   if (typeof source === 'string' && !source.includes('{{') && !source.includes('\\')) return source;
 
-  const recorded: Recorded = {};
-  const value = structureFor(source, recorded);
+  const value = structureFor(source, walk);
 
   if (value === undefined) return '';
 
@@ -1038,7 +1114,9 @@ const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | 
 
   if (parts && !parts.placeholders.length) return parts.texts[0];
 
-  return interpolate({ value, payload, props, parserOptions, modifierFor, modifierDefaults, onReport, onSuspectValue, recognizeWrappers, locale, id, recorded });
+  walk.source = value.source;
+
+  return walk.run(value.root);
 };
 
 // The message converts once, here, as a resolution would convert it, and only
