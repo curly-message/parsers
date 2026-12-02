@@ -36,7 +36,8 @@ func TestResolveAllocations(t *testing.T) {
 		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 4, 2},
 		{"{{g; male:He; female:She; default:They}} replied.", map[string]any{"g": "female"}, nil, 4, 2},
 		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 3, 1},
-		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 10, 7},
+		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 9, 6},
+		{"{{v:number}}", map[string]any{"v": 1234.5}, english{}, 8, 7},
 		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, nil, 18, 17},
 	} {
 		context := curly.Context{Payload: c.payload, Locale: &locale}

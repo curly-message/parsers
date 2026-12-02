@@ -192,11 +192,19 @@ func (w *walk) widened(props map[string]any) map[string]any {
 			}
 		}
 
-		props["maximumFractionDigits"] = maximum
+		if maximum == 2 {
+			props["maximumFractionDigits"] = defaultMaximum
+		} else {
+			props["maximumFractionDigits"] = maximum
+		}
 	}
 
 	return props
 }
+
+// defaultMaximum is number's default maximum, boxed once rather than in
+// each composition that takes it.
+var defaultMaximum any = 2.0
 
 // ask makes a formatting request of the host's facility, contained.
 func (s *slot) ask(request func(Intl) (string, error)) (string, Code) {
