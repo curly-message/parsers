@@ -1057,6 +1057,27 @@ def test_a_pattern_no_instant_changes_is_rewritten_once(monkeypatch: pytest.Monk
     assert date._fixed.cache_info().maxsize == 1024
 
 
+def test_a_locale_s_digits_and_plural_rules_are_read_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    locale = importlib.import_module("curly_message_parser._intl.locale")
+    read: list[object] = []
+    item = locale._Unshared.__getitem__
+
+    def spy(self: object, key: object) -> object:
+        read.append(key)
+        return item(self, key)
+
+    message = "{{v:number}} {{v:plural; few:B; other:A}} {{v:ordinal; two:C; other:D}}"
+    assert resolve(message, {"v": 2}, "cs") == ("2 B D", [])
+    monkeypatch.setattr(locale._Unshared, "__getitem__", spy)
+    assert resolve(message, {"v": 2}, "cs") == ("2 B D", [])
+    assert read == []
+    # Near miss: a currency reads its pattern and its symbol off the locale.
+    assert resolve("{{v:currency}}", {"v": 2}, "cs", currency={"currency": "USD"})[0]
+    assert read
+
+
 def requests(message: str, payload: dict[str, Any], **props: dict[str, Any]) -> list[Any]:
     with record() as made:
         resolve(message, payload, **props)

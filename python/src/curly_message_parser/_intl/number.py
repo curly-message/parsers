@@ -190,9 +190,12 @@ def _use_grouping(options: Options, fallback: str) -> str | None:
 Symbols = Mapping[str, str]
 
 
-def _symbols(locale: Locale) -> Symbols:
-    found: Symbols = locale.number_symbols["latn"]
-    return found
+@functools.lru_cache(maxsize=256)
+def _latin(locale: Locale) -> tuple[Symbols, NumberPattern]:
+    # The locale's Latin symbols, copied once into a plain dict, and its
+    # decimal pattern, read once: each read through its view of the data
+    # wraps every dict it passes through.
+    return dict(locale.number_symbols["latn"]), locale.decimal_formats[None]
 
 
 def _affix(text: str, symbols: Symbols, sign: str, currency: Callable[[int], str]) -> str:
@@ -448,7 +451,7 @@ def _currency_text(locale: Locale, code: str, display: str) -> Callable[[int], s
 def format_number(tag: object, spec: NumberSpec, value: float) -> str:
     """``new Intl.NumberFormat(tag, options).format(value)``, the options read into ``spec``."""
     locale, _ = babel_locale(tag)
-    symbols = _symbols(locale)
+    symbols, decimal_pattern = _latin(locale)
     with decimal.localcontext(PRECISION):
         number = Decimal(repr(float(value)))
         if spec.style == "percent":
@@ -460,10 +463,8 @@ def format_number(tag: object, spec: NumberSpec, value: float) -> str:
         elif spec.style == "percent" or _percent_unit(spec):
             pattern = locale.percent_formats[None]
         else:
-            pattern = locale.decimal_formats[None]
-        core = _digits_text(
-            rounded, locale.decimal_formats[None] if key else pattern, spec, symbols
-        )
+            pattern = decimal_pattern
+        core = _digits_text(rounded, decimal_pattern if key else pattern, spec, symbols)
         if spec.notation in ("scientific", "engineering"):
             core += symbols["exponential"]
             if exponent < 0:

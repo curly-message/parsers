@@ -21,6 +21,10 @@
   name change with the instant, so a pattern holding neither is kept as ICU
   writes it, at most 1 024 of them (`{{d:date}}` at `dateStyle: short`:
   about 41 µs to 29 µs).
+* **A locale's Latin digits, its decimal pattern and its plural rules are
+  read once for the process**, at most 256 locales, instead of through
+  Babel's view of its data on each number and each selection
+  (`{{n:number}}`: about 28 µs to 25 µs).
 
 ## 1.0.1
 

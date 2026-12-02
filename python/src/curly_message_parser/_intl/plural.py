@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import decimal
+import functools
 from decimal import Decimal
+
+from babel import Locale
+from babel.plural import PluralRule
 
 from .digits import PRECISION, Digits, format_numeric, read_digits, selection_operand
 from .locale import babel_locale
@@ -21,6 +25,13 @@ class PluralSpec:
         self.digits: Digits = read_digits(options, 0, 3, "standard")
 
 
+@functools.lru_cache(maxsize=512)
+def _rule(locale: Locale, kind: str) -> PluralRule:
+    # Read once for each locale and kind, past the locale's view of its data.
+    found: PluralRule = locale.ordinal_form if kind == "ordinal" else locale.plural_form
+    return found
+
+
 def select(tag: object, spec: PluralSpec, value: float) -> str:
     """``new Intl.PluralRules(tag, options).select(value)``, the options read into ``spec``.
 
@@ -30,5 +41,4 @@ def select(tag: object, spec: PluralSpec, value: float) -> str:
     locale, _ = babel_locale(tag)
     with decimal.localcontext(PRECISION):
         operand = selection_operand(format_numeric(spec.digits, Decimal(repr(float(value)))))
-        rule = locale.ordinal_form if spec.kind == "ordinal" else locale.plural_form
-        return str(rule(operand))
+        return str(_rule(locale, spec.kind)(operand))
