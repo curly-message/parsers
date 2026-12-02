@@ -8,6 +8,7 @@ use CurlyMessage\Internal\Placeholder;
 use CurlyMessage\Internal\Record;
 use CurlyMessage\Internal\Records;
 use CurlyMessage\Internal\Scanner;
+use CurlyMessage\Internal\Text;
 use CurlyMessage\Parser;
 use CurlyMessage\Report;
 use CurlyMessage\Tests\Unit\Apart;
@@ -72,12 +73,17 @@ final class RecordsTest extends TestCase
         $recorded = new Scanner($text, $record->verdicts);
         $spans = [[0, strlen($text)]];
         $placeholders = [];
+        $walked = [];
 
         while ($spans !== []) {
             [$from, $to] = array_pop($spans);
+            $start = $from;
+            $pieces = [$to];
 
             while (($match = $fresh->next($from, $to)) !== null) {
                 self::assertSame($match, $recorded->next($from, $to));
+                $pieces[] = Text::unesc(substr($text, $from, $match[0] - $from));
+                array_push($pieces, ...$match);
                 [$open, $from] = $match;
                 $placeholder = Placeholder::parse($text, $open, $from, $fresh);
                 $placeholders[$open] = $placeholder;
@@ -92,6 +98,8 @@ final class RecordsTest extends TestCase
             }
 
             self::assertNull($recorded->next($from, $to));
+            $pieces[] = Text::unesc(substr($text, $from, $to - $from));
+            $walked[$start] = $pieces;
         }
 
         ksort($placeholders);
@@ -99,10 +107,34 @@ final class RecordsTest extends TestCase
         ksort($kept);
 
         self::assertEquals($placeholders, $kept);
-        self::assertSame($record->verdicts, $recorded->verdicts(), 'The walk settled a verdict the record lacks.');
 
-        foreach ($fresh->verdicts() as $open => $close) {
-            self::assertSame($close, $record->verdicts[$open]);
+        // A span is planned as a walk of it renders it, and only one a walk
+        // renders, the message's own first.
+        $planned = [];
+
+        foreach ([0 => 0] + $record->spans as $start => $begins) {
+            $end = $record->plan[$begins + 1];
+
+            self::assertIsInt($end);
+            $planned[$start] = [$record->plan[$begins], ...array_slice($record->plan, $begins + 2, $end - $begins - 1)];
+        }
+
+        ksort($planned);
+        ksort($walked);
+
+        self::assertCount(array_sum(array_map(count(...), $planned)) + count($planned), $record->plan);
+
+        // A record that plans the whole walk keeps no verdict, since the walk
+        // asks the scanner nothing; one that plans part keeps each.
+        if ($record->verdicts === []) {
+            self::assertSame($walked, $planned);
+        } else {
+            self::assertSame(array_intersect_key($walked, $planned), $planned);
+            self::assertSame($record->verdicts, $recorded->verdicts(), 'The walk settled a verdict the record lacks.');
+
+            foreach ($fresh->verdicts() as $open => $close) {
+                self::assertSame($close, $record->verdicts[$open]);
+            }
         }
     }
 
@@ -183,12 +215,24 @@ final class RecordsTest extends TestCase
         // What it read serves the resolution that asked, as far as it read.
         self::assertNotSame([], $record->placeholders);
         self::assertLessThan(100, count($record->placeholders));
+        // Its walk is planned in part, so the scanner keeps its verdicts.
+        $fresh = new Scanner($large);
+
+        for ($at = 0; ($match = $fresh->next($at, strlen($large))) !== null;) {
+            $at = $match[1];
+        }
+
+        self::assertNotSame([], $fresh->verdicts());
+
+        foreach ($fresh->verdicts() as $open => $close) {
+            self::assertSame($close, $record->verdicts[$open]);
+        }
 
         // The message is found from then on, so nothing reads it whole again.
         $found = Records::of($large);
 
         self::assertNotNull($found);
-        self::assertSame([[], []], [$found->verdicts, $found->placeholders]);
+        self::assertSame([[], [], [], []], [$found->verdicts, $found->placeholders, $found->plan, $found->spans]);
         self::assertSame([1, $found->charge], Records::kept());
         self::assertLessThan(Records::KEPT_RECORD, $found->charge);
         self::assertSame(str_repeat('c ', 100), (new Parser())->resolve($large, ['a' => 'b']));
@@ -232,7 +276,7 @@ final class RecordsTest extends TestCase
 
     public function testLetsGoOfTheOldestRecordsWhereANewOneDoesNotFit(): void
     {
-        $text = static fn(int $at): string => str_pad("{$at} {{count:plural; one:{{count}} item; other:{{count}} items}}", 80);
+        $text = static fn(int $at): string => str_pad(sprintf('%04d {{count:plural; one:{{count}} item; other:{{count}} items}}', $at), 80);
         $first = Records::admit($text(0));
 
         self::assertNotNull($first);
@@ -270,6 +314,7 @@ final class RecordsTest extends TestCase
         yield 'a selection' => [static fn(int $at): string => "{$at} {{v:eq; a:A; b:B; c:C}}"];
         yield 'a plural' => [static fn(int $at): string => "{$at} {{count:plural; one:{{count}} item; other:{{count}} items; default:none}}"];
         yield 'placeholders in a row' => [static fn(int $at): string => "{$at} " . str_repeat('{{a}} ', 16)];
+        yield 'options of escaped text' => [static fn(int $at): string => "{$at} {{v; a:\\{\\{x; b:y\\}\\}; c:{{w}} z}}"];
         yield 'many options' => [static fn(int $at): string => "{$at} {{v; " . implode('; ', array_map(static fn(int $key): string => "k{$key}:v", range(1, 12))) . '}}'];
         yield 'nested defaults' => [static fn(int $at): string => "{$at} " . str_repeat('{{a; b:', 6) . 'x' . str_repeat('}}', 6)];
         yield 'long names' => [static fn(int $at): string => "{$at} {{" . str_repeat('k', 200) . ':' . str_repeat('m', 100) . '; ' . str_repeat('o', 300) . ':x}}'];

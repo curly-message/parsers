@@ -678,7 +678,7 @@ Map of `php/`:
 | `src/Internal/Conversion.php` | a value as text (section 4), the JSON written and bounded here |
 | `src/Internal/Layers.php` | reads of the payload, wrappers and props layers, by own entries only |
 | `src/Internal/Scanner.php`, `src/Internal/Text.php` | the placeholder scanner, `LINE_TERM` and the pure text helpers |
-| `src/Internal/Records.php`, `src/Internal/Record.php` | what the process keeps of the messages it resolves often: the scan's verdicts and what the placeholders declare, admitted at random, within a budget of 1 MiB |
+| `src/Internal/Records.php`, `src/Internal/Record.php` | what the process keeps of the messages it resolves often: what the placeholders declare, the walk of each span and, where that is kept in part, the scan's verdicts, admitted at random, within a budget of 1 MiB |
 | `src/Internal/Guard.php`, `src/Internal/Contained.php` | the re-entry bound, and the containment of host code |
 | `src/Internal/Comparisons.php`, `src/Internal/Intl/` | the format's comparisons, and its Intl modifiers over ext-intl |
 | `src/Internal/Excerpt.php` | the escaped text a report carries |

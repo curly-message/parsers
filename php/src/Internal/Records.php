@@ -194,7 +194,7 @@ final class Records
             // Of a message whose record may not be kept, the text alone is,
             // so that it is found and not read for a record again.
             $kept = $record->charge > self::KEPT_RECORD + self::ENTRY
-                ? new Record($text, [], [], self::ENTRY + self::OBJECT + self::text($text))
+                ? new Record($text, [], [], [], [], self::ENTRY + self::OBJECT + self::text($text))
                 : $record;
 
             while (self::$table !== [] && self::$spent + $kept->charge > self::KEPT_BUDGET) {
@@ -250,9 +250,11 @@ final class Records
     }
 
     /**
-     * Everything a walk of the text can ask of it: every verdict a scan of
-     * the whole text settles, and what each placeholder that derives
-     * declares, until the record is counted as holding more than one may.
+     * Everything a walk of the text can ask of it, until the record is
+     * counted as holding more than one may: what each placeholder that
+     * derives declares, and the walk of the message and of each span it may
+     * render; where that walk is not held whole, every verdict a scan of the
+     * whole text settles as well.
      */
     private static function read(string $text): Record
     {
@@ -265,6 +267,7 @@ final class Records
 
         $placeholders = [];
         $charge = self::ENTRY + self::OBJECT + self::text($text);
+        $whole = true;
 
         foreach ($scanner->verdicts() as $open => $close) {
             if ($close < 0) {
@@ -272,6 +275,8 @@ final class Records
             }
 
             if ($charge > self::KEPT_RECORD + self::ENTRY) {
+                $whole = false;
+
                 break;
             }
 
@@ -286,11 +291,97 @@ final class Records
             }
         }
 
-        // Read last: what a placeholder declares may settle a verdict more.
-        $verdicts = $scanner->verdicts();
-        $charge += self::sparse(count($verdicts)) + self::sparse(count($placeholders));
+        // The walk of each span a resolution renders, one after another:
+        // where the span ends, where its walk ends, then its text before each
+        // placeholder, unescaped, where the placeholder opens and closes, and
+        // its text after the last. The message's own begins the plan.
+        $plan = [];
+        $spans = [];
+        $pending = [[0, $length]];
 
-        return new Record($text, $verdicts, $placeholders, $charge);
+        foreach ($placeholders as $placeholder) {
+            foreach ($placeholder->options as [, $span]) {
+                $pending[] = $span;
+            }
+
+            if ($placeholder->inlineDefault !== null) {
+                $pending[] = $placeholder->inlineDefault;
+            }
+        }
+
+        // A span is planned only where the record is still counted within
+        // what one may hold with it, its scanner's verdicts kept, so that
+        // planning never costs a message its record.
+        foreach ($pending as [$from, $to]) {
+            if ($charge > self::KEPT_RECORD + self::ENTRY) {
+                $whole = false;
+
+                break;
+            }
+
+            $walk = [];
+            $past = $from;
+
+            while (($match = $scanner->next($past, $to)) !== null) {
+                $walk[] = self::piece($text, $past, $match[0]);
+                array_push($walk, ...$match);
+                $past = $match[1];
+            }
+
+            $walk[] = self::piece($text, $past, $to);
+            $texts = 0;
+
+            for ($piece = 0; $piece < count($walk); $piece += 3) {
+                $texts += self::shared((string) $walk[$piece]) ? 0 : self::text((string) $walk[$piece]);
+            }
+
+            $planned = $from > 0 ? count($spans) + 1 : count($spans);
+
+            if ($charge + $texts + self::planned(count($plan) + count($walk) + 2, $planned, count($scanner->verdicts()), count($placeholders)) > self::KEPT_RECORD + self::ENTRY) {
+                $whole = false;
+
+                break;
+            }
+
+            $charge += $texts;
+
+            if ($from > 0) {
+                $spans[$from] = count($plan);
+            }
+
+            array_push($plan, $to, count($plan) + count($walk) + 1, ...$walk);
+        }
+
+        // A walk the plan holds whole asks the scanner nothing, so its
+        // verdicts are kept only for a record that holds part of it. Read
+        // last: what a placeholder declares may settle a verdict more.
+        $verdicts = $whole ? [] : $scanner->verdicts();
+        $charge += self::planned(count($plan), count($spans), count($verdicts), count($placeholders));
+
+        return new Record($text, $verdicts, $placeholders, $plan, $spans, $charge);
+    }
+
+    /** What the tables of a record count beside what their entries hold. */
+    private static function planned(int $plan, int $spans, int $verdicts, int $placeholders): int
+    {
+        return self::listed($plan) + ($spans === 0 ? 0 : self::sparse($spans))
+            + ($verdicts === 0 ? 0 : self::sparse($verdicts)) + self::sparse($placeholders);
+    }
+
+    /**
+     * The text of a span from `$from` to `$to` as a walk writes it. One of
+     * a byte or none is the string PHP holds for every such text.
+     */
+    private static function piece(string $text, int $from, int $to): string
+    {
+        $piece = Text::unesc(substr($text, $from, $to - $from));
+
+        return self::shared($piece) && $piece !== '' ? $piece[0] : $piece;
+    }
+
+    private static function shared(string $text): bool
+    {
+        return strlen($text) <= 1;
     }
 
     private static function text(string $text): int
