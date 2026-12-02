@@ -11,51 +11,41 @@
   that is no layer, such as a number, a string or a map keyed otherwise.
   What a message resolves to does not change.
 - A resolution keeps its scanner in the state it already allocates rather
-  than beside it, so each one that reads a placeholder allocates once less:
-  a selection among 20 options 7 times where it allocated 8. What a message
-  resolves to does not change.
+  than beside it, so each one that reads a placeholder allocates once less.
+  What a message resolves to does not change.
 - A number a payload holds is written as text into a buffer the resolution
   does not allocate, and a whole number of at most 2^53 in magnitude as the
-  integer it is, without the search for its shortest digits: with the saving
-  above, a number between words allocates 5 times where it allocated 7, and a
-  plural selection among three forms 12 times where it allocated 15. The text
-  is the same, byte for byte.
+  integer it is, without the search for its shortest digits, so a number
+  between words allocates once less, and a plural selection among three
+  forms twice less. The text is the same, byte for byte.
 - A resolution that hands host code no means to reach it, no `Input` and no
   `Resolver`, gives the state of its walk to the next resolution rather than
-  to the collector, so each one allocates once less: where the parser has
-  not kept the message, a placeholder between words 5 times where it
-  allocated 6. One that hands host code a means keeps its state to itself,
-  as before. What a message resolves to does not change.
+  to the collector, so each one allocates once less. One that hands host
+  code a means keeps its state to itself, as before. What a message
+  resolves to does not change.
 - A selection the format defines renders the one option it selects without a
   record of every option's text, where no host code holds a means to reach
-  the resolution: a selection that matches allocates twice less, so that
-  where the parser has not kept the message a select between words allocates
-  7 times where it allocated 9. Where host code holds one, an option is
-  still rendered once whoever reads it. What a message resolves to does not
-  change.
+  the resolution, so a selection that matches allocates twice less. Where
+  host code holds one, an option is still rendered once whoever reads it.
+  What a message resolves to does not change.
 - A placeholder whose modifier the format defines keeps its state on the
   walk's stack rather than the heap, where no host code holds a means to
-  reach the resolution, so each one allocates once less: where the parser
-  has not kept the message, a select between words 6 times where it
-  allocated 7, and a plural selection among three forms 12 times where it
-  allocated 13. A placeholder whose modifier the host defines, and one asked
-  after host code was handed a means, keep theirs on the heap. What a
-  message resolves to does not change.
+  reach the resolution, so each one allocates once less. A placeholder whose
+  modifier the host defines, and one asked after host code was handed a
+  means, keep theirs on the heap. What a message resolves to does not
+  change.
 - A message's text is gathered on the stack as its placeholders resolve,
   128 bytes at each level of nesting, and moves to the heap only past them,
-  so a message with a placeholder allocates its text once: where the parser
-  has not kept the message, a placeholder between words 3 times where it
-  allocated 5. Each level of nesting stands up to about 240 bytes more on
-  the goroutine's stack with this and the changes beside it, so the lineage
-  `MaxReentry` bounds takes about 14.3 MB of it on a 64-bit platform where
-  it took 12.7 MB, in the costliest shape measured, as the README's Limits
-  now say. What a message resolves to does not change.
+  so a message with a placeholder allocates its text once. Each level of
+  nesting stands up to about 240 bytes more on the goroutine's stack with
+  this and the changes beside it, so the lineage `MaxReentry` bounds takes
+  about 14.3 MB of it on a 64-bit platform where it took 12.7 MB, in the
+  costliest shape measured, as the README's Limits now say. What a message
+  resolves to does not change.
 - The default of two fraction digits that `number` and `plural` hand the
   `Intl` facility is boxed once for the process rather than in each
   resolution's composition of their properties, so each such composition
-  allocates once less: where the parser has not kept the message, a number
-  formatted with no layer 8 times, where it allocated 12 before the changes
-  above. What a message resolves to does not change.
+  allocates once less. What a message resolves to does not change.
 - A number read from the payload as a `float64` is kept beside its text for
   the modifiers that compare or format it, rather than read back from that
   text: its text is the shortest that reads back as it, so they compare and
@@ -66,12 +56,10 @@
   that one map to every request where `Context.Props` holds no entry under
   the modifier's name, nor for `plural` under `number`, and the wrapper no
   layer there that holds a property, rather than composing it in each
-  resolution: where the parser has not kept the message, a number formatted
-  with no layer allocates 5 times where it allocated 8, and a plural
-  selection among three forms 6 times where it allocated 9; where it has, a
-  date formatted with the parser's defaults allocates 3 times where it
-  allocated 6. It keeps one such map for each of the six modifiers, of the
-  defaults it was configured with alone, and never writes to one it has
+  resolution, so a number formatted with no layer, a plural selection among
+  three forms, and a date formatted with the parser's defaults each allocate
+  three times less. It keeps one such map for each of the six modifiers, of
+  the defaults it was configured with alone, and never writes to one it has
   handed out. With such an entry or layer, and for a modifier the host
   defines, the properties are composed in each resolution as before, and so
   they are for a wrapper's empty layer only where neither the defaults nor
@@ -88,9 +76,18 @@
 - A whole number of at most 2^53 in magnitude that a payload holds as a
   `float64` is written by `strconv` straight into the text it returns,
   without a buffer copied after it, and one from 0 to 99 without
-  allocating: where the parser has not kept the message, a whole number
-  below 100 between words allocates 3 times where it allocated 4. The text
-  is the same, byte for byte.
+  allocating, so a whole number below 100 between words allocates once
+  less. The text is the same, byte for byte.
+- With the changes above, where the parser has not kept the message,
+  `Hello, {{name}}!` allocates 3 times where 1.0.1 allocated 7, a select
+  between words 4 times where it allocated 11, a plural selection among
+  three forms 6 times where it allocated 19, a number formatted with no
+  layer 5 times where it allocated 14, and a whole number below 100 between
+  words 3 times where it allocated 9; where it has, a selection among 20
+  options allocates twice where it allocated 8, a number between words twice
+  where it allocated 7, a date formatted with the parser's defaults 3 times
+  where it allocated 13, and five messages of a catalogue 21 times where
+  they allocated 77.
 
 ## 1.0.1
 
