@@ -432,16 +432,16 @@ limits counted in bytes. `MaxSerializedLength`, 10 000 000 bytes, is the
 text one conversion writes, a value's own methods' text included; a value
 it refuses spends none of the read budget. `MaxReentry`, 1000, is the bound
 section 13 lets the parser set in place of the host's limit, which in Go
-ends the process: a lineage of 1000 resolutions, each asked for by a modifier
-that does nothing else from a placeholder at `MaxNesting`, takes about
-9.9 MB of the goroutine's stack on a 64-bit platform, 6.3 MB on a 32-bit
-one and 17.2 MB under the race detector, and where each is asked for from a
-method `encoding/json` calls 64 levels into a value, about 48 MB, 27 MB and
-66 MB with Go 1.26 and 77 MB, 47 MB and 97 MB with Go 1.27, where those
-levels are typed maps, the costliest shape measured. A goroutine's stack
-grows by doubling, up to Go's default limits of 1 GB and 250 MB, so it
+ends the process: a lineage of 1000 resolutions, each asked for from a
+placeholder at `MaxNesting` in options that modifiers the host defines read,
+takes about 13.0 MB of the goroutine's stack on a 64-bit platform, 7.1 MB on
+a 32-bit one and 22.5 MB under the race detector, and where each is asked
+for from a method `encoding/json` calls 64 levels into a value, about 38 MB,
+19 MB and 54 MB with Go 1.26 and 60 MB, 37 MB and 81 MB with Go 1.27, where
+those levels are typed maps, the costliest shapes measured. A goroutine's
+stack grows by doubling, up to Go's default limits of 1 GB and 250 MB, so it
 reaches 512 MiB and 128 MiB at most; that leaves each resolution about
-490 KB, or 108 KB, with Go 1.26 and 460 KB, or 87 KB, with Go 1.27, for the
+499 KB, or 115 KB, with Go 1.26 and 477 KB, or 98 KB, with Go 1.27, for the
 host's own frames. A host that lowers the maximum with `debug.SetMaxStack`
 below what its lineage takes ends the process before the bound refuses. A
 `Report` carries the code and origin of section 14.2, an English message,

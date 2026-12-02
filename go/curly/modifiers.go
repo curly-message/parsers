@@ -1,25 +1,78 @@
 package curly
 
+// defined is a modifier the format defines, the zero value none.
+type defined uint8
+
+const (
+	_ defined = iota
+	definedEq
+	definedNe
+	definedLt
+	definedGt
+	definedLte
+	definedGte
+	definedNumber
+	definedCurrency
+	definedDate
+	definedAgo
+	definedPlural
+	definedOrdinal
+)
+
 // builtin is the modifier the format defines under name, and whether it is
 // one of the format's selections, which select among options and are asked
 // for none in vain.
-func builtin(name string) (run func(*slot) (string, Code), selection, known bool) {
+func builtin(name string) (id defined, selection, known bool) {
 	switch name {
 	case "eq":
-		return eq, true, true
+		return definedEq, true, true
 	case "ne":
-		return ne, true, true
+		return definedNe, true, true
 	case "lt":
-		return lt, true, true
+		return definedLt, true, true
 	case "gt":
-		return gt, true, true
+		return definedGt, true, true
 	case "lte":
-		return lte, true, true
+		return definedLte, true, true
 	case "gte":
-		return gte, true, true
+		return definedGte, true, true
 	}
 
-	return nil, false, false
+	return 0, false, false
+}
+
+// run asks the modifier id is about s. It calls each by name, never through
+// a function value, so the compiler sees every use of s and a slot nobody
+// else holds stays on the walk's stack.
+func (id defined) run(s *slot) (string, Code) {
+	switch id {
+	case definedEq:
+		return eq(s)
+	case definedNe:
+		return ne(s)
+	case definedLt:
+		return lt(s)
+	case definedGt:
+		return gt(s)
+	case definedLte:
+		return lte(s)
+	case definedGte:
+		return gte(s)
+	case definedNumber:
+		return number(s)
+	case definedCurrency:
+		return currency(s)
+	case definedDate:
+		return date(s)
+	case definedAgo:
+		return ago(s)
+	case definedPlural:
+		return plural(s)
+	case definedOrdinal:
+		return ordinal(s)
+	}
+
+	return "", ""
 }
 
 // A selection that matched answers with that option's value, empty or not;

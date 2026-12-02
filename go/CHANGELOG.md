@@ -25,6 +25,14 @@
   7 times where it allocated 9. Where host code holds one, an option is
   still rendered once whoever reads it. What a message resolves to does not
   change.
+- A placeholder whose modifier the format defines keeps its state on the
+  walk's stack rather than the heap, where no host code holds a means to
+  reach the resolution, so each one allocates once less: where the parser
+  has not kept the message, a select between words 6 times where it
+  allocated 7, and a plural selection among three forms 12 times where it
+  allocated 13. A placeholder whose modifier the host defines, and one asked
+  after host code was handed a means, keep theirs on the heap. What a
+  message resolves to does not change.
 
 ## 1.0.1
 
