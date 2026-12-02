@@ -53,6 +53,11 @@
   itself, where no layer names a property, are read once for the process,
   as `number`'s are: with the reading of its number above, about a quarter
   less work for a plural.
+* **A parser reads its own `date` defaults once.** Where
+  `modifier_defaults` configures `date` with text, numbers and booleans,
+  the parser reads them as it is built, and a `date` no context or wrapper
+  configures takes that reading: about 30% less work for such a date. What
+  is read and reported does not change.
 
 ## 1.0.1
 

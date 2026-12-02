@@ -11,7 +11,7 @@ use crate::convert::display;
 use crate::intl::Refusal;
 use crate::number::{to_js_string, to_number_value};
 use crate::props::Props;
-use crate::value::Value;
+use crate::value::{Object, Value};
 
 fn range_error(property: &str) -> Refusal {
     Refusal::new(format!("`{property}` is out of range"))
@@ -81,6 +81,7 @@ pub(crate) fn choice(
 }
 
 /// GetOption for a string property that takes one of `values`, or none.
+#[inline(always)]
 pub(crate) fn optional_choice(
     options: &Props<'_>,
     property: &str,
@@ -626,6 +627,25 @@ pub(crate) fn offset(text: &str) -> Option<i32> {
         .checked_mul(sign)
 }
 
+/// What a parser's own defaults configure `date` with, read as the parser
+/// is built. It is read only from defaults whose values are text, numbers,
+/// booleans and nothing, whose reading runs no host code and reads the same
+/// every time.
+#[derive(Debug)]
+pub(crate) struct DateDefaults(Result<DateOptions, Refusal>);
+
+impl DateDefaults {
+    /// Where the defaults configure `date` with such an object.
+    pub(crate) fn of(defaults: Option<&Object>) -> Option<Self> {
+        let date = defaults?.get("date")?.as_object()?;
+
+        date.entries()
+            .iter()
+            .all(|(_, value)| !matches!(value, Value::Array(_) | Value::Object(_) | Value::Host(_)))
+            .then(|| Self(read_date_options::<true>(&Props::from(date))))
+    }
+}
+
 /// CreateDateTimeFormat. No `timeZone` is UTC: there is no host zone to
 /// read, and reading the system's would make a message's text depend on
 /// the machine it is resolved on.
@@ -641,10 +661,22 @@ pub(crate) fn date_options(options: &Props<'_>) -> Result<DateOptions, Refusal> 
         });
     }
 
-    read_date_options(options)
+    if let Some(defaults) = options.date_defaults() {
+        return kept_date_options(defaults);
+    }
+
+    read_date_options::<false>(options)
 }
 
-fn read_date_options(options: &Props<'_>) -> Result<DateOptions, Refusal> {
+#[inline(never)]
+fn kept_date_options(defaults: &DateDefaults) -> Result<DateOptions, Refusal> {
+    defaults.0.clone()
+}
+
+// One instance for a request and one for a parser's defaults, each with its
+// one caller: a request's reading is compiled into it as one with no
+// defaults kept would be.
+fn read_date_options<const DEFAULTS: bool>(options: &Props<'_>) -> Result<DateOptions, Refusal> {
     choice(options, "localeMatcher", &LOCALE_MATCHERS, "best fit")?;
 
     let calendar = match string(options, "calendar")? {
@@ -883,7 +915,7 @@ mod tests {
 
         assert_eq!(
             super::date_options(&Props::default()).unwrap(),
-            super::read_date_options(&Props::default()).unwrap()
+            super::read_date_options::<false>(&Props::default()).unwrap()
         );
         assert_eq!(
             super::date_options(&Props::from(&empty)).unwrap(),

@@ -396,6 +396,67 @@ fn a_date_without_a_zone_is_in_utc() {
     );
 }
 
+// A parser reads the options its defaults give `date` as it is built: a date
+// those alone configure formats, and reports, as one given the same options
+// through the context's props, and a layer over them is read as before.
+#[test]
+fn a_dates_options_from_the_parsers_defaults_read_as_from_any_layer() {
+    let payload = Object::new().with("when", Value::from(1_709_632_800_000.0));
+    let options = [
+        Object::new().with("dateStyle", "short"),
+        Object::new()
+            .with("dateStyle", "medium")
+            .with("timeStyle", "short")
+            .with("timeZone", "+05:30"),
+        Object::new()
+            .with("timeStyle", "long")
+            .with("timeZone", "Europe/Prague")
+            .with("calendar", "buddhist")
+            .with("hourCycle", Value::Undefined),
+        Object::new().with("dateStyle", "huge"),
+        Object::new().with("timeZone", "Mars/Olympus"),
+        Object::new().with("dateStyle", Object::new()),
+    ];
+    let over = Object::new().with("timeStyle", "short");
+
+    for options in options {
+        let reports: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+        let sink = Arc::clone(&reports);
+        let defaulted = Parser::builder()
+            .intl(IcuIntl::new())
+            .modifier_defaults(Object::new().with("date", options.clone()))
+            .on_report(move |report: &Report| sink.lock().unwrap().push(report.code.as_str()))
+            .build();
+        let (parser, expected) = recording();
+        let context = Context::new().payload(&payload).locale("en");
+        let props = Object::new().with("date", options.clone());
+        let layered = Object::new().with("date", over.clone());
+        let both = Object::new().with(
+            "date",
+            options
+                .iter()
+                .chain(over.iter())
+                .map(|(key, value)| (key, value.clone()))
+                .collect::<Object>(),
+        );
+
+        for _ in 0..2 {
+            assert_eq!(
+                defaulted.resolve("{{when:date}}", &context),
+                parser.resolve("{{when:date}}", &context.props(&props)),
+                "{options:?}"
+            );
+            assert_eq!(
+                defaulted.resolve("{{when:date}}", &context.props(&layered)),
+                parser.resolve("{{when:date}}", &context.props(&both)),
+                "{options:?}"
+            );
+        }
+
+        assert_eq!(*reports.lock().unwrap(), *expected.lock().unwrap());
+    }
+}
+
 // Czech `1` is `one` and `1.0` is `many`: a count and the word agreeing
 // with it are decided on the digits `number` shows.
 #[test]
