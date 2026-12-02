@@ -515,12 +515,19 @@ func (s *slot) option(i int) string {
 // during the call, or the empty string, as is one the walk refused where it
 // met a value being converted, for the rest of the resolution.
 func (s *slot) optionRead(i int, read bool) string {
+	span := s.d.options[i].value
+
+	// A modifier the format defines reads one option, once, and where the
+	// lineage is nil no host code can reach the slot to read another: the
+	// option is rendered with no record of it.
+	if !read && s.w.lineage == nil && s.rendered == nil {
+		return s.w.render(span[0], span[1], s.depth+1)
+	}
+
 	if s.rendered == nil {
 		s.options = make([]string, len(s.d.options))
 		s.rendered = make([]settling, len(s.d.options))
 	}
-
-	span := s.d.options[i].value
 
 	if read && s.enter(&s.rendered[i]) || !read && s.w.claim(&s.rendered[i]) {
 		s.busy++
