@@ -52,13 +52,14 @@ const (
 // section 13 has an implementation keep in place of the host's limit on how
 // deep a resolution that reaches itself goes, which in Go is a goroutine's
 // stack outgrowing its maximum, a fatal error. A lineage of MaxReentry
-// resolutions, each asked for from a placeholder at
-// MaxNesting, takes about 9.9 MB of the goroutine's stack on a 64-bit
-// platform and 6.3 MB on a 32-bit one, and at most about 48 MB and 27 MB
-// with Go 1.26, 77 MB and 47 MB with Go 1.27, where each is asked for from
-// inside encoding/json, which is handed no value nested deeper than 64
-// levels, of the 512 MiB and 128 MiB a goroutine's stack reaches at most by
-// default: it grows by doubling, up to Go's limits of 1 GB and 250 MB.
+// resolutions, each asked for from a placeholder at MaxNesting in options
+// that modifiers the host defines read, takes about 13.0 MB of the
+// goroutine's stack on a 64-bit platform and 7.1 MB on a 32-bit one, and at
+// most about 38 MB and 19 MB with Go 1.26, 60 MB and 37 MB with Go 1.27,
+// where each is asked for from inside encoding/json, which is handed no
+// value nested deeper than 64 levels, of the 512 MiB and 128 MiB a
+// goroutine's stack reaches at most by default: it grows by doubling, up to
+// Go's limits of 1 GB and 250 MB.
 const MaxReentry = 1000
 
 // ErrReentryLimit is the error Resolver.Resolve returns for a resolution it

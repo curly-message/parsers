@@ -565,7 +565,7 @@ func (w *walk) placeholder(open, close, depth int) string {
 	}
 
 	name := s.name(s.d.modifier)
-	custom, run, selection, known := w.p.lookup(name)
+	custom, id, selection, known := w.p.lookup(name)
 
 	if name != "" && !known {
 		w.report(UnknownModifier, s.spelling)
@@ -592,37 +592,41 @@ func (w *walk) placeholder(open, close, depth int) string {
 		}
 
 		name = "eq"
-		custom, run, _, _ = w.p.lookup(name)
+		custom, id, _, _ = w.p.lookup(name)
 	}
 
-	// Only a placeholder whose modifier is asked needs its slot past this
-	// call, so only that one is moved to the heap.
-	return w.ask(new(s), name, custom, run)
+	// Only a placeholder whose modifier the lineage makes current needs its
+	// slot past this call, so only that one is moved to the heap: a
+	// modifier the format defines, asked where no host code holds a means
+	// to reach the lineage, is made current for nobody.
+	if custom == nil && w.lineage == nil {
+		return s.outcome(id.run(&s))
+	}
+
+	return w.ask(new(s), name, custom, id)
 }
 
 // ask is the answer of the modifier a placeholder names, custom where the
-// host defines it and run otherwise.
-func (w *walk) ask(s *slot, name string, custom Modifier, run func(*slot) (string, Code)) string {
+// host defines it and id otherwise, where the lineage makes it current.
+func (w *walk) ask(s *slot, name string, custom Modifier, id defined) string {
 	if custom != nil {
 		return w.call(s, name, custom)
 	}
 
 	// Where host code holds an Input of the lineage, a modifier the format
 	// defines is current while it runs, as one a host defines is.
-	var text string
+	w.asking(s)
+	text, code := id.run(s)
+	w.answered(s)
 
-	var code Code
+	return s.outcome(text, code)
+}
 
-	if w.lineage != nil {
-		w.asking(s)
-		text, code = run(s)
-		w.answered(s)
-	} else {
-		text, code = run(s)
-	}
-
+// outcome is the placeholder's result where a modifier the format defines
+// answered text, or failed with code.
+func (s *slot) outcome(text string, code Code) string {
 	if code != "" {
-		w.report(code, s.spelling)
+		s.w.report(code, s.spelling)
 
 		// A locale nobody supplied is the one failure the chain does not
 		// answer: a default stands in for a value, never for a locale.
@@ -639,18 +643,18 @@ func (w *walk) ask(s *slot, name string, custom Modifier, run func(*slot) (strin
 // lookup is the modifier answering to name: the host's where it registered
 // one, the format's otherwise. Only the format's own selections are
 // selections; a host modifier in a selection's place is asked like any.
-func (p *Parser) lookup(name string) (custom Modifier, run func(*slot) (string, Code), selection, known bool) {
+func (p *Parser) lookup(name string) (custom Modifier, id defined, selection, known bool) {
 	if m, ok := p.custom[name]; ok {
-		return m, nil, false, true
+		return m, 0, false, true
 	}
 
-	run, selection, known = builtin(name)
+	id, selection, known = builtin(name)
 
 	if !known && p.intl != nil {
-		run, selection, known = intlBuiltin(name)
+		id, selection, known = intlBuiltin(name)
 	}
 
-	return nil, run, selection, known
+	return nil, id, selection, known
 }
 
 // call asks a host modifier, contained, and converts its answer as a

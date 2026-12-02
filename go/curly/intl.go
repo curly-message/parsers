@@ -75,23 +75,23 @@ const (
 
 // intlBuiltin is the modifier of the Intl level under name, which a parser
 // knows only where the host supplied the facility it delegates to.
-func intlBuiltin(name string) (run func(*slot) (string, Code), selection, known bool) {
+func intlBuiltin(name string) (id defined, selection, known bool) {
 	switch name {
 	case "number":
-		return number, false, true
+		return definedNumber, false, true
 	case "currency":
-		return currency, false, true
+		return definedCurrency, false, true
 	case "date":
-		return date, false, true
+		return definedDate, false, true
 	case "ago":
-		return ago, false, true
+		return definedAgo, false, true
 	case "plural":
-		return plural, true, true
+		return definedPlural, true, true
 	case "ordinal":
-		return ordinal, true, true
+		return definedOrdinal, true, true
 	}
 
-	return nil, false, false
+	return 0, false, false
 }
 
 // locale is the caller's locale where one is available: a locale supplied

@@ -33,10 +33,10 @@ func TestResolveAllocations(t *testing.T) {
 		{"Hello!", nil, nil, 1, 1},
 		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, nil, 5, 4},
 		{"You have {{v}} points left.", map[string]any{"v": 1234.5}, nil, 6, 5},
-		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 6, 4},
-		{"{{g; male:He; female:She; default:They}} replied.", map[string]any{"g": "female"}, nil, 7, 5},
-		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 5, 3},
-		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 13, 10},
+		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 5, 3},
+		{"{{g; male:He; female:She; default:They}} replied.", map[string]any{"g": "female"}, nil, 6, 4},
+		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 4, 2},
+		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 12, 9},
 		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, nil, 20, 18},
 	} {
 		context := curly.Context{Payload: c.payload, Locale: &locale}
@@ -267,13 +267,16 @@ func TestPlainTextTakesNoWalk(t *testing.T) {
 
 // A placeholder whose modifier is never asked, one written bare, one whose
 // value is missing and one naming a modifier nobody registered, keeps its
-// slot off the heap: eight of them allocate about what one does. The near
-// miss, a placeholder whose selection is asked, still holds a slot each, and
-// every shape resolves and reports as it did.
+// slot off the heap, and so does one whose selection the format defines is
+// asked where no host code holds a means to reach the resolution: eight of
+// them allocate about what one does. The near miss, a placeholder whose
+// modifier the host defines, and a selection asked after one, still holds a
+// slot each, and every shape resolves and reports as it did.
 func TestUnaskedPlaceholderAllocatesNoSlot(t *testing.T) {
 	var reports []curly.Code
 
-	p := curly.New(curly.Options{OnReport: func(r curly.Report, _ curly.Resolver) { reports = append(reports, r.Code) }})
+	host := map[string]curly.Modifier{"host": func(in curly.Input) (any, error) { return in.Value, nil }}
+	p := curly.New(curly.Options{CustomModifiers: host, OnReport: func(r curly.Report, _ curly.Resolver) { reports = append(reports, r.Code) }})
 	context := curly.Context{Payload: map[string]any{"a": "1"}}
 
 	for _, c := range []struct {
@@ -284,8 +287,10 @@ func TestUnaskedPlaceholderAllocatesNoSlot(t *testing.T) {
 		{"{{a}}", "1", "", false},
 		{"{{z; default:x}}", "x", "", false},
 		{"{{a:nope}}", "", curly.UnknownModifier, false},
-		{"{{a; 1:x; default:y}}", "x", "", true},
-		{"{{a:ne; 1:x; default:y}}", "y", "", true},
+		{"{{a; 1:x; default:y}}", "x", "", false},
+		{"{{a:ne; 1:x; default:y}}", "y", "", false},
+		{"{{a:host}}", "1", "", true},
+		{"{{a:host}}{{a; 1:x; default:y}}", "1x", "", true},
 	} {
 		reports = nil
 		eight := strings.Repeat(c.message, 8)
@@ -302,7 +307,16 @@ func TestUnaskedPlaceholderAllocatesNoSlot(t *testing.T) {
 			continue
 		}
 
-		p := curly.Forgetful(curly.Options{})
+		// A parser that keeps both messages reads what each placeholder
+		// declares from its record, which a placeholder with options would
+		// otherwise allocate for.
+		p := curly.New(curly.Options{CustomModifiers: host})
+
+		for range 1 << 10 {
+			p.Resolve(c.message, context)
+			p.Resolve(eight, context)
+		}
+
 		one := testing.AllocsPerRun(100, func() { p.Resolve(c.message, context) })
 		many := testing.AllocsPerRun(100, func() { p.Resolve(eight, context) })
 
@@ -313,6 +327,32 @@ func TestUnaskedPlaceholderAllocatesNoSlot(t *testing.T) {
 		if c.asked && many < one+8 {
 			t.Errorf("%q: %v allocations for eight, %v for one: a slot each was expected", c.message, many, one)
 		}
+	}
+
+	if raceEnabled {
+		return
+	}
+
+	// A parser that keeps nothing of a message parses what each placeholder
+	// declares afresh, so eight selections allocate what eight placeholders
+	// declaring the same options with no value to select by do, and no slot
+	// more. The near miss, a host modifier declaring them, holds a slot each.
+	cold := curly.Forgetful(curly.Options{CustomModifiers: host})
+	eight := func(message string) float64 {
+		message = strings.Repeat(message, 8)
+
+		return testing.AllocsPerRun(100, func() { cold.Resolve(message, context) })
+	}
+	unasked := eight("{{z; 1:x; default:y}}")
+
+	for _, message := range []string{"{{a; 1:x; default:y}}", "{{a:ne; 1:x; default:y}}"} {
+		if n := eight(message); n > unasked {
+			t.Errorf("%q cold: %v allocations for eight, %v unasked", message, n, unasked)
+		}
+	}
+
+	if n := eight("{{a:host; 1:x; default:y}}"); n < unasked+8 {
+		t.Errorf("host cold: %v allocations for eight, %v unasked: a slot each was expected", n, unasked)
 	}
 }
 
