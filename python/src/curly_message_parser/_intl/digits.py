@@ -234,8 +234,12 @@ def _raw_precision(x: Decimal, minimum: int, maximum: int, mode: str) -> Rounded
 
 def _raw_fixed(x: Decimal, minimum: int, maximum: int, increment: int, mode: str) -> Rounded:
     f = maximum
-    steps = (x.scaleb(f) / increment).quantize(_unit(0), rounding=mode)
-    n = (steps * increment).quantize(_unit(0))
+    scaled = x.scaleb(f)
+    if increment == 1:
+        n = scaled.quantize(_unit(0), rounding=mode)
+    else:
+        steps = (scaled / increment).quantize(_unit(0), rounding=mode)
+        n = (steps * increment).quantize(_unit(0))
     rounded = n.scaleb(-f)
     text = _plain(n)
     if f:
