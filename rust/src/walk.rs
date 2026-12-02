@@ -528,6 +528,16 @@ impl<'a> Walker<'a> {
         let own = own_props(&ph);
         let kept = own.is_none().then_some(&self.conversions);
         let mut configured = formatting.configure(&self.layers(own), kept);
+
+        // The parser's defaults are the bottom layer, so props of `date` that
+        // hold it alone hold what the parser read of them.
+        #[cfg(feature = "intl")]
+        if formatting == Formatting::Date
+            && let Some(defaults) = &self.config.date_defaults
+        {
+            configured.request.options.of_date_defaults(defaults);
+        }
+
         let answer = match formatting.ask(input, &mut configured) {
             Asked::Format => host_call(|| facility.format(locale, &configured.request))
                 .and_then(Result::ok)

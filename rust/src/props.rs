@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::fmt;
 
+#[cfg(feature = "intl")]
+use crate::ecma::DateDefaults;
 use crate::value::{Object, Value};
 
 /// The layers of section 11.2, bottom first: the parser's modifier defaults,
@@ -39,6 +41,9 @@ pub struct Props<'a> {
     layers: [Option<Layer<'a>>; DEPTH],
     // What the modifier sets itself, over every layer or where none names it.
     set: [Option<Set<'a>>; 2],
+    // What the parser read of its own defaults, where these are they alone.
+    #[cfg(feature = "intl")]
+    date_defaults: Option<&'a DateDefaults>,
 }
 
 #[derive(Clone, Copy)]
@@ -100,6 +105,24 @@ impl<'a> Props<'a> {
     #[cfg(feature = "intl")]
     pub(crate) fn unlayered(&self) -> bool {
         self.layers.iter().all(Option::is_none)
+    }
+
+    /// Where the props hold the bottom layer alone, which is the parser's
+    /// defaults where it has some for `date`, these take what it read of them.
+    #[cfg(feature = "intl")]
+    pub(crate) fn of_date_defaults(&mut self, defaults: &'a DateDefaults) {
+        let [Some(_), None, ..] = self.layers else {
+            return;
+        };
+
+        if self.set.iter().all(Option::is_none) {
+            self.date_defaults = Some(defaults);
+        }
+    }
+
+    #[cfg(feature = "intl")]
+    pub(crate) fn date_defaults(&self) -> Option<&'a DateDefaults> {
+        self.date_defaults
     }
 
     /// These props with a property set over every layer; `Undefined` takes
