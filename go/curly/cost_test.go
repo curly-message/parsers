@@ -31,13 +31,13 @@ func TestResolveAllocations(t *testing.T) {
 		kept    float64
 	}{
 		{"Hello!", nil, nil, 1, 1},
-		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, nil, 5, 4},
-		{"You have {{v}} points left.", map[string]any{"v": 1234.5}, nil, 6, 5},
-		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 5, 3},
-		{"{{g; male:He; female:She; default:They}} replied.", map[string]any{"g": "female"}, nil, 6, 4},
-		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 4, 2},
-		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 12, 9},
-		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, nil, 20, 18},
+		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, nil, 3, 2},
+		{"You have {{v}} points left.", map[string]any{"v": 1234.5}, nil, 4, 3},
+		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 4, 2},
+		{"{{g; male:He; female:She; default:They}} replied.", map[string]any{"g": "female"}, nil, 4, 2},
+		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 3, 1},
+		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 10, 7},
+		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, nil, 18, 17},
 	} {
 		context := curly.Context{Payload: c.payload, Locale: &locale}
 		// A parser that keeps nothing of the message allocates what one

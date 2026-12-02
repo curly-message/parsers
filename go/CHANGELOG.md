@@ -33,6 +33,15 @@
   allocated 13. A placeholder whose modifier the host defines, and one asked
   after host code was handed a means, keep theirs on the heap. What a
   message resolves to does not change.
+- A message's text is gathered on the stack as its placeholders resolve,
+  128 bytes at each level of nesting, and moves to the heap only past them,
+  so a message with a placeholder allocates its text once: where the parser
+  has not kept the message, a placeholder between words 3 times where it
+  allocated 5. Each level of nesting stands up to about 200 bytes more on
+  the goroutine's stack with this and the changes above, so the lineage
+  `MaxReentry` bounds takes about 14.1 MB of it on a 64-bit platform where
+  it took 12.7 MB, in the costliest shape measured, as the README's Limits
+  now say. What a message resolves to does not change.
 
 ## 1.0.1
 
