@@ -18,6 +18,13 @@
   not kept the message, a placeholder between words 5 times where it
   allocated 6. One that hands host code a means keeps its state to itself,
   as before. What a message resolves to does not change.
+- A selection the format defines renders the one option it selects without a
+  record of every option's text, where no host code holds a means to reach
+  the resolution: a selection that matches allocates twice less, so that
+  where the parser has not kept the message a select between words allocates
+  7 times where it allocated 9. Where host code holds one, an option is
+  still rendered once whoever reads it. What a message resolves to does not
+  change.
 
 ## 1.0.1
 
