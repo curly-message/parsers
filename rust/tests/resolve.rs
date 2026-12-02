@@ -339,6 +339,63 @@ fn a_comparison_selects_by_text_ignoring_case() {
     );
 }
 
+// A key and a value are lowercased as strings, whichever side is ASCII: a
+// character outside ASCII may lowercase into it, and a word's last sigma
+// lowercases as one.
+#[test]
+fn a_comparison_lowercases_text_outside_ascii_as_a_string() {
+    let kelvin = "{{v:eq; \u{212a}elvin:yes; default:no}}";
+
+    assert_eq!(resolve(kelvin, &Object::new().with("v", "KELVIN")), "yes");
+    assert_eq!(resolve(kelvin, &Object::new().with("v", "kelvin")), "yes");
+    assert_eq!(resolve(kelvin, &Object::new().with("v", "kelvim")), "no");
+    assert_eq!(
+        resolve(
+            "{{v:eq; kelvin:yes; default:no}}",
+            &Object::new().with("v", "\u{212a}ELVIN")
+        ),
+        "yes"
+    );
+
+    let sigma = "{{v:eq; \u{39f}\u{394}\u{39f}\u{3a3}:yes; default:no}}";
+
+    assert_eq!(
+        resolve(
+            sigma,
+            &Object::new().with("v", "\u{3bf}\u{3b4}\u{3bf}\u{3c2}")
+        ),
+        "yes"
+    );
+    assert_eq!(
+        resolve(
+            sigma,
+            &Object::new().with("v", "\u{3bf}\u{3b4}\u{3bf}\u{3c3}")
+        ),
+        "no"
+    );
+    assert_eq!(
+        resolve(
+            "{{v:eq; \u{130}:dotted; i:plain; default:no}}",
+            &Object::new().with("v", "I")
+        ),
+        "plain"
+    );
+    assert_eq!(
+        resolve(
+            "{{v:ne; \u{212a}:first; K:second; x:third; default:none}}",
+            &Object::new().with("v", "k")
+        ),
+        "third"
+    );
+    assert_eq!(
+        resolve(
+            "{{v:ne; \u{e9}t\u{e9}:first; \u{c9}T\u{c9}:second; default:none}}",
+            &Object::new().with("v", "\u{c9}t\u{e9}")
+        ),
+        "none"
+    );
+}
+
 #[test]
 fn a_numeric_comparison_reads_text_as_a_number() {
     let lt = "{{v:lt; 20:small; default:big}}";
