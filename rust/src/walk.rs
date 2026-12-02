@@ -59,17 +59,51 @@ enum Step<'a> {
     Intl(Formatting, Box<Ph<'a>>),
 }
 
-// A span being rendered: the text the walk has made of it so far, the
-// placeholder it stands for, where it is a default or an option the walk
-// renders in that placeholder's place, and the format's modifier current while
-// it renders, where one selected it.
-struct Frame {
+// A span being rendered: where it ends, how deep it stands, how far the walk
+// has read it, and the text the walk has made of it so far.
+struct Span {
     to: usize,
     depth: usize,
     at: usize,
     out: String,
-    placeholder: Option<(usize, usize)>,
+}
+
+// A span the walk renders in a placeholder's place, a default or an option:
+// the placeholder it stands for, and the format's modifier current while it
+// renders, where one selected it.
+struct Frame {
+    span: Span,
+    placeholder: (usize, usize),
     current: Option<Current>,
+}
+
+thread_local! {
+    // The frames of the last walk on this thread to render a span in a
+    // placeholder's place, empty, for the next to take: a walk that finds
+    // none, as one beneath another does, starts its own.
+    static FRAMES: Cell<Vec<Frame>> = const { Cell::new(Vec::new()) };
+}
+
+// The most frames a walk gives back room for, so that what a thread keeps
+// does not grow with the deepest message it rendered.
+const KEPT_FRAMES: usize = 8;
+
+// This stands apart from `Walker::render`, whose frame each level of a
+// resolution in progress holds on the stack, so that what it reads adds
+// nothing to it.
+#[inline(never)]
+fn push(frames: &mut Vec<Frame>, frame: Frame) {
+    if frames.capacity() == 0 {
+        *frames = FRAMES.try_with(Cell::take).unwrap_or_default();
+    }
+
+    frames.push(frame);
+}
+
+fn give_back(frames: Vec<Frame>) {
+    if (1..=KEPT_FRAMES).contains(&frames.capacity()) {
+        let _ = FRAMES.try_with(|kept| kept.set(frames));
+    }
 }
 
 /// One placeholder as the walk resolves it: what it declares, what it read,
@@ -229,35 +263,37 @@ impl<'a> Walker<'a> {
     /// deeply a message nests never reaches the host's call stack.
     pub(crate) fn render(&self, from: usize, to: usize, depth: usize) -> String {
         let text = self.scan.text();
-        let mut stack = vec![Frame {
+        let mut root = Span {
             to,
             depth,
             at: from,
             out: String::new(),
-            placeholder: None,
-            current: None,
-        }];
+        };
+        // What renders in a placeholder's place stands above the span
+        // itself, so a span that renders nothing there takes no frames.
+        let mut frames: Vec<Frame> = Vec::new();
 
-        while let Some(top) = stack.last_mut() {
+        loop {
+            let top = frames.last_mut().map_or(&mut root, |frame| &mut frame.span);
             let Some((open, close)) = self.scan.next(top.at, top.to) else {
                 push_text(&mut top.out, text, top.at, top.to);
 
                 let Some(Frame {
-                    out,
-                    placeholder,
+                    span,
+                    placeholder: (open, close),
                     current,
-                    ..
-                }) = stack.pop()
+                }) = frames.pop()
                 else {
-                    break;
+                    give_back(frames);
+
+                    return root.out;
                 };
 
                 drop(current);
 
-                match (stack.last_mut(), placeholder) {
-                    (Some(parent), Some((open, close))) => self.deliver(parent, open, close, &out),
-                    _ => return out,
-                }
+                let parent = frames.last_mut().map_or(&mut root, |frame| &mut frame.span);
+
+                self.deliver(parent, open, close, &span.out);
 
                 continue;
             };
@@ -278,31 +314,34 @@ impl<'a> Walker<'a> {
                 Outcome::Done(resolved) => {
                     drop(current);
 
-                    if let Some(top) = stack.last_mut() {
-                        self.deliver(top, open, close, &resolved);
-                    }
+                    let top = frames.last_mut().map_or(&mut root, |frame| &mut frame.span);
+
+                    self.deliver(top, open, close, &resolved);
                 }
-                Outcome::Inline(from, to) => stack.push(Frame {
-                    to,
-                    depth: depth.saturating_add(1),
-                    at: from,
-                    out: String::new(),
-                    placeholder: Some((open, close)),
-                    current,
-                }),
+                Outcome::Inline(from, to) => push(
+                    &mut frames,
+                    Frame {
+                        span: Span {
+                            to,
+                            depth: depth.saturating_add(1),
+                            at: from,
+                            out: String::new(),
+                        },
+                        placeholder: (open, close),
+                        current,
+                    },
+                ),
             }
         }
-
-        String::new()
     }
 
     // Only what the output carries is counted, and a result nested in another
     // reaches the output through the one around it, so the charge is made
     // where the walk meets the message itself and a result is counted once.
     // The message's own text is the caller's and always renders.
-    fn deliver(&self, frame: &mut Frame, open: usize, close: usize, resolved: &str) {
-        if frame.depth > 1 {
-            frame.out.push_str(resolved);
+    fn deliver(&self, span: &mut Span, open: usize, close: usize, resolved: &str) {
+        if span.depth > 1 {
+            span.out.push_str(resolved);
 
             return;
         }
@@ -312,7 +351,7 @@ impl<'a> Walker<'a> {
         match left.checked_sub(resolved.len()) {
             Some(rest) => {
                 self.output.set(rest);
-                frame.out.push_str(resolved);
+                span.out.push_str(resolved);
             }
             None => self.report(Code::OutputLimit, open, close),
         }

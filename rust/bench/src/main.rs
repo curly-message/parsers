@@ -635,6 +635,13 @@ const ROWS: &[Row] = &[
         },
     },
     Row {
+        name: "resolve: a selection among three options, each text new to the parser",
+        measure: Measure::Time {
+            batch: 100_000,
+            setup: || fresh(Parser::new(), &[SELECT]),
+        },
+    },
+    Row {
         name: "resolve: 10 placeholders",
         measure: Measure::Time {
             batch: 10_000,
