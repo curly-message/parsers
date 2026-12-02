@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **A `plural` or `ordinal` reads no digit option off a layer whose `number`
+  entry is no dict**, which holds none: 116 Python calls to 98 for
+  `{{n:plural; one:a; other:b}}`, about 48 µs to 47 µs in `en`.
 * **A number with no more fraction digits than the most a request shows is
   not rounded**: it rounds to itself under every mode, so its digits are read
   off its text (`{{n:number}}`: about 23 µs to 19 µs; `{{n:plural; ...}}` in

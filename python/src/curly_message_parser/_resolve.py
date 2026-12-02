@@ -351,7 +351,8 @@ class _Walk:
                 except Exception:
                     failures += 1
                 else:
-                    for prop in SHOWN_DIGITS:
+                    # An entry that is no dict holds no digit (`own_value`).
+                    for prop in SHOWN_DIGITS if issubclass(type(entry), dict) else ():
                         try:
                             value = own_value(entry, prop)
                         except Exception:
