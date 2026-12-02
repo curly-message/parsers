@@ -47,6 +47,67 @@ fn is_terminator(character: char) -> bool {
     LINE_TERM.contains(&character)
 }
 
+// The byte a character's encoding starts with, which is never one inside
+// an encoding: a scan that passes over every byte it does not stop at lands
+// on a character's first byte, and passes over whole characters.
+const fn lead(character: char) -> u8 {
+    let mut encoded = [0; 4];
+
+    character.encode_utf8(&mut encoded);
+
+    let [first, ..] = encoded;
+
+    first
+}
+
+// A table of bytes with `byte` flagged.
+const fn flag(mut table: [bool; 256], byte: u8) -> [bool; 256] {
+    if let Some((_, [flag, ..])) = table.split_at_mut_checked(byte as usize) {
+        *flag = true;
+    }
+
+    table
+}
+
+// The bytes a scan stops at, a flag for each: `structural`, and with
+// `terminators` the byte each of `LINE_TERM` starts with.
+const fn stops(structural: &[u8], terminators: bool) -> [bool; 256] {
+    let mut table = [false; 256];
+    let mut rest = structural;
+
+    while let [byte, tail @ ..] = rest {
+        table = flag(table, *byte);
+        rest = tail;
+    }
+
+    let mut rest = LINE_TERM.as_slice();
+
+    while terminators && let [character, tail @ ..] = rest {
+        table = flag(table, lead(*character));
+        rest = tail;
+    }
+
+    table
+}
+
+// What `Scanner::end` acts on, and what `Scanner::next` does.
+static IN_PLACEHOLDER: [bool; 256] = stops(b"\\;:{}", true);
+static IN_TEXT: [bool; 256] = stops(b"\\{", false);
+
+// The first byte between `from` and `to` that `stops` holds, or `to`.
+fn skip(bytes: &[u8], from: usize, to: usize, stops: &[bool; 256]) -> usize {
+    let mut at = from;
+
+    while at < to
+        && let Some(&byte) = bytes.get(at)
+        && stops.get(usize::from(byte)) == Some(&false)
+    {
+        at = at.saturating_add(1);
+    }
+
+    at
+}
+
 /// The character starting at byte `at`, where one starts there.
 pub(crate) fn char_at(text: &str, at: usize) -> Option<char> {
     text.get(at..).and_then(|rest| rest.chars().next())
@@ -259,9 +320,21 @@ impl<'m> Scanner<'m> {
         self.byte(at) == Some(brace) && self.byte(at.saturating_add(1)) == Some(brace)
     }
 
-    fn step(&self) {
+    // Counts the bytes a scan reads, each it passes over among them.
+    #[cfg_attr(not(test), allow(unused_variables))]
+    fn step(&self, bytes: usize) {
         #[cfg(test)]
-        self.steps.set(self.steps.get().saturating_add(1));
+        self.steps.set(self.steps.get().saturating_add(bytes));
+    }
+
+    // The first byte between `from` and `to` that `stops` holds, or `to`.
+    #[inline(always)]
+    fn skip(&self, from: usize, to: usize, stops: &[bool; 256]) -> usize {
+        let at = skip(self.text.as_bytes(), from, to, stops);
+
+        self.step(at.saturating_sub(from));
+
+        at
     }
 
     // The slot of the opening at `open`, where one stands there.
@@ -339,7 +412,7 @@ impl<'m> Scanner<'m> {
         let length = self.text.len();
 
         loop {
-            self.step();
+            self.step(1);
 
             let at = frame.at;
             let Some(byte) = self.byte(at) else {
@@ -411,7 +484,7 @@ impl<'m> Scanner<'m> {
                         break;
                     }
 
-                    frame.at = at.saturating_add(1);
+                    frame.at = self.skip(at.saturating_add(1), length, &IN_PLACEHOLDER);
                 }
                 _ => {
                     let character = char_at(self.text, at);
@@ -420,7 +493,9 @@ impl<'m> Scanner<'m> {
                         break;
                     }
 
-                    frame.at = at.saturating_add(character.map_or(1, char::len_utf8));
+                    let next = at.saturating_add(character.map_or(1, char::len_utf8));
+
+                    frame.at = self.skip(next, length, &IN_PLACEHOLDER);
                 }
             }
         }
@@ -443,7 +518,7 @@ impl<'m> Scanner<'m> {
         let mut at = from;
 
         while at < to {
-            self.step();
+            self.step(1);
 
             match self.byte(at) {
                 Some(b'\\') => {
@@ -463,7 +538,7 @@ impl<'m> Scanner<'m> {
                 _ => {}
             }
 
-            at = at.saturating_add(1);
+            at = self.skip(at.saturating_add(1), to, &IN_TEXT);
         }
 
         None
@@ -489,31 +564,68 @@ mod tests {
     // the message, then each span a nested placeholder could open in.
     fn steps(message: &str) -> usize {
         let scan = Scanner::new(message);
-        let mut at = 0;
+        let mut spans = vec![(0, message.len())];
 
-        while let Some((open, close)) = scan.next(at, message.len()) {
-            scan.end(open);
-            at = close;
+        while let Some((mut at, to)) = spans.pop() {
+            while let Some((open, close)) = scan.next(at, to) {
+                spans.push((open + 2, close - 2));
+                at = close;
+            }
         }
 
         scan.steps()
     }
 
+    // A step is a byte the scan reads, each it passes over without acting
+    // on it among them: the count is how often the scan reads the text.
     #[test]
     fn the_scan_is_linear_in_the_message() {
-        let shapes: [fn(usize) -> String; 5] = [
+        let shapes: [fn(usize) -> String; 12] = [
             |n| "{{a".repeat(n),
             |n| format!("{}x{}", "{{a; b:".repeat(n), "}}".repeat(n)),
+            |n| format!("{}x{}", "{{a; b:".repeat(n), "y}}".repeat(n)),
             |n| format!("{}x", "{{a; b:".repeat(n)),
             |n| "{{a; b:{{".repeat(n),
             |n| "{{\\}".repeat(n),
+            |n| "{{a {{b".repeat(n),
+            |n| "{{a; b:{{c {{d".repeat(n),
+            |n| format!("{{{{a; b:{}}}}}", "x\u{20ac}\u{2027}".repeat(n)),
+            |n| "\u{20ac}{\u{2027}}".repeat(n),
+            |n| format!("{{{{{}}}}}", "x".repeat(n)),
+            |n| "x".repeat(n),
         ];
 
         for shape in shapes {
-            let small = steps(&shape(1000));
-            let large = steps(&shape(2000));
+            let (small, large) = (shape(1000), shape(2000));
+            let (read, more) = (steps(&small), steps(&large));
 
-            assert!(large <= 2 * small + 16, "{small} then {large}");
+            assert!(more <= 2 * read + 16, "{read} then {more}");
+            assert!(
+                more <= 3 * large.len(),
+                "{more} steps over {} bytes",
+                large.len()
+            );
+        }
+
+        // Text the scan passes over is read once, a byte at a time.
+        let plain = "x".repeat(2000);
+
+        assert_eq!(steps(&plain), plain.len());
+    }
+
+    #[test]
+    fn a_terminator_stops_the_scan_where_its_first_byte_starts_others_too() {
+        // U+20AC and U+2027 start with the byte U+2028 and U+2029 do.
+        for (message, end) in [
+            ("{{a \u{20ac}\u{2027}}}", Some(12)),
+            ("{{a; b:x\u{2027}y}}", Some(14)),
+            ("{{a \u{2028}}}", None),
+            ("{{a; b:x\u{2029}y}}", None),
+            ("{{a \n}}", None),
+            ("{{a \r}}", None),
+            ("{{a \\\u{2028}}}", None),
+        ] {
+            assert_eq!(Scanner::new(message).end(0), end, "{message:?}");
         }
     }
 

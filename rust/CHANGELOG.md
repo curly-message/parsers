@@ -66,6 +66,16 @@
   level of a resolution in progress stands 32 bytes more on the stack,
   1 488 bytes a level of a modifier reading an option in the benchmark's
   build, from 1 456.
+* **The scan passes over the bytes it does not act on.** Reading a message,
+  whether the parser keeps a record of it or not, the scan passes over a
+  run of bytes in one loop where it took a step per byte or per character:
+  inside a placeholder every byte but a brace, a backslash, a colon, a
+  semicolon and the first byte of a line terminator, and outside one every
+  byte but a brace and a backslash. About 5% fewer instructions for a bare
+  placeholder and for five catalogue messages each new to the parser, 9%
+  for a selection among three options new to it, 30% for an option key of
+  50 000 characters. What a message resolves
+  to and its tree do not change.
 
 ## 1.0.1
 
