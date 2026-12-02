@@ -57,6 +57,9 @@
   over** where the props are composed, before anything is read of it.
 * **An Intl modifier builds no record of its request where nothing observes
   it**, which is every resolution outside the conformance adapter.
+* **`plural` places a whole number by its digits alone** where the rounding
+  its properties settle shows a whole number as it is, without asking the
+  formatter what it shows.
 
 * **What a message's text settles is kept between resolutions**: what its
   placeholders declare, and the walk of the message and of each option, its

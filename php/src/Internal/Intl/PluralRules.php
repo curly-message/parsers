@@ -18,11 +18,13 @@ final readonly class PluralRules
     /**
      * @param array<string, PluralRule> $rules every category's rule but `other`, in the order ICU asks them
      * @param \NumberFormatter|null $shown what shows a number with the digits the rounding settles, where the number does not decide them
+     * @param bool $whole whether the rounding shows a whole number with its integer digits alone
      */
     private function __construct(
         private Rounding $rounding,
         private array $rules,
         private ?\NumberFormatter $shown,
+        private bool $whole,
     ) {}
 
     /**
@@ -33,13 +35,18 @@ final readonly class PluralRules
         $type = EcmaOptions::string($options, 'type', ['cardinal', 'ordinal'], 'cardinal');
         $rounding = Rounding::read($options, 0, 3);
 
-        return new self($rounding, self::rules($tag->base, $type), $rounding->isSettled() ? Digits::formatter($rounding) : null);
+        $whole = $rounding->isSettled() && $rounding->type === 'fraction' && $rounding->minimumFractionDigits === 0 && $rounding->increment === 1;
+
+        return new self($rounding, self::rules($tag->base, $type), $rounding->isSettled() ? Digits::formatter($rounding) : null, $whole);
     }
 
     /** The category the number is in. */
     public function select(int|float $number): string
     {
-        [$integer, $fraction] = Digits::parts($this->shown === null ? Digits::shown($number, $this->rounding->settled($number)) : Digits::written($this->shown, $number));
+        // A whole number a double holds exactly is shown as its integer
+        // digits by a rounding to fraction digits of no minimum and no
+        // increment, whatever its mode, and by every locale's rules alike.
+        [$integer, $fraction] = $this->whole && floor($number) === (float) $number && abs($number) < 2 ** 53 ? [(string) abs((int) $number), ''] : Digits::parts($this->shown === null ? Digits::shown($number, $this->rounding->settled($number)) : Digits::written($this->shown, $number));
 
         foreach ($this->rules as $category => $rule) {
             if ($rule->holds($integer, $fraction)) {
