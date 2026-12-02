@@ -575,6 +575,8 @@ export const plainText = (source: string, scan: () => Scanner, span: Span) => {
   return placeholders.length || texts[0].length > MAX_TEXT_LENGTH ? undefined : texts[0];
 };
 
+const { getOwnPropertyDescriptor } = Object;
+
 /**
  * A target's own enumerable entry under a key, or nothing. Section 4's value
  * conversion reads by enumerability already, so every read the parser makes
@@ -587,7 +589,11 @@ export const plainText = (source: string, scan: () => Scanner, span: Span) => {
  */
 export const ownValue = (target: any, key?: PropertyKey, onRaise?: () => void) => {
   try {
-    return key !== undefined && !!target && Object.prototype.propertyIsEnumerable.call(target, key) ? target[key] : undefined;
+    // The descriptor is asked for as `propertyIsEnumerable` asks, once and of
+    // the target alone, through a call the engine makes without leaving
+    // optimized code; the entry is then read as before, so a getter or a
+    // proxy's `get` answers what it would.
+    return key !== undefined && !!target && getOwnPropertyDescriptor(target, key)?.enumerable ? target[key] : undefined;
   } catch {
     onRaise?.();
 
