@@ -112,7 +112,7 @@ func equal(s *slot, differ bool) (int, bool) {
 // (above), the first in source order among equal ones, and one pass finds
 // it without sorting.
 func numeric(s *slot, descending bool) (int, bool) {
-	input, ok := toNumber(s.value)
+	input, ok := s.toNumber()
 
 	if !ok {
 		return 0, false

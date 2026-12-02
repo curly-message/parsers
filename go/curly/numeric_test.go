@@ -153,3 +153,42 @@ func TestAppendFloatIntegers(t *testing.T) {
 		}
 	}
 }
+
+// TestSlotNumberIsItsText holds the number a slot keeps of a float64 to the
+// number its text reads as, bit for bit, and keeps none of NaN.
+func TestSlotNumberIsItsText(t *testing.T) {
+	values := []float64{
+		0, math.Copysign(0, -1), 1, -1, 0.1, 1234.5, -42, 1e21, 1e-7, 123e-20,
+		math.MaxFloat64, math.SmallestNonzeroFloat64, -math.SmallestNonzeroFloat64,
+		math.Inf(1), math.Inf(-1), math.NaN(), 9007199254740993, 0.30000000000000004,
+	}
+
+	for i := range uint64(1 << 12) {
+		bits := (i*0x9e3779b97f4a7c15 ^ i<<52) | i>>3
+		values = append(values, math.Float64frombits(bits))
+	}
+
+	p := New(Options{})
+
+	for _, v := range values {
+		w := &walk{p: p, payload: map[string]any{"x": v}, output: MaxOutputLength, read: MaxReadLength}
+		w.src = "{{x}}"
+		w.sc.s = w.src
+		s := w.begin(0, len(w.src), 1)
+
+		if math.IsNaN(v) {
+			if s.numeric {
+				t.Errorf("NaN: kept as a number")
+			}
+
+			continue
+		}
+
+		got, gotOK := s.toNumber()
+		want, wantOK := toNumber(s.value)
+
+		if !s.numeric || gotOK != wantOK || math.Float64bits(got) != math.Float64bits(want) {
+			t.Errorf("%v (%q): kept %v %v, text reads %v %v", v, s.value, got, gotOK, want, wantOK)
+		}
+	}
+}

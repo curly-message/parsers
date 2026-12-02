@@ -226,7 +226,7 @@ func number(s *slot) (string, Code) {
 		return "", MissingLocale
 	}
 
-	n, ok := formattable(s.value)
+	n, ok := s.formattable()
 
 	if !ok {
 		return "", FailedModifier
@@ -248,7 +248,7 @@ func currency(s *slot) (string, Code) {
 		return "", MissingLocale
 	}
 
-	n, ok := formattable(s.value)
+	n, ok := s.formattable()
 
 	if !ok {
 		return "", FailedModifier
@@ -283,7 +283,7 @@ func date(s *slot) (string, Code) {
 		return "", MissingLocale
 	}
 
-	ms, ok := formattable(s.value)
+	ms, ok := s.formattable()
 
 	if !ok {
 		if ms, ok = parseDate(s.value); !ok {
@@ -510,7 +510,7 @@ func ago(s *slot) (string, Code) {
 		return "", MissingLocale
 	}
 
-	ms, ok := formattable(s.value)
+	ms, ok := s.formattable()
 
 	if !ok {
 		return "", FailedModifier
@@ -560,7 +560,7 @@ func byCategory(s *slot, rules string) (string, Code) {
 		return "", MissingLocale
 	}
 
-	n, ok := formattable(s.value)
+	n, ok := s.formattable()
 
 	// An ordinal of a fraction names no position.
 	if !ok || rules == "ordinal" && n != math.Trunc(n) {
