@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **Fraction digits rounded to an increment of 1 are quantized at once**,
+  without dividing by the increment and multiplying it back: about 1 µs less
+  for each number rounded.
 * **A double whose digits a request rounds none of is written from its
   shortest text**, with no `Decimal`, by `number` in its decimal style and
   standard notation and by `plural` and `ordinal` (`{{n:number}}`: about
