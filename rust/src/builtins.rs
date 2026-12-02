@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use crate::number::to_number;
@@ -65,21 +66,43 @@ impl Builtin {
 
 // The value is lowercased once, ahead of the options: what that costs grows
 // with the value, and a comparison's cost adds it to its options rather than
-// multiplying the two.
+// multiplying the two. Text in ASCII lowercases in place, so neither it nor a
+// key in ASCII is copied; a key outside it is lowercased as a string, which
+// can bring a character outside ASCII inside it (the Kelvin sign to `k`).
 fn equal(text: &str, value: &str, options: &[Segment]) -> Option<usize> {
-    let needle = value.to_lowercase();
+    let needle = lowered(value);
 
     options
         .iter()
-        .position(|option| option.key.read(text).to_lowercase() == needle)
+        .position(|option| same(option.key.read(text), &needle))
 }
 
 fn unequal(text: &str, value: &str, options: &[Segment]) -> Option<usize> {
-    let needle = value.to_lowercase();
+    let needle = lowered(value);
 
     options
         .iter()
-        .position(|option| option.key.read(text).to_lowercase() != needle)
+        .position(|option| !same(option.key.read(text), &needle))
+}
+
+fn lowered(value: &str) -> Cow<'_, str> {
+    if value.is_ascii() {
+        Cow::Borrowed(value)
+    } else {
+        Cow::Owned(value.to_lowercase())
+    }
+}
+
+// Whether a key lowercases to what the needle does. The needle is the value
+// lowercased, or the value itself where it is ASCII, and a key outside ASCII
+// is lowercased here: what is left to lowercase on either side is ASCII, which
+// the comparison folds.
+fn same(key: &str, needle: &str) -> bool {
+    if key.is_ascii() {
+        key.eq_ignore_ascii_case(needle)
+    } else {
+        key.to_lowercase().eq_ignore_ascii_case(needle)
+    }
 }
 
 // A numeric comparison reads only the options it can order: a key that is no

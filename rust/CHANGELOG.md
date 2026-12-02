@@ -15,7 +15,7 @@
   README's *What a parser keeps* states the bounds.
 * **A level of a resolution in progress stands less on the stack where a
   host's modifier holds it.** The request of an Intl modifier and its
-  answer left the frame every level of a walk stands: 1 472 bytes a level
+  answer left the frame every level of a walk stands: 1 456 bytes a level
   of a modifier reading an option, from 2 640, in the benchmark's build. A
   level an Intl facility holds in progress, by resolving from inside a
   request, stands more than it did, about 450 bytes in that build, which
@@ -44,6 +44,11 @@
   as its shortest digits and parsed back: about 15% less work for `number`,
   a currency or a percent. The decimal is the same, to the digit and the
   place.
+* **`eq` and `ne` compare without allocating.** A key and a value in ASCII
+  are compared ignoring ASCII case where both were lowered into new
+  strings; text outside ASCII is lowered as before, so the Kelvin sign
+  still selects `k`. About a quarter less work for `eq` over five options,
+  and some 15% less for a selection among three.
 
 ## 1.0.1
 
