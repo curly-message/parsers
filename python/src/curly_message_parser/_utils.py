@@ -89,9 +89,9 @@ def own_value(container: object, name: str) -> object:
     can still run host code, a colliding stored key's ``__eq__``, so the
     caller contains it.
     """
-    if not issubclass(type(container), dict):
-        return MISSING
-    return dict.get(cast(dict[str, object], container), name, MISSING)
+    if type(container) is dict or issubclass(type(container), dict):
+        return dict.get(container, name, MISSING)  # type: ignore[call-overload]
+    return MISSING
 
 
 def own_items(container: object) -> list[tuple[str, object]]:
@@ -105,7 +105,7 @@ def own_items(container: object) -> list[tuple[str, object]]:
         return []
     return [
         (str.__str__(key), value)
-        for key, value in dict.items(cast(dict[object, object], container))
+        for key, value in dict.items(cast("dict[object, object]", container))
         if issubclass(type(key), str)
     ]
 
