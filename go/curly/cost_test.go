@@ -31,12 +31,12 @@ func TestResolveAllocations(t *testing.T) {
 		kept    float64
 	}{
 		{"Hello!", nil, nil, 1, 1},
-		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, nil, 6, 5},
-		{"You have {{v}} points left.", map[string]any{"v": 1234.5}, nil, 7, 6},
-		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 7, 5},
-		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 8, 6},
-		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 16, 13},
-		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, nil, 21, 19},
+		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, nil, 5, 4},
+		{"You have {{v}} points left.", map[string]any{"v": 1234.5}, nil, 6, 5},
+		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 6, 4},
+		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 7, 5},
+		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 15, 12},
+		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, nil, 20, 18},
 	} {
 		context := curly.Context{Payload: c.payload, Locale: &locale}
 		// A parser that keeps nothing of the message allocates what one
@@ -55,6 +55,42 @@ func TestResolveAllocations(t *testing.T) {
 		if n := testing.AllocsPerRun(100, func() { keeping.Resolve(c.message, context) }); n > c.kept {
 			t.Errorf("%q kept: %v allocations, ceiling %v", c.message, n, c.kept)
 		}
+	}
+}
+
+// A resolution that hands host code no means to reach it gives its walk to
+// the next, which TestResolveAllocations counts. One whose modifier keeps
+// its Input leaves its walk to that Input: the resolutions after it reuse
+// none of it, and the Input still reads what its resolution rendered and
+// still asks within that resolution's lineage.
+func TestWalkReusedOnlyWhereNoHostCodeHoldsIt(t *testing.T) {
+	var kept curly.Input
+
+	p := curly.New(curly.Options{CustomModifiers: map[string]curly.Modifier{
+		"keep": func(in curly.Input) (any, error) {
+			kept = in
+
+			return in.Options[0].Value(), nil
+		},
+	}})
+	context := curly.Context{Payload: map[string]any{"a": "A", "b": "B"}}
+
+	if got := p.Resolve("{{a:keep; x:<{{a}}>}}", context); got != "<A>" {
+		t.Fatalf("got %q", got)
+	}
+
+	for range 100 {
+		if got := p.Resolve("{{b}} {{b; B:y; default:n}}", context); got != "B y" {
+			t.Fatalf("got %q", got)
+		}
+	}
+
+	if got := kept.Options[0].Value(); got != "<A>" {
+		t.Errorf("the kept option reads %q", got)
+	}
+
+	if got, err := kept.Resolver().Resolve("{{a}}{{b}}", context); got != "AB" || err != nil {
+		t.Errorf("the kept Resolver resolves %q, %v", got, err)
 	}
 }
 

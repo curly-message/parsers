@@ -12,6 +12,12 @@
   above, a number between words allocates 5 times where it allocated 7, and a
   plural selection among three forms 12 times where it allocated 15. The text
   is the same, byte for byte.
+- A resolution that hands host code no means to reach it, no `Input` and no
+  `Resolver`, gives the state of its walk to the next resolution rather than
+  to the collector, so each one allocates once less: where the parser has
+  not kept the message, a placeholder between words 5 times where it
+  allocated 6. One that hands host code a means keeps its state to itself,
+  as before. What a message resolves to does not change.
 
 ## 1.0.1
 
