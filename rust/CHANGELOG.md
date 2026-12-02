@@ -38,6 +38,12 @@
   the reading of its options, and a date's zone is looked up only where
   its offset needs it and parsed only where the field set shows it: about
   30% less time for a date without props.
+* **`IcuIntl` reads a number of a few places without writing it out.** An
+  integer, or a decimal of at most three places, becomes the decimal ICU4X
+  formats straight from its scaled integer, where every number was written
+  as its shortest digits and parsed back: about 15% less work for `number`,
+  a currency or a percent. The decimal is the same, to the digit and the
+  place.
 
 ## 1.0.1
 
