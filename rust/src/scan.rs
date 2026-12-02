@@ -43,6 +43,29 @@ pub(crate) fn is_blank(character: char) -> bool {
     WHITESPACE.contains(&character)
 }
 
+// The members of the whitespace class that are ASCII, a flag for each byte.
+static ASCII_BLANK: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut rest = WHITESPACE.as_slice();
+
+    while let [character, tail @ ..] = rest {
+        if character.is_ascii() {
+            table = flag(table, *character as u8);
+        }
+
+        rest = tail;
+    }
+
+    table
+};
+
+/// Whether an ASCII byte is the character of the whitespace class it
+/// encodes, or nothing where the byte is part of a character beyond ASCII.
+pub(crate) fn is_blank_ascii(byte: u8) -> Option<bool> {
+    byte.is_ascii()
+        .then(|| ASCII_BLANK.get(usize::from(byte)) == Some(&true))
+}
+
 fn is_terminator(character: char) -> bool {
     LINE_TERM.contains(&character)
 }
