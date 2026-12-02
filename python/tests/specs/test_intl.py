@@ -1198,6 +1198,45 @@ def test_ago_requests_the_unit_it_climbed_to_and_the_count_in_it() -> None:
     ]
 
 
+def test_a_plural_category_is_asked_once_for_the_digits_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plural = importlib.import_module("curly_message_parser._intl.plural")
+    asked: list[object] = []
+    rule = plural._rule
+
+    def spy(locale: object, kind: str) -> Callable[[object], str]:
+        found = rule(locale, kind)
+
+        def ask(operand: object) -> str:
+            asked.append(operand)
+            return str(found(operand))
+
+        return ask
+
+    monkeypatch.setattr(plural, "_rule", spy)
+    plural._kept_category.cache_clear()
+    message = "{{v:plural; one:A; few:B; many:M; other:C}}"
+    assert resolve(message, {"v": 3}, "cs") == ("B", [])
+    # Asked again, of a value shown with the same digits, from another
+    # resolution, the category is the one asked.
+    assert resolve(message, {"v": "3.0"}, "cs") == ("B", [])
+    assert len(asked) == 1
+    # Each thing that decides it is a key of its own.
+    assert resolve(message, {"v": 3}, "cs", number={"minimumFractionDigits": 1}) == ("M", [])
+    assert resolve(message, {"v": 3}, "en") == ("C", [])
+    assert resolve("{{v:ordinal; one:A; few:B; other:C}}", {"v": 3}, "cs") == ("C", [])
+    assert len(asked) == 4
+    # Near miss: a number shown with more characters than a kept one holds
+    # is asked of the rules each time, and kept nowhere.
+    long = {"minimumFractionDigits": plural.KEPT_SHOWN}
+    assert resolve(message, {"v": 3}, "cs", number=long) == ("M", [])
+    assert resolve(message, {"v": 3}, "cs", number=long) == ("M", [])
+    assert len(asked) == 6
+    assert plural._kept_category.cache_info().currsize == 4
+    assert plural._kept_category.cache_info().maxsize == plural.KEPT_CATEGORIES == 1024
+
+
 def test_a_selection_records_the_category_the_supplier_answered() -> None:
     assert requests("{{v:plural; one: a; other: b}}", {"v": "1"}) == [
         {

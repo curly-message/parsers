@@ -607,6 +607,13 @@ The rules of `js/` hold here, with these readings:
   `True` stay apart and no key hashes or compares host code. A request is
   decided by those values alone, never by the locale, and nothing writes
   one once it is read.
+- **The plural category of a number as a request shows it is kept for the
+  process**, at most 1 024 (`KEPT_CATEGORIES` in `_intl/plural.py`). The
+  category is decided by the locale, the kind of rules and the digits shown
+  alone, and those three are the key: the digits a `str` of at most 24
+  characters (`KEPT_SHOWN`), never a payload object, so no key hashes host
+  code. A number shown with more is asked of the rules each time and kept
+  nowhere.
 - **A report escapes every line terminator of `LINE_TERM`**, and also every
   code point `str.splitlines` breaks on (read off the running CPython, never
   spelled out) and every lone surrogate, since a consumer may split a report

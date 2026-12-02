@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* **The plural category of a number as a request shows it is kept for the
+  process**, at most 1 024, keyed by the locale, the kind of rules and the
+  digits shown, of at most 24 characters; a number shown with more is asked
+  of the rules each time (`{{n:plural; ...}}` in `en`: about 40 µs to 32 µs;
+  in `cs`: about 45 µs to 35 µs).
 * **Fraction digits rounded to an increment of 1 are quantized at once**,
   without dividing by the increment and multiplying it back: about 1 µs less
   for each number rounded.

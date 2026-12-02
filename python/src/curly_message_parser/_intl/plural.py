@@ -5,6 +5,7 @@ from __future__ import annotations
 import decimal
 import functools
 from decimal import Decimal
+from typing import Final
 
 from babel import Locale
 from babel.plural import PluralRule
@@ -21,7 +22,7 @@ class PluralSpec:
 
     def __init__(self, options: Options) -> None:
         get_string(options, "localeMatcher", LOCALE_MATCHERS, "best fit")
-        self.kind = get_string(options, "type", ("cardinal", "ordinal"), "cardinal")
+        self.kind = get_string(options, "type", ("cardinal", "ordinal"), "cardinal") or "cardinal"
         self.digits: Digits = read_digits(options, 0, 3, "standard")
 
 
@@ -41,7 +42,26 @@ def select(tag: object, spec: PluralSpec, value: float) -> str:
     locale, _ = babel_locale(tag)
     text = repr(float(value))
     shown = shown_unrounded(spec.digits, text.removeprefix("-"))
-    with decimal.localcontext(PRECISION):
-        if shown is None:
+    if shown is None:
+        with decimal.localcontext(PRECISION):
             shown = format_numeric(spec.digits, Decimal(text), exact=False).text
-        return str(_rule(locale, spec.kind)(Decimal(shown)))
+    if len(shown) > KEPT_SHOWN:
+        return _category(locale, spec.kind, shown)
+    return _kept_category(locale, spec.kind, shown)
+
+
+KEPT_CATEGORIES: Final = 1024
+"""The most categories the process keeps, each of a number as a request shows it."""
+
+KEPT_SHOWN: Final = 24
+"""The most characters a number is shown with whose category the process keeps."""
+
+
+def _category(locale: Locale, kind: str, shown: str) -> str:
+    with decimal.localcontext(PRECISION):
+        return str(_rule(locale, kind)(Decimal(shown)))
+
+
+# A category is decided by the locale, the kind of rules and the digits shown
+# alone, so one is asked of the rules once for those three.
+_kept_category = functools.lru_cache(maxsize=KEPT_CATEGORIES)(_category)
