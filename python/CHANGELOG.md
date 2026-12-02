@@ -16,6 +16,11 @@
   styles, `hour12`, `hourCycle` and the hour cycle the tag names
   (`{{d:date}}`: about 53 µs to 36 µs). The time, its zone and the payload
   are no part of a key, so what a message resolves to does not change.
+* **A date pattern that writes no field the instant decides is rewritten
+  once for the process**, not once per date: only a day period and a zone
+  name change with the instant, so a pattern holding neither is kept as ICU
+  writes it, at most 1 024 of them (`{{d:date}}` at `dateStyle: short`:
+  about 41 µs to 29 µs).
 
 ## 1.0.1
 

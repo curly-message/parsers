@@ -1035,6 +1035,28 @@ def test_a_date_pattern_is_built_once_for_what_decides_it(
     assert date._pattern.cache_info().maxsize == 1024
 
 
+def test_a_pattern_no_instant_changes_is_rewritten_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    date = importlib.import_module("curly_message_parser._intl.date")
+    rewritten: list[str] = []
+    as_icu_writes = date._as_icu_writes
+
+    def spy(pattern: str, *rest: Any) -> str:
+        rewritten.append(pattern)
+        return str(as_icu_writes(pattern, *rest))
+
+    monkeypatch.setattr(date, "_as_icu_writes", spy)
+    assert resolve("{{v:date}}", {"v": MARCH_5}, date=UTC) == ("3/5/2024", [])
+    assert resolve("{{v:date}}", {"v": "0"}, "de", date=UTC) == ("1.1.1970", [])
+    assert rewritten == []
+    # Near miss: a pattern that writes the day period is rewritten for each instant.
+    timed = {**UTC, "hour": "numeric"}
+    assert resolve("{{v:date}}", {"v": MARCH_5}, date=timed) == ("3 PM", [])
+    assert resolve("{{v:date}}", {"v": "0"}, date=timed) == ("12 AM", [])
+    assert len(rewritten) == 2
+    assert rewritten[0] == rewritten[1]
+    assert date._fixed.cache_info().maxsize == 1024
+
+
 def requests(message: str, payload: dict[str, Any], **props: dict[str, Any]) -> list[Any]:
     with record() as made:
         resolve(message, payload, **props)
