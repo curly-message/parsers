@@ -738,6 +738,29 @@ pub(crate) struct PluralOptions {
 
 /// InitializePluralRules.
 pub(crate) fn plural_options(options: &Props<'_>) -> Result<PluralOptions, Refusal> {
+    // What `plural` reads where no layer names a property: the cardinal type
+    // and the two fraction digits it sets itself, and nothing else.
+    static BARE: OnceLock<PluralOptions> = OnceLock::new();
+
+    if options.unlayered()
+        && options.len() == 2
+        && options.get("type").and_then(Value::as_str) == Some("cardinal")
+        && matches!(options.get("maximumFractionDigits"), Some(Value::Number(two)) if *two == 2.0)
+    {
+        if let Some(bare) = BARE.get() {
+            return Ok(*bare);
+        }
+
+        let read = read_plural_options(options)?;
+        let _ = BARE.set(read);
+
+        return Ok(read);
+    }
+
+    read_plural_options(options)
+}
+
+fn read_plural_options(options: &Props<'_>) -> Result<PluralOptions, Refusal> {
     choice(options, "localeMatcher", &LOCALE_MATCHERS, "best fit")?;
 
     let ordinal = choice(options, "type", &["cardinal", "ordinal"], "cardinal")? == "ordinal";
@@ -806,6 +829,49 @@ mod tests {
 
         assert_eq!(never.grouping, Grouping::Never);
         assert_eq!(never.digits, bare.digits);
+    }
+
+    // The options `plural` reads where no layer names a property are read
+    // once, as `number`'s are; the ordinal type, another maximum, and a
+    // layer naming another property are read every time.
+    #[test]
+    fn bare_plural_options_are_read_as_any_other() {
+        fn set<'a>(props: Props<'a>, kind: &str, maximum: f64) -> Props<'a> {
+            props
+                .or("maximumFractionDigits", Cow::Owned(Value::from(maximum)))
+                .pin("type", Cow::Owned(Value::from(kind)))
+        }
+
+        let bare = super::plural_options(&set(Props::default(), "cardinal", 2.0)).unwrap();
+
+        assert_eq!(
+            super::plural_options(&set(Props::default(), "cardinal", 2.0)).unwrap(),
+            bare
+        );
+        assert_eq!(
+            super::read_plural_options(&set(Props::default(), "cardinal", 2.0)).unwrap(),
+            bare
+        );
+        assert!(!bare.ordinal);
+        assert_eq!(bare.digits.fraction, (0, 2));
+
+        let ordinal = super::plural_options(&set(Props::default(), "ordinal", 2.0)).unwrap();
+
+        assert!(ordinal.ordinal);
+        assert_eq!(ordinal.digits, bare.digits);
+
+        let three = super::plural_options(&set(Props::default(), "cardinal", 3.0)).unwrap();
+
+        assert_eq!(three.digits.fraction, (0, 3));
+
+        let mode = Object::new().with("roundingMode", "floor");
+        let floor = super::plural_options(&set(Props::from(&mode), "cardinal", 2.0)).unwrap();
+
+        assert_ne!(floor, bare);
+        assert_eq!(
+            floor,
+            super::read_plural_options(&set(Props::from(&mode), "cardinal", 2.0)).unwrap()
+        );
     }
 
     // The options `date` reads where no layer names a property are every
