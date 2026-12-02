@@ -547,7 +547,10 @@ machine takes a few times as long.
 ### What is kept
 
 What a message's text settles alone is kept from one resolution to the next:
-where each of its opening pairs closes, and what each placeholder declares.
+what each placeholder declares, and the walk of the message and of each
+option: its text between placeholders, unescaped, and where each placeholder
+opens and closes. Of a message whose walk is not kept whole, where each of
+its opening pairs closes is kept as well.
 The records are the process's, shared by every parser in it, in a static
 property as the formatters are, so a parser holds nothing more and serializes
 as it did.
@@ -570,8 +573,12 @@ as it did.
   kept. Of one whose record would be counted past 16 KiB, which about 20
   bare placeholders come to, or one placeholder of 16 options, the text
   alone is kept, so that it is not read for a record again. A megabyte
-  holds the records of some 200 to 350 lines of a catalogue. A resolution in
-  progress holds its record until it returns, kept or not.
+  holds the records of some 350 to 470 lines of a catalogue that declare no
+  option, such as `Hello, {{name}}!`, about 150 of lines with a selection or
+  a plural of two or three options, and 100 to 130 of lines that nest
+  placeholders in their options, such as a plural of three options each
+  writing `{{count}}`. A resolution in progress holds its record until it
+  returns, kept or not.
 - A message is found by a hash of its text under a secret drawn once for the
   process, so no author of messages chooses texts that are found slowly.
   Where the system gives no random bytes, nothing is kept.

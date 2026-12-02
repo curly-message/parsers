@@ -149,6 +149,15 @@ final class Resolution
      */
     public function render(int $from, int $to, int $depth): string
     {
+        // A span the record holds the walk of is rendered as that walk.
+        if ($this->record !== null && $this->record->plan !== []) {
+            $piece = $from === 0 ? 0 : $this->record->spans[$from] ?? null;
+
+            if ($piece !== null && ($this->record->plan[$piece] ?? null) === $to) {
+                return $this->follow($this->record->plan, $piece + 2, (int) $this->record->plan[$piece + 1], $depth);
+            }
+        }
+
         $out = '';
         $at = $from;
 
@@ -157,12 +166,8 @@ final class Resolution
             $out .= Text::unesc(substr($this->message, $at, $open - $at));
             $resolved = $this->placeholder($open, $close, $depth);
 
-            // Only what the output carries is counted, and a nested result
-            // reaches it through the one around it, so a result is charged
-            // where the walk meets the message itself, once. The message's own
-            // text is the caller's and always renders. A level below the
-            // message holds what it places up to the longest text the parser
-            // writes; an empty result carries it past nothing.
+            // What `place` does, written out: a call for each placeholder is
+            // what a message with no record would pay for it.
             if ($depth > 1) {
                 if ($resolved === '' || strlen($resolved) <= Parser::MAX_TEXT_LENGTH - strlen($out)) {
                     $out .= $resolved;
@@ -180,6 +185,53 @@ final class Resolution
         }
 
         return $out . Text::unesc(substr($this->message, $at, $to - $at));
+    }
+
+    /**
+     * A span rendered as the walk a record holds of it, from its first
+     * piece to its last.
+     *
+     * @param list<int|string> $plan
+     */
+    private function follow(array $plan, int $piece, int $last, int $depth): string
+    {
+        $out = '';
+
+        while ($piece !== $last) {
+            $out .= $plan[$piece];
+            $open = (int) $plan[$piece + 1];
+            $close = (int) $plan[$piece + 2];
+            $piece += 3;
+            $this->place($out, $this->placeholder($open, $close, $depth), $open, $close, $depth);
+        }
+
+        return $out . $plan[$last];
+    }
+
+    /**
+     * Adds a placeholder's result to the span it is placed in, where the
+     * limit the span's level meets lets it.
+     */
+    private function place(string &$out, string $resolved, int $open, int $close, int $depth): void
+    {
+        // Only what the output carries is counted, and a nested result
+        // reaches it through the one around it, so a result is charged
+        // where the walk meets the message itself, once. The message's own
+        // text is the caller's and always renders. A level below the
+        // message holds what it places up to the longest text the parser
+        // writes; an empty result carries it past nothing.
+        if ($depth > 1) {
+            if ($resolved === '' || strlen($resolved) <= Parser::MAX_TEXT_LENGTH - strlen($out)) {
+                $out .= $resolved;
+            } else {
+                $this->report(ReportCode::OutputLimit, $open, $close, Parser::MAX_TEXT_LENGTH);
+            }
+        } elseif (strlen($resolved) <= $this->output) {
+            $this->output -= strlen($resolved);
+            $out .= $resolved;
+        } else {
+            $this->report(ReportCode::OutputLimit, $open, $close);
+        }
     }
 
     /**
