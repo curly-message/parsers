@@ -98,11 +98,21 @@ final class Records
 
     private static ?Randomizer $draws = null;
 
+    // The record the last lookup found, which the table holds: a message
+    // resolved again before any other is found by its text, unhashed.
+    private static ?Record $last = null;
+
     /**
      * The record kept for the text, or one read now, or null.
      */
     public static function of(string $text): ?Record
     {
+        if (self::$last !== null && self::$last->text === $text) {
+            self::$missed = 0;
+
+            return self::$last;
+        }
+
         if (self::$off || strlen($text) > self::KEPT_LENGTH) {
             return null;
         }
@@ -122,7 +132,13 @@ final class Records
             if ($record !== null) {
                 self::$missed = 0;
 
-                return $record->text === $text ? $record : null;
+                if ($record->text !== $text) {
+                    return null;
+                }
+
+                self::$last = $record;
+
+                return $record;
             }
 
             self::$missed += 1;
@@ -184,6 +200,11 @@ final class Records
             while (self::$table !== [] && self::$spent + $kept->charge > self::KEPT_BUDGET) {
                 $oldest = array_key_first(self::$table);
                 $charge = self::$table[$oldest]->charge;
+
+                if (self::$last === self::$table[$oldest]) {
+                    self::$last = null;
+                }
+
                 // Counted until it is gone, whatever the collector runs
                 // between the two.
                 unset(self::$table[$oldest]);
@@ -210,6 +231,7 @@ final class Records
     public static function clear(): void
     {
         self::$table = [];
+        self::$last = null;
         self::$spent = 0;
         self::$passing = self::KEPT_EVERY;
         self::$missed = 0;
