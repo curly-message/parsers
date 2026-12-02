@@ -42,6 +42,12 @@
   `MaxReentry` bounds takes about 14.1 MB of it on a 64-bit platform where
   it took 12.7 MB, in the costliest shape measured, as the README's Limits
   now say. What a message resolves to does not change.
+- The default of two fraction digits that `number` and `plural` hand the
+  `Intl` facility is boxed once for the process rather than in each
+  resolution's composition of their properties, so each such composition
+  allocates once less: where the parser has not kept the message, a number
+  formatted with no layer 8 times, where it allocated 12 before the changes
+  above. What a message resolves to does not change.
 
 ## 1.0.1
 
