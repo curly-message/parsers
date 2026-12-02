@@ -241,6 +241,42 @@ fn decimal(number: f64) -> Result<Decimal, Refusal> {
         return Err(Refusal::new("the number is not finite"));
     }
 
+    match few_places(number) {
+        Some(decimal) => Ok(decimal),
+        None => shortest(number),
+    }
+}
+
+// A double that is an integer, or a decimal of at most three places, scaled
+// below 2^52: there a unit in its last place is less than one of the last
+// place scaled, so one decimal of as many places at most lies within half a
+// unit of it, and the fewest places one is found takes the fewest digits,
+// which are its shortest ones. Negative zero writes its sign, and is left to
+// them.
+fn few_places(number: f64) -> Option<Decimal> {
+    const BELOW: f64 = 4_503_599_627_370_496.0;
+
+    if number == 0.0 && number.is_sign_negative() {
+        return None;
+    }
+
+    [(0, 1.0), (-1, 10.0), (-2, 100.0), (-3, 1000.0)]
+        .into_iter()
+        .find_map(|(power, scale)| {
+            let scaled = (number * scale).round();
+
+            (scaled.abs() < BELOW && scaled / scale == number).then(|| {
+                // Exact: an integer below 2^52.
+                #[allow(clippy::cast_possible_truncation)]
+                let mut decimal = Decimal::from(scaled as i64);
+
+                decimal.multiply_pow10(power);
+                decimal
+            })
+        })
+}
+
+fn shortest(number: f64) -> Result<Decimal, Refusal> {
     let shortest = Shortest::of(number);
     let sign = if number.is_sign_negative() { "-" } else { "" };
     let mut text = StackText::<32>::new();
@@ -842,4 +878,79 @@ fn format_date(tag: &str, read: &DateOptions, time: f64) -> Result<String, Refus
     };
 
     formatted.map_err(refused)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::cast_precision_loss)]
+
+    use super::{decimal, shortest};
+
+    // A decimal read off a few places is the one the shortest digits write,
+    // to the digit and the place: integers and short fractions of either
+    // sign, the doubles a payload states, any double at all, and those at
+    // the edges, where it leaves the shortest digits to say.
+    #[test]
+    fn a_few_places_are_the_shortest_digits() {
+        let same = |number: f64| {
+            let fast = decimal(number).unwrap();
+            let slow = shortest(number).unwrap();
+
+            assert_eq!(fast.to_string(), slow.to_string(), "{number:e}");
+            assert_eq!(fast, slow, "{number:e}");
+        };
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+
+        for integer in -20_000_i32..20_000 {
+            for scale in [1.0, 10.0, 100.0, 1000.0, 10_000.0] {
+                same(f64::from(integer) / scale);
+            }
+        }
+
+        for _ in 0..40_000 {
+            let bits = next();
+
+            same(f64::from_bits(bits & !(0x7ff << 52)));
+            same((bits >> 11) as f64 / 1000.0);
+            same((bits >> 40) as f64 / 100.0 + 0.001 * (bits & 7) as f64);
+            same((bits % 100_000_000) as f64 * 0.01);
+            same((bits % 1_000_000) as f64 * 0.001 - 500.0);
+        }
+
+        for number in [
+            0.0,
+            -0.0,
+            5e-324,
+            -5e-324,
+            2.225_073_858_507_201e-308,
+            0.1 + 0.2,
+            0.000_1,
+            1.005,
+            2.675,
+            -0.5,
+            4_503_599_627_370_495.5,
+            4_503_599_627_370_496.0,
+            4_503_599_627_370_497.0,
+            9_007_199_254_740_991.0,
+            9_007_199_254_740_992.0,
+            9_007_199_254_740_993.0,
+            -9_007_199_254_740_993.0,
+            4_503_599_627_370.495,
+            450_359_962_737.049_6,
+            1e21,
+            -1e21,
+            f64::MAX,
+            f64::MIN,
+        ] {
+            same(number);
+        }
+
+        assert!(decimal(-0.0).unwrap().to_string().starts_with('-'));
+    }
 }
