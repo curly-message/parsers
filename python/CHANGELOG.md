@@ -32,6 +32,8 @@
   keyed by each one's name, type and value, at most 256 requests
   (`{{d:date}}` under `date` defaults: about 29 µs to 22 µs). What a
   message resolves to and what it reports do not change.
+* **Reading an own entry casts nothing at run time** (`Hello, {{name}}!`:
+  about 4.0 µs to 3.6 µs; `{{v:select; ...}}`: about 6.5 µs to 5.7 µs).
 
 ## 1.0.1
 

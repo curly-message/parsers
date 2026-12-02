@@ -7,7 +7,7 @@ from collections import ChainMap
 from collections.abc import Callable, Mapping
 from functools import partial
 from types import FrameType, MappingProxyType
-from typing import Any, Final, cast
+from typing import Any, Final
 
 from . import _utils
 from ._convert import Conversions, WrapperParts, Wrappers, text, wrapper_parts
@@ -528,7 +528,7 @@ class _Walk:
         # has no use for. Below the top level nothing has met the output limit
         # yet, so a piece the limit will refuse is not copied there.
         if not nested and depth == 1:
-            return "".join(cast("list[str]", parts))
+            return "".join(parts)  # type: ignore[arg-type]
         return _Text(parts, length + len(rest))
 
     def _tail(
@@ -580,7 +580,7 @@ class _Walk:
                     if now is None:
                         now = THREAD.now = Now()
                     current = now.asked
-                    now.asked = cast("Asked", call) if host else None
+                    now.asked = call if host else None  # type: ignore[assignment]
                     try:
                         answer = modifier(config)
                     finally:
@@ -773,7 +773,7 @@ class _Parser:
             message_id=None if message_id is UNDEFINED else message_id,
             on_report=self._on_report,
             recognize=self._recognize,
-            registry=cast(dict[str, Modifier], registry),
+            registry=registry,  # type: ignore[arg-type]
             defaults=self._modifier_defaults,
             conversions=conversions,
             beneath=beneath,
