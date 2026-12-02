@@ -14,8 +14,9 @@ jobs:
   # of the suite is tested on its own: a workspace-wide build would unify a
   # member's features into the leg without `intl`, and the conformance suite
   # holds the leg to what CURLY_EXPECT_INTL says it is. GitHub places few
-  # macOS jobs at once, so macOS runs each toolchain with `intl` alone, and
-  # Linux and Windows run each both ways, the runner's own tests included.
+  # macOS jobs at once, so macOS runs stable with `intl` alone, and Linux
+  # and Windows run each toolchain both ways, the runner's own tests
+  # included.
   Tests:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -27,6 +28,7 @@ jobs:
         features: ['', intl]
         exclude:
           - { os: macOS-latest, features: '' }
+          - { os: macOS-latest, toolchain: '1.88' }
     defaults:
       run:
         shell: bash
