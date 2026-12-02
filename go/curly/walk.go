@@ -187,8 +187,12 @@ func (w *walk) render(from, to, depth int) string {
 		return w.renderRefused(from, to)
 	}
 
-	var out []byte
+	// The text is gathered on the stack, and a span whose text outgrows it
+	// takes the heap only then: the result is the one string it allocates.
+	var buf [spanBuffer]byte
 
+	out := buf[:0]
+	found := false
 	at := from
 
 	for !w.stopped() {
@@ -198,6 +202,7 @@ func (w *walk) render(from, to, depth int) string {
 			break
 		}
 
+		found = true
 		out = append(out, unesc(w.src[at:open])...)
 		resolved := w.placeholder(open, close, depth)
 
@@ -217,12 +222,16 @@ func (w *walk) render(from, to, depth int) string {
 		at = close
 	}
 
-	if out == nil {
+	if !found {
 		return unesc(w.src[at:to])
 	}
 
 	return string(append(out, unesc(w.src[at:to])...))
 }
+
+// spanBuffer is how much of a span's text render gathers on the stack, a
+// frame each level of nesting stands in.
+const spanBuffer = 128
 
 // slot is one placeholder being resolved: what it declares, what it read,
 // and what it has rendered so far, so an option value or the fallback chain
