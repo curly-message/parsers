@@ -359,7 +359,10 @@ def format_date(tag: object, spec: DateSpec, time: float) -> str:
         instant = (EPOCH + timedelta(milliseconds=math.trunc(time))).astimezone(zone)
     except (OverflowError, OSError, ValueError):
         refuse()
-    pattern = _as_icu_writes(date_pattern(spec, locale, tag_cycle), instant, locale, zone is None)
+    chosen = date_pattern(spec, locale, tag_cycle)
+    pattern = _fixed(chosen)
+    if pattern is None:
+        pattern = _as_icu_writes(chosen, instant, locale, zone is None)
     return str(format_datetime(instant, pattern, locale=locale))
 
 
@@ -479,6 +482,21 @@ def _zone_name(instant: datetime, width: int, locale: Locale, by_offset: bool) -
         if isinstance(name, str) and name and name != NO_INHERITANCE_MARKER:
             return name
     return _localized_gmt(instant, long, locale)
+
+
+_BY_INSTANT: Final = frozenset("aBz")
+"""The fields ``_as_icu_writes`` may rewrite, each by the instant it is shown."""
+
+
+@functools.lru_cache(maxsize=1024)
+def _fixed(pattern: str) -> str | None:
+    # What ICU writes of a pattern with none of those fields is the same at
+    # every instant and in every locale, so it is kept by the pattern alone.
+    tokens: Tokens = tokenize_pattern(pattern)
+    for kind, value in tokens:
+        if kind == "field" and isinstance(value, tuple) and value[0] in _BY_INSTANT:
+            return None
+    return _untokenized(tokens)
 
 
 def _as_icu_writes(pattern: str, instant: datetime, locale: Locale, by_offset: bool) -> str:
