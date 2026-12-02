@@ -49,6 +49,10 @@
   strings; text outside ASCII is lowered as before, so the Kelvin sign
   still selects `k`. About a quarter less work for `eq` over five options,
   and some 15% less for a selection among three.
+* **A bare `plural` reads its options once.** The options `plural` sets
+  itself, where no layer names a property, are read once for the process,
+  as `number`'s are: with the reading of its number above, about a quarter
+  less work for a plural.
 
 ## 1.0.1
 
