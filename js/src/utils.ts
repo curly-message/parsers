@@ -555,13 +555,16 @@ const read = (source: string, scan: Scanner, { from, to }: Span): Parts => {
   return { texts, placeholders };
 };
 
+/** What holds a resolution's scanner, made the first time it is asked for. */
+export type Scanned = { scanOf: () => Scanner };
+
 /**
  * What a span holds, read off the message the first time a resolution asks.
  * The scanner is the resolution's own, asked for only then: a verdict is a
  * function of the message alone, so two resolutions that read two spans of
  * one message agree on every placeholder either derives.
  */
-export const partsOf = (source: string, scan: () => Scanner, span: Span): Parts => span.parts ??= read(source, scan(), span);
+export const partsOf = (source: string, scan: Scanned, span: Span): Parts => span.parts ??= read(source, scan.scanOf(), span);
 
 /**
  * The text of a span that writes no placeholder, or `undefined` where it
@@ -569,13 +572,25 @@ export const partsOf = (source: string, scan: () => Scanner, span: Span): Parts 
  * selection reads come to, answered without the walk that renders the rest
  * and holds a text to the length.
  */
-export const plainText = (source: string, scan: () => Scanner, span: Span) => {
+export const plainText = (source: string, scan: Scanned, span: Span) => {
   const { texts, placeholders } = partsOf(source, scan, span);
 
   return placeholders.length || texts[0].length > MAX_TEXT_LENGTH ? undefined : texts[0];
 };
 
 const { getOwnPropertyDescriptor } = Object;
+
+/**
+ * What hears that a read refused: a function, or an object whose `raised`
+ * says so, which a caller holding one for many reads makes once rather than a
+ * closure per read.
+ */
+export type Raiser = (() => void) | { raised: () => void };
+
+export const raise = (onRaise: Raiser | undefined) => {
+  if (typeof onRaise === 'function') onRaise();
+  else onRaise?.raised();
+};
 
 /**
  * A target's own enumerable entry under a key, or nothing. Section 4's value
@@ -587,7 +602,7 @@ const { getOwnPropertyDescriptor } = Object;
  * caller that can tell the difference between an entry nobody passed and one
  * that refused to be read says so through `onRaise`.
  */
-export const ownValue = (target: any, key?: PropertyKey, onRaise?: () => void) => {
+export const ownValue = (target: any, key?: PropertyKey, onRaise?: Raiser) => {
   try {
     // The descriptor is asked for as `propertyIsEnumerable` asks, once and of
     // the target alone, through a call the engine makes without leaving
@@ -595,7 +610,7 @@ export const ownValue = (target: any, key?: PropertyKey, onRaise?: () => void) =
     // proxy's `get` answers what it would.
     return key !== undefined && !!target && getOwnPropertyDescriptor(target, key)?.enumerable ? target[key] : undefined;
   } catch {
-    onRaise?.();
+    raise(onRaise);
 
     return undefined;
   }
@@ -606,19 +621,19 @@ export const ownValue = (target: any, key?: PropertyKey, onRaise?: () => void) =
  * surely as reading one does, so a target that refuses the question answers
  * nothing and says so the same way.
  */
-export const ownKeys = (target: any, onRaise?: () => void) => {
+export const ownKeys = (target: any, onRaise?: Raiser) => {
   if (!target) return [];
 
   try {
     return Object.keys(target);
   } catch {
-    onRaise?.();
+    raise(onRaise);
 
     return [];
   }
 };
 
-export const mergeLayer = (base: any, override: any, onRaise?: () => void) => {
+export const mergeLayer = (base: any, override: any, onRaise?: Raiser) => {
   // A null prototype takes `__proto__` as an own key instead of routing the
   // name through the prototype setter, and the merged layer keeps that
   // prototype on the way out: whatever reads it — a host formatter, a modifier
@@ -645,7 +660,7 @@ export const mergeLayer = (base: any, override: any, onRaise?: () => void) => {
  * holds under that name. A name no layer holds a modifier under is a name
  * nobody registered, which is what a message writing it reads.
  */
-export const ownModifiers = (registry: any, onRaise?: () => void) => {
+export const ownModifiers = (registry: any, onRaise?: Raiser) => {
   const output: Record<string, any> = Object.create(null);
 
   ownKeys(registry, onRaise).forEach((name) => {
