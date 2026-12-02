@@ -598,6 +598,14 @@ The rules of `js/` hold here, with these readings:
   resolution. The request an Intl modifier reads off that composition, its
   options converted or refused, is read once and kept in the same record,
   so a long property text costs its length once, not once per placeholder.
+  One read off props that hold at most 16 entries, each named by a `str`
+  of at most 64 code points and holding an exact `str` of at most 64 code
+  points, `int` of at most 64 bits, `float` neither zero nor NaN, `bool` or
+  `None`, is also kept for the process, at most 256 of them, keyed by each
+  entry's name, type and value, so that `1`, `1.0` and
+  `True` stay apart and no key hashes or compares host code. A request is
+  decided by those values alone, never by the locale, and nothing writes
+  one once it is read.
 - **A report escapes every line terminator of `LINE_TERM`**, and also every
   code point `str.splitlines` breaks on (read off the running CPython, never
   spelled out) and every lone surrogate, since a consumer may split a report

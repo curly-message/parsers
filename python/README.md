@@ -275,9 +275,15 @@ before it answers (section 13). Here is what that work grows with:
   text, at most twice per composition. Both are paid once per composition:
   one for each name, and one more for each wrapper that configures it,
   never one per placeholder. Where 200 wrappers each configure `number`, a
-  text of the call props is converted 200 times, or 400 for a
-  `minimumFractionDigits` with no maximum named. A host-defined modifier
-  is handed the composition and reads what it reads.
+  text of the call props is converted at most 200 times, or 400 for a
+  `minimumFractionDigits` with no maximum named. A request read off at
+  most 16 properties, each named by a `str` of at most 64 code points and
+  holding an exact `str` of at most 64 code points, an `int` of at most 64 bits,
+  a `float` other than zero and NaN, a `bool` or `None`, is kept for the
+  process too, at most 256 of them, by those names, values and their
+  types: a later composition holding the same values reads none, in this
+  resolution or another. A host-defined modifier is handed the
+  composition and reads what it reads.
 
 Nor does any of them bound a resolution that reaches itself (section 13).
 `MAX_REENTRY`, 16, does: it is how many resolutions may be in progress at
