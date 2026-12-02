@@ -25,6 +25,13 @@
   read once for the process**, at most 256 locales, instead of through
   Babel's view of its data on each number and each selection
   (`{{n:number}}`: about 28 µs to 25 µs).
+* **An Intl request over props of a few short plain values is kept for the
+  process**: at most 16 properties, each named by a `str` of at most 64
+  code points and holding an exact `str` of at most 64 code points, an `int` of at
+  most 64 bits, a `float` other than zero and NaN, a `bool` or `None`,
+  keyed by each one's name, type and value, at most 256 requests
+  (`{{d:date}}` under `date` defaults: about 29 µs to 22 µs). What a
+  message resolves to and what it reports do not change.
 
 ## 1.0.1
 

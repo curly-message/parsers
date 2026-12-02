@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import importlib
 import importlib.metadata
+import math
 import os
 import subprocess
 import sys
@@ -917,6 +918,7 @@ def test_variants_past_the_one_the_supplier_holds_are_not_tried(
 def test_the_props_of_a_request_are_read_once_for_the_placeholders_they_compose_for(
     modifier: str, props: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    intl = importlib.import_module("curly_message_parser._intl")
     validate = importlib.import_module("curly_message_parser._intl.validate")
     read: list[str] = []
     convert: Callable[[str], float] = validate._string_to_number
@@ -929,6 +931,7 @@ def test_the_props_of_a_request_are_read_once_for_the_placeholders_they_compose_
 
     def resolved(message: str, payload: dict[str, Any], **layers: Any) -> tuple[str, int, int]:
         read.clear()
+        intl._kept.cache_clear()
         output, reports = resolve(message, payload, **layers)
         return output, len(reports), len(read)
 
@@ -937,10 +940,13 @@ def test_the_props_of_a_request_are_read_once_for_the_placeholders_they_compose_
     assert once
     # A refused request is refused at each placeholder, from what was read once.
     assert resolved(placeholder * 3, {"v": 2}, **props) == (output * 3, reported * 3, once)
-    # Props that differ from one placeholder to the next are read for each.
+    # Props each wrapper composes alike are read once, kept for the process by
+    # their values; ones the process does not keep are read for each.
     wrapped = {name: {"value": 2, "props": copy.deepcopy(props)} for name in ("a", "b", "c")}
     message = "".join(placeholder.replace("v:", f"{name}:") for name in wrapped)
-    assert resolved(message, wrapped) == (output * 3, reported * 3, once * 3)
+    assert resolved(message, wrapped) == (output * 3, reported * 3, once)
+    unkept = {name: {"value": 2, "props": _unkept(modifier, props)} for name in wrapped}
+    assert resolved(message, unkept) == (output * 3, reported * 3, once * 3)
     # A wrapper that composes nothing for the modifier hands on what lies
     # beneath it, read once with it.
     empty = {name: {"value": 2, "props": {"other": {"k": "3"}}} for name in wrapped}
@@ -973,10 +979,86 @@ def test_a_request_over_no_props_is_read_once_for_the_process(
     monkeypatch.setattr(intl, "_request", spy)
     assert [resolve(message, {"v": 2}) for _ in range(3)] == [first] * 3
     assert made == []
-    # Props that configure the modifier are read for each resolution.
+    # Props of short text and numbers that configure the modifier are read
+    # once for the process too, by their values.
+    intl._kept.cache_clear()
+    configured = [resolve(message, {"v": 2}, **props) for _ in range(3)]
+    assert configured == [configured[0]] * 3
+    assert len(made) == 1
+    # Near miss: props the process does not keep are read for each resolution.
     for _ in range(3):
-        resolve(message, {"v": 2}, **props)
-    assert len(made) == 3
+        resolve(message, {"v": 2}, **_unkept(modifier, props))
+    assert len(made) == 4
+
+
+def _unkept(modifier: str, props: dict[str, Any]) -> dict[str, Any]:
+    # The props, with a text under the modifier's own name too long for the
+    # process to keep a request it composes, which no request reads.
+    name = modifier.split(";", maxsplit=1)[0]
+    return {**copy.deepcopy(props), name: {**props.get(name, {}), "pad": "x" * 65}}
+
+
+@pytest.mark.parametrize(
+    ("extra", "kept"),
+    [
+        ({"pad": "x" * 64}, True),
+        ({"pad": "x" * 65}, False),
+        ({"pad": 2**64 - 1}, True),
+        ({"pad": 2**64}, False),
+        ({"pad": -(2**64)}, False),
+        ({"pad": 0.5}, True),
+        ({"pad": 0.0}, False),
+        ({"pad": -0.0}, False),
+        ({"pad": math.nan}, False),
+        ({"pad": math.inf}, True),
+        ({"pad": None}, True),
+        ({"pad": ["x"]}, False),
+        ({"pad": type("Text", (str,), {})("x")}, False),
+        ({"x" * 64: 1}, True),
+        ({"x" * 65: 1}, False),
+        ({f"pad{index}": index for index in range(15)}, True),
+        ({f"pad{index}": index for index in range(16)}, False),
+    ],
+)
+def test_a_request_is_kept_for_the_process_only_over_a_few_short_plain_values(
+    extra: dict[str, object], kept: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    intl = importlib.import_module("curly_message_parser._intl")
+    made: list[object] = []
+    request = intl._request
+
+    def spy(spec: Callable[..., object], options: dict[str, object]) -> object:
+        made.append(spec)
+        return request(spec, options)
+
+    monkeypatch.setattr(intl, "_request", spy)
+    intl._kept.cache_clear()
+    props = {"number": {"minimumFractionDigits": 1, **extra}}
+    assert [resolve("{{v:number}}", {"v": 2}, **props) for _ in range(3)] == [("2.0", [])] * 3
+    assert len(made) == (1 if kept else 3)
+    assert intl._kept.cache_info().maxsize == 256
+
+
+@pytest.mark.parametrize(("length", "kept"), [(64, 256), (65, 0)])
+def test_the_process_keeps_no_request_under_a_long_property_name(length: int, kept: int) -> None:
+    intl = importlib.import_module("curly_message_parser._intl")
+    intl._kept.cache_clear()
+    for index in range(300):
+        name = f"{index:03}".ljust(length, "x")
+        assert resolve("{{v:number}}", {"v": 2}, number={name: 1}) == ("2", [])
+    assert intl._kept.cache_info().currsize == kept
+
+
+def test_a_request_kept_for_the_process_is_kept_apart_from_values_equal_to_its_own() -> None:
+    # 1, 1.0 and True compare equal and hash alike, as 0.0 and -0.0 do, and
+    # each is offered as itself.
+    importlib.import_module("curly_message_parser._intl")._kept.cache_clear()
+    for value in (1, 1.0, True, "1", 1, True, 1.0, 0, False, 0.0, -0.0, 0.0, -0.0):
+        made = requests("{{v:number}}", {"v": 2}, number={"minimumFractionDigits": value})
+        offered = made[0]["options"]["minimumFractionDigits"]
+        assert (type(offered), offered) == (type(value), value)
+        if type(value) is float:
+            assert math.copysign(1.0, offered) == math.copysign(1.0, value)
 
 
 def test_a_request_kept_for_the_process_is_recorded_as_a_copy() -> None:

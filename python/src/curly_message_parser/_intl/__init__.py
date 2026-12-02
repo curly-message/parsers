@@ -9,6 +9,7 @@ ECMA-402 refuses fails here as it fails there.
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable, Mapping
 from typing import Final, TypeVar, cast
@@ -83,6 +84,52 @@ holds at most one entry for each.
 """
 
 
+KEPT_PROPS: Final = 16
+"""The most properties a composition holds whose request the process keeps, at most 256 of them."""
+
+KEPT_TEXT: Final = 64
+"""The longest name, or text it holds, in code points, of a property whose request is kept."""
+
+KEPT_BITS: Final = 64
+"""The widest int a property holds in a composition whose request is kept."""
+
+
+@functools.lru_cache(maxsize=256)
+def _kept(
+    read: Callable[[Mapping[str, object]], _Read], items: tuple[tuple[str, type, object], ...]
+) -> _Read:
+    return read({name: value for name, _, value in items})
+
+
+def _read(read: Callable[[Mapping[str, object]], _Read], props: Mapping[str, object]) -> _Read:
+    # A request is decided by the props' values alone, so one read of a few
+    # short texts, numbers, booleans and None under short names is kept for
+    # the process, by those names and values. Each value is keyed with its
+    # type, so that 1, 1.0 and True stay apart; a float that is zero or NaN
+    # is never kept, since 0.0 equals -0.0 and NaN equals nothing, and an int
+    # wider than 64 bits is not held.
+    items: list[tuple[str, type, object]] = []
+    for name, value in props.items():
+        if len(name) > KEPT_TEXT:
+            return read(props)
+        if type(value) is str:
+            if len(value) > KEPT_TEXT:
+                return read(props)
+        elif type(value) is float:
+            if not value or math.isnan(value):
+                return read(props)
+        elif type(value) is int:
+            if value.bit_length() > KEPT_BITS:
+                return read(props)
+        elif type(value) is not bool and value is not None:
+            return read(props)
+        items.append((name, type(value), value))
+        if len(items) > KEPT_PROPS:
+            return read(props)
+    found: _Read = _kept(read, tuple(items))
+    return found
+
+
 def _prepared(config: ModifierInput, read: Callable[[Mapping[str, object]], _Read]) -> _Read:
     # What a request reads of the props is decided by them alone, and the walk
     # hands every placeholder over the same layers one composition of them,
@@ -94,7 +141,7 @@ def _prepared(config: ModifierInput, read: Callable[[Mapping[str, object]], _Rea
     if found is MISSING:
         props = config.props
         if props:
-            found = read(props)
+            found = _read(read, props)
         else:
             found = _UNCONFIGURED.get(read, MISSING)
             if found is MISSING:
