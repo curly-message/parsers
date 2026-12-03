@@ -269,13 +269,16 @@ export module Parser {
    * What `createParser` is configured with. Each entry is read once, as an
    * own enumerable entry, when the parser is created, and the parser resolves
    * with what it read then: assigning, deleting or replacing an entry
-   * afterwards changes nothing, and a getter runs once. What
-   * `customModifiers` and `modifierDefaults` hold is read by every call, so a
-   * modifier or a default changed inside them reaches the next one. An entry
-   * that refuses to be read is absent, and every resolution reports it as
-   * `unserializable-value`; an `onReport` that refuses leaves the parser
-   * reporting nowhere. `createExtractor` takes the same options and reads the
-   * modifiers `customModifiers` registers once, when it is created.
+   * afterwards changes nothing, and a getter runs once. The modifiers
+   * `customModifiers` registers are read then too, so one added, replaced or
+   * removed afterwards changes nothing; what `modifierDefaults` holds is read
+   * by every call, so a default changed inside it reaches the next one. An
+   * entry that refuses to be read is absent, and every resolution reports it
+   * as `unserializable-value`, once for the registry however many of its
+   * entries refuse; an `onReport` that refuses leaves the parser reporting
+   * nowhere. `createExtractor` takes the same options and reads the modifiers
+   * `customModifiers` registers once, when it is created, as the parser
+   * does.
    */
   export type Options<Key extends string = Modifier.Key, Props = Modifier.DefaultProps> = {
     /**
@@ -400,9 +403,10 @@ export module Parser {
     /**
      * What the parser's `resolve` returns for the text the message was
      * compiled from and the same context, byte for byte, with the reads of
-     * the context it makes for that text, the options the parser read when it
-     * was created and what their registry and defaults hold now, the reports
-     * it makes for the message itself, and the limits counted per call.
+     * the context it makes for that text, the options and the registry the
+     * parser read when it was created and what its defaults hold now, the
+     * reports it makes for the message itself, and the limits counted per
+     * call.
      * Nothing read from the context is kept between calls.
      */
     resolve: (context?: C) => string;

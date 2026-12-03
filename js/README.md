@@ -125,8 +125,8 @@ A parser keeps what it read off a message's text — where its placeholders are,
 and what each spells — once it has resolved that text twice, so a catalogue
 resolved over and over reads each message on its first two resolutions and not
 after. What it keeps depends on the text alone: every resolution reads the
-payload, the props and the locale afresh, and what the registry and the
-defaults the parser was created with hold, and reports as the first one did.
+payload, the props and the locale afresh, and what the defaults the parser was
+created with hold, and reports as the first one did.
 Each parser keeps at most 1 024 messages and 131 072 characters of them, the
 oldest making room, and none longer than 8 192 characters, which
 are read on every call, and none holding neither `{{` nor a backslash, which is
@@ -180,16 +180,22 @@ has no runtime dependencies — locale-dependent formatting is delegated to
 `createParser` reads those five entries of `options` once, when it is called,
 and the parser it returns resolves with what it read then: a getter among them
 runs then and not again, and an entry assigned, deleted or replaced afterwards
-changes nothing, `recognizeWrappers` included. A parser configured otherwise
-is a new parser. What two of those entries hold is read on every call all the
-same: the modifiers of `customModifiers`, and the layers of `modifierDefaults`
-at each placeholder that reads them, so a modifier added to the registry or a
-default changed in it reaches the next call. An entry that refuses to be read
-when the parser is created is absent, as it would be at any other read, and is
-reported by every call that parser makes, with that call's `id` and message,
-as `unserializable-value` (see [Payload](#payload)); an `onReport` that refuses
-leaves the parser reporting nowhere. The parser keeps the bag and what it read
-of it for as long as it, or a message it compiled, is held.
+changes nothing, `recognizeWrappers` included. The modifiers `customModifiers`
+holds are read then too, so a modifier added to the registry, replaced in it or
+removed from it afterwards changes nothing either: a message naming one added
+later reads that name as it would had nothing been registered under it — where
+a built-in answers to it, that built-in answers as it did, and where nothing
+else does, as one nobody registered: `unknown-modifier`, the fallback chain.
+What a registered modifier does is up to it, on every call it answers. A
+parser configured otherwise is a new parser. What `modifierDefaults` holds is
+read on every call all the same, its layers at each placeholder that reads
+them, so a default changed in it reaches the next call. An entry that refuses
+to be read when the parser is created is absent, as it would be at any other
+read, and is reported by every call that parser makes, with that call's `id`
+and message, as `unserializable-value` (see [Payload](#payload)); an
+`onReport` that refuses leaves the parser reporting nowhere. The parser keeps
+the bag and what it read of it for as long as it, or a message it compiled, is
+held.
 
 `customModifiers` registers modifiers by name, over the built-in ones, so a
 name it carries is a name a message may write, and so is a name the parser
@@ -541,11 +547,12 @@ A read that raises is an absence and a report wherever it sits, not only at a
 value. A `props` entry that refuses to be read leaves the layer beneath it
 standing and reports `unserializable-value` at the placeholder that needed it,
 once however many of that placeholder's props refuse;
-the context's own entries are read once for the call, and `customModifiers`
-and `modifierDefaults` once for the parser, and each reports once for every
-call, however many of the registry's entries refuse. A report about one names
-the text that went looking rather than a placeholder, and an `id` that is
-itself the entry that raised leaves the report naming no id.
+the context's own entries are read once for the call, and `customModifiers`,
+its entries included, and `modifierDefaults` once for the parser, and each
+reports once for every call, however many of the registry's entries refuse. A
+report about one names the text that went looking rather than a placeholder,
+and an `id` that is itself the entry that raised leaves the report naming no
+id.
 
 A modifier's answer becomes text by that same conversion, so an answer no
 conversion describes is read as missing and reported the same way, and the

@@ -116,9 +116,9 @@ describe('a compiled message', () => {
     const created = log.splice(0);
 
     // The bag is read when the parser is created, each entry once, and never
-    // again; the registry it holds is not read until a call enumerates it.
+    // again; so is the registry it holds, enumerated once.
     expect(created.filter((entry) => entry.startsWith('options.own'))).toEqual(['options.own onReport', 'options.own customModifiers', 'options.own modifierDefaults', 'options.own onSuspectValue', 'options.own recognizeWrappers']);
-    expect(created.filter((entry) => entry.startsWith('registry.'))).toEqual([]);
+    expect(created.filter((entry) => entry === 'registry.keys')).toEqual(['registry.keys']);
 
     const text = '{{name:upper}} has {{count:number}} {{count:plural; one:file; other:files}}{{gone:nope}}.';
     const message = new Message(text);
@@ -145,7 +145,7 @@ describe('a compiled message', () => {
     expect(fromCompiled).toEqual(fromText);
     expect(fromCompiled).toContain('report unknown-modifier');
     expect(fromCompiled.filter((entry) => entry.startsWith('options.'))).toEqual([]);
-    expect(fromCompiled.filter((entry) => entry === 'registry.keys')).toEqual(['registry.keys', 'registry.keys']);
+    expect(fromCompiled.filter((entry) => entry.startsWith('registry.'))).toEqual([]);
 
     resolve(message, context());
 
