@@ -1,6 +1,7 @@
 package curly
 
 import (
+	"math"
 	"reflect"
 	"strconv"
 )
@@ -119,6 +120,12 @@ func (w *walk) convert(v any, s site) (string, bool) {
 	case string:
 		return x, true
 	case float64:
+		// strconv writes a whole number straight into the string it returns,
+		// and one below 100 without allocating; the text is appendFloat's.
+		if x == math.Trunc(x) && math.Abs(x) <= 1<<53 {
+			return strconv.FormatInt(int64(x), 10), true
+		}
+
 		var buf [32]byte
 
 		return string(appendFloat(buf[:0], x, 64)), true

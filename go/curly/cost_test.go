@@ -33,6 +33,8 @@ func TestResolveAllocations(t *testing.T) {
 		{"Hello!", nil, nil, 1, 1},
 		{"Hello, {{name}}!", map[string]any{"name": "Alice"}, nil, 3, 2},
 		{"You have {{v}} points left.", map[string]any{"v": 1234.5}, nil, 4, 3},
+		{"You have {{v}} points left.", map[string]any{"v": 42.0}, nil, 3, 2},
+		{"You have {{v}} points left.", map[string]any{"v": 1234.0}, nil, 4, 3},
 		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 4, 2},
 		{"{{g; male:He; female:She; default:They}} replied.", map[string]any{"g": "female"}, nil, 4, 2},
 		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 3, 1},
