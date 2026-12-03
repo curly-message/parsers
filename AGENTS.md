@@ -295,8 +295,17 @@ The rules of `js/` above hold here, in their Go form:
   placeholder shares, and once for each run of a modifier's placeholders
   whose wrappers hold one layer; the walk keeps the shared composition and,
   for each modifier, the one composed last, never one per wrapper and
-  nothing past the walk. A resolution that composes nothing and calls no
-  host-defined modifier allocates nothing for either.
+  nothing past the walk, but for one thing: the parser keeps, for each
+  modifier of the Intl level, the composition of its defaults alone, in an
+  array over the format's fixed set of those modifiers, never keyed by a
+  name a message supplies. It is composed from the defaults the parser was
+  configured with and what the modifier pins, by the first resolution that
+  asks for it (two that ask at once may each compose one, and the one kept
+  first is the one both hand out), holds no payload, and is never written
+  once it is handed out; a resolution with no other layer under the
+  modifier's name, nor for plural under number, is handed it, and a
+  host-defined modifier never is. A resolution that composes nothing and
+  calls no host-defined modifier allocates nothing for either.
 - **Each resolution holds a walk lock** and releases it around every call
   into host code.
 - **Resolving a message must not panic**: a panicking method, modifier,
