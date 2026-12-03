@@ -3266,7 +3266,7 @@ describe('parser', () => {
     expect(resolve('{{v:echo}}{{w:a; default:D}}', { payload: { v: 'x', w: 'y' } })).toBe('xD');
     expect(reports.splice(0).map(({ code, text }) => `${code}/${text}`)).toEqual(['unserializable-value/{{v:echo}}{{w:a; default:D}}', 'unknown-modifier/{{w:a; default:D}}']);
   });
-  it('the option bag is read once for the call, not once for each placeholder', () => {
+  it('the option bag is read once, when the parser is created, and not for a call or a placeholder', () => {
     const reports: Report[] = [];
     const reads = { onReport: 0, customModifiers: 0, modifierDefaults: 0 };
     const onReport = (entry: Report) => reports.push(entry);
@@ -3276,6 +3276,9 @@ describe('parser', () => {
       get modifierDefaults(): never { reads.modifierDefaults += 1; throw new Error('MODIFIER DEFAULTS FAILURE'); },
     });
 
+    expect(reads).toEqual({ onReport: 1, customModifiers: 1, modifierDefaults: 1 });
+    expect(reports).toEqual([]);
+
     // Three placeholders, one of them written inside another's option value:
     // an entry read once per placeholder would refuse three times over and
     // would name an option value's own text, where the message the caller
@@ -3283,8 +3286,135 @@ describe('parser', () => {
     const written = 'A{{a}}Z{{n:eq; 1:{{a}}; default:D}}';
 
     expect(resolve(written, { payload: { a: '1', n: 1 } })).toBe('A1Z1');
+    expect(resolve(written, { payload: { a: '1', n: 1 } })).toBe('A1Z1');
     expect(reads).toEqual({ onReport: 1, customModifiers: 1, modifierDefaults: 1 });
-    expect(reports.map(({ code, text }) => `${code}/${text}`)).toEqual([`unserializable-value/${written}`, `unserializable-value/${written}`]);
+    expect(reports.map(({ code, text }) => `${code}/${text}`)).toEqual(Array.from({ length: 4 }, () => `unserializable-value/${written}`));
+  });
+  it('an entry of the option bag assigned after the parser is created changes nothing', () => {
+    const reports: string[] = [];
+    const suspects: string[] = [];
+    const options: Parser.Options<any, any> = {};
+    const { resolve } = createParser(options);
+    const message = '{{v:echo; default:D}} {{w}} {{s}} {{n:number}}';
+    const context = { payload: { v: 'x', w: { value: 'W' }, s: '{{' }, locale: defaultLocale };
+
+    options.customModifiers = { echo: ({ value }: { value: string }) => `<${value}>` };
+    options.modifierDefaults = { number: { maximumFractionDigits: 0 } };
+    options.onReport = (report: Report) => { reports.push(report.code); };
+    options.onSuspectValue = (suspect: Parser.Suspect) => { suspects.push(suspect.placeholder); };
+    options.recognizeWrappers = false;
+
+    expect(resolve(message, { ...context, payload: { ...context.payload, n: 1.25 } })).toBe('D W {{ 1.25');
+    expect([reports, suspects]).toEqual([[], []]);
+
+    // Nor is one turned off: `recognizeWrappers` read on at creation stays on.
+    const on: Parser.Options<any, any> = { recognizeWrappers: true };
+    const wrapping = createParser(on);
+
+    on.recognizeWrappers = false;
+    delete on.recognizeWrappers;
+
+    expect(wrapping.resolve('{{w}}', { payload: { w: { value: 'W' } } })).toBe('W');
+  });
+  it('what the registry and the defaults hold is read on every call', () => {
+    const customModifiers: Record<string, Modifier.T<any, any>> = {};
+    const modifierDefaults: Record<string, any> = { number: { maximumFractionDigits: 0 } };
+    const { resolve } = createParser({ customModifiers, modifierDefaults });
+    const message = '{{v:echo; default:D}} {{n:number}}';
+    const context = { payload: { v: 'x', n: 1.25 }, locale: defaultLocale };
+
+    expect(resolve(message, context)).toBe('D 1');
+
+    customModifiers.echo = ({ value }) => `<${value}>`;
+    modifierDefaults.number.maximumFractionDigits = 2;
+
+    expect(resolve(message, context)).toBe('<x> 1.25');
+
+    modifierDefaults.number = { maximumFractionDigits: 1 };
+
+    expect(resolve(message, context)).toBe('<x> 1.3');
+  });
+  it('an entry that refused when the parser was created reports on every call, with each call\'s own id', () => {
+    const reports: Report[] = [];
+    let attempts = 0;
+    const refusing = (name: string) => ({ enumerable: true, get(): never { attempts += 1; throw new Error(`${name} FAILURE`); } });
+    const options = Object.defineProperties({ onReport: (entry: Report) => reports.push(entry) }, {
+      customModifiers: refusing('CUSTOM MODIFIERS'),
+      modifierDefaults: refusing('MODIFIER DEFAULTS'),
+      onSuspectValue: refusing('ON SUSPECT VALUE'),
+      recognizeWrappers: refusing('RECOGNIZE WRAPPERS'),
+    });
+    const { resolve } = createParser(options);
+
+    expect(attempts).toBe(4);
+
+    const seen = () => reports.splice(0).map(({ code, origin, id, text }) => `${code}/${origin}/${String(id)}/${text}`);
+
+    // Plain text, which returns before any structure is read, reports them
+    // all the same, each call with its own id.
+    expect(resolve('plain', { id: 'first' })).toBe('plain');
+    expect(seen()).toEqual(Array.from({ length: 4 }, () => 'unserializable-value/payload/first/plain'));
+    expect(resolve('plain', { id: 'second' })).toBe('plain');
+    expect(seen()).toEqual(Array.from({ length: 4 }, () => 'unserializable-value/payload/second/plain'));
+
+    // A refused entry is absent: wrappers stay recognized, and nothing is
+    // registered.
+    expect(resolve('{{w}} {{v:a; default:D}}', { id: '3', payload: { w: { value: 'W' }, v: 'x' } })).toBe('W D');
+    expect(seen()).toEqual([...Array.from({ length: 4 }, () => 'unserializable-value/payload/3/{{w}} {{v:a; default:D}}'), 'unknown-modifier/message/3/{{v:a; default:D}}']);
+
+    // The reports follow the context's own: an id that refuses leaves them
+    // naming none.
+    expect(resolve('plain', Object.defineProperty({}, 'id', refusing('ID')))).toBe('plain');
+    expect(seen()).toEqual(Array.from({ length: 5 }, () => 'unserializable-value/payload/undefined/plain'));
+    expect(attempts).toBe(5);
+  });
+  it('an entry whose getter throws once, when the parser is created, stays absent', () => {
+    const reports: Report[] = [];
+    let thrown = false;
+    const { resolve } = createParser<any, { echo?: object }>({
+      onReport: (entry) => reports.push(entry),
+      get customModifiers() {
+        if (!thrown) {
+          thrown = true;
+          throw new Error('ONCE');
+        }
+
+        return { echo: ({ value }: { value: string }) => `<${value}>` };
+      },
+    });
+
+    expect(resolve('{{v:echo; default:D}}', { payload: { v: 'x' } })).toBe('D');
+    expect(resolve('{{v:echo; default:D}}', { payload: { v: 'x' } })).toBe('D');
+    expect(reports.map(({ code }) => code)).toEqual(['unserializable-value', 'unknown-modifier', 'unserializable-value', 'unknown-modifier']);
+  });
+  it('an onReport that refuses when the parser is created leaves it reporting nowhere', () => {
+    let attempts = 0;
+    const { resolve } = createParser({
+      get onReport(): never { attempts += 1; throw new Error('ON REPORT FAILURE'); },
+      get modifierDefaults(): never { throw new Error('MODIFIER DEFAULTS FAILURE'); },
+    });
+
+    expect(resolve('{{v:nope; default:D}}', { payload: { v: 'x' } })).toBe('D');
+    expect(resolve('{{v:nope; default:D}}', { payload: { v: 'x' } })).toBe('D');
+    expect(attempts).toBe(1);
+  });
+  it('the Intl modifiers answer as they did, configured once', () => {
+    const stamp = Date.parse('2024-03-05T10:00:00.000Z');
+    const days = -2 * 24 * 60 * 60 * 1000;
+    const { resolve } = createParser({
+      modifierDefaults: { number: { maximumFractionDigits: 1 }, date: { dateStyle: 'medium', timeZone: 'UTC' }, ago: { style: 'short' } },
+      onReport: () => {},
+      onSuspectValue: () => {},
+      recognizeWrappers: true,
+      customModifiers: {},
+    });
+
+    for (let round = 0; round < 2; round += 1) {
+      expect(resolve('{{v:number}}', { payload: { v: 1234.56 }, locale: defaultLocale })).toBe(new Intl.NumberFormat(defaultLocale, { maximumFractionDigits: 1 }).format(1234.56));
+      expect(resolve('{{v:date}}', { payload: { v: stamp }, locale: defaultLocale })).toBe(new Intl.DateTimeFormat(defaultLocale, { dateStyle: 'medium', timeZone: 'UTC' }).format(stamp));
+      expect(resolve('{{v:ago}}', { payload: { v: days }, locale: defaultLocale })).toBe(new Intl.RelativeTimeFormat(defaultLocale, { numeric: 'auto', style: 'short' }).format(-2, 'day'));
+      expect(resolve('{{v:ago}}', { payload: { v: days }, props: { ago: { style: 'long' } }, locale: defaultLocale })).toBe(new Intl.RelativeTimeFormat(defaultLocale, { numeric: 'auto', style: 'long' }).format(-2, 'day'));
+    }
   });
   it('the layers are read under the name a modifier holds and under no other', () => {
     const reports: Report[] = [];
@@ -3334,9 +3464,10 @@ describe('parser', () => {
     expect(answer('{{v:number}}', { payload, locale: defaultLocale }, { modifierDefaults: boom('number') }))
       .toEqual({ text: formatted, reported: ['unserializable-value/payload/{{v:number}}'] });
 
-    // A configuration entry and a context entry are read once for the call
-    // rather than at a placeholder, so the text that went looking is what
-    // names them — and an id that refuses to be read names nothing at all.
+    // A configuration entry is read once for the parser and a context entry
+    // once for the call, rather than at a placeholder, so the text that went
+    // looking is what names them — and an id that refuses to be read names
+    // nothing at all.
     expect(answer('{{v:number}}', { payload, locale: defaultLocale }, boom('customModifiers')))
       .toEqual({ text: formatted, reported: ['unserializable-value/payload/{{v:number}}'] });
     expect(answer('{{v:number}}', withOwn(boom('props'), { payload, locale: defaultLocale })))
@@ -3386,9 +3517,8 @@ describe('parser', () => {
     expect(answer('{{v:number}}', { payload, locale: defaultLocale }, { modifierDefaults: { number: boom('maximumFractionDigits') } }))
       .toEqual({ text: formatted, reported: ['unserializable-value/payload/{{v:number}}'] });
 
-    // The bag's own entries are read once for the call, so the report names
-    // the whole message rather than the placeholder that was being resolved
-    // when the read happened.
+    // The bag's own entries are read once for the parser, so the report names
+    // the whole message rather than a placeholder.
     expect(answer('A {{v:number}} B', { payload, locale: defaultLocale }, boom('modifierDefaults')))
       .toEqual({ text: `A ${formatted} B`, reported: ['unserializable-value/payload/A {{v:number}} B'] });
     expect(answer('A {{v:number}} B', withOwn(boom('props'), { payload, locale: defaultLocale })))

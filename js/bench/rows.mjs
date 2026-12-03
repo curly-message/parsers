@@ -18,6 +18,9 @@ const bundle = () => readFileSync(new URL('../dist/index.js', import.meta.url));
 
 const { resolve, compile } = createParser();
 const { resolve: resolveWrapped } = createParser({ customModifiers: { test: ({ value }) => value } });
+// A parser a host configured, as most are: a handler for its reports and
+// defaults for its formatting.
+const { resolve: resolveConfigured } = createParser({ onReport: () => {}, modifierDefaults: { date: { timeZone: 'UTC' } } });
 const extract = createExtractor();
 
 // A host's plural, registered under the format's name: the package does not
@@ -166,6 +169,7 @@ export default [
     };
   } },
   { name: 'resolve: one placeholder, again', kind: 'time', run: again('{{name}}') },
+  { name: 'resolve: one placeholder, a configured parser, again', kind: 'time', run: again('{{name}}', resolveConfigured) },
   { name: 'resolve: a selection, again', kind: 'time', run: again('{{gender; male:He; female:She; default:They}}') },
   { name: 'resolve: a plural selection, again', kind: 'time', run: again('{{count:plural; one:message; other:messages}}') },
   { name: 'resolve: an ordinal selection, again', kind: 'time', run: again('{{count:ordinal; one:st; two:nd; few:rd; other:th}}') },

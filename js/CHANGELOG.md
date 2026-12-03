@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+* **Breaking: `createParser` reads its options once, when it is called.**
+  `onReport`, `customModifiers`, `modifierDefaults`, `onSuspectValue` and
+  `recognizeWrappers` were read off the option bag by every `resolve`, and
+  by every `resolve` of a compiled message; they are now read once, as own
+  enumerable entries as before, and every resolution of that parser and of
+  the messages it compiles uses what was read then. A call no longer pays
+  for five reads of the bag. What changes for a host:
+  * to resolve with other options, create a new parser: an entry assigned,
+    deleted or replaced on the bag after `createParser` returned changes
+    nothing, and a getter among them runs once, when the parser is created;
+  * `recognizeWrappers` cannot be switched off, or on, once the parser is
+    created;
+  * what `customModifiers` and `modifierDefaults` hold is still read by
+    every call, so a modifier added to the registry, or a default changed
+    inside the defaults, still reaches the next call;
+  * an entry that refuses to be read when the parser is created is absent,
+    as it was, and every resolution still reports it as
+    `unserializable-value`, with that call's `id` and message, after the
+    context's own refusals: the read is not made again, but the report is;
+    an `onReport` that refuses leaves the parser reporting nowhere;
+  * a modifier's `parserOptions` is still the bag the host passed, so what
+    it holds now may differ from what the parser resolves with;
+  * `createParser` itself costs more with options set, by the reads a
+    resolution no longer makes, so a host that creates a parser for each
+    call gains nothing.
+
 * **A text longer than the parser holds no longer raises or ends the
   process.** `resolve` threw `RangeError: Invalid string length` where a
   message's own text and its results, or an option's value or a default,

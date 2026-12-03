@@ -48,13 +48,14 @@ export type Report = {
   /**
    * Where the trouble came from: the placeholder for a report about one, and
    * the message as the caller wrote it where a read of the call's own
-   * structure refused — a context entry, an entry of the option bag. That one
-   * names no placeholder, and a message that is not text carries none of
-   * itself either. It is message text throughout and never a payload value:
-   * what a placeholder resolves to is data, and nothing reads it as text
-   * again. Truncated — a cut is marked with a trailing `...` of the parser's
-   * own — and escaped as the body of a JSON string is, with U+2028 and U+2029
-   * escaped as well, so no message can forge a line wherever this is written.
+   * structure refused — a context entry, or an entry of the option bag the
+   * parser was created with. That one names no placeholder, and a message
+   * that is not text carries none of itself either. It is message text
+   * throughout and never a payload value: what a placeholder resolves to is
+   * data, and nothing reads it as text again. Truncated — a cut is marked
+   * with a trailing `...` of the parser's own — and escaped as the body of a
+   * JSON string is, with U+2028 and U+2029 escaped as well, so no message can
+   * forge a line wherever this is written.
    */
   text: string;
 };
@@ -180,6 +181,12 @@ export module Modifier {
      */
     props: OwnProps;
     locale?: Locale;
+    /**
+     * The option bag the parser was created with, the object the host passed
+     * and not a copy. The parser read its entries when it was created, so
+     * what this holds now is what the host has made of it since, which is not
+     * always what the parser resolves with.
+     */
     parserOptions?: Parser.Options<Modifier.Key, CustomModifierProps>;
     options: ModifierOption[];
     /**
@@ -258,6 +265,18 @@ export module Parser {
 
   export type OnSuspectValue = (suspect: Suspect) => void;
 
+  /**
+   * What `createParser` is configured with. Each entry is read once, as an
+   * own enumerable entry, when the parser is created, and the parser resolves
+   * with what it read then: assigning, deleting or replacing an entry
+   * afterwards changes nothing, and a getter runs once. What
+   * `customModifiers` and `modifierDefaults` hold is read by every call, so a
+   * modifier or a default changed inside them reaches the next one. An entry
+   * that refuses to be read is absent, and every resolution reports it as
+   * `unserializable-value`; an `onReport` that refuses leaves the parser
+   * reporting nowhere. `createExtractor` takes the same options and reads the
+   * modifiers `customModifiers` registers once, when it is created.
+   */
   export type Options<Key extends string = Modifier.Key, Props = Modifier.DefaultProps> = {
     /**
      * Modifiers registered by name, over the built-in ones. A name a message
@@ -381,9 +400,10 @@ export module Parser {
     /**
      * What the parser's `resolve` returns for the text the message was
      * compiled from and the same context, byte for byte, with the reads of
-     * the context and of the options it makes for that text, the reports it
-     * makes for the message itself, and the limits counted per call. Nothing
-     * read from the context is kept between calls.
+     * the context it makes for that text, the options the parser read when it
+     * was created and what their registry and defaults hold now, the reports
+     * it makes for the message itself, and the limits counted per call.
+     * Nothing read from the context is kept between calls.
      */
     resolve: (context?: C) => string;
   };

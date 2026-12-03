@@ -125,9 +125,10 @@ A parser keeps what it read off a message's text — where its placeholders are,
 and what each spells — once it has resolved that text twice, so a catalogue
 resolved over and over reads each message on its first two resolutions and not
 after. What it keeps depends on the text alone: every resolution reads the
-payload, the props, the locale and the options afresh, and reports as the
-first one did. Each parser keeps at most 1 024 messages and 131 072 characters
-of them, the oldest making room, and none longer than 8 192 characters, which
+payload, the props and the locale afresh, and what the registry and the
+defaults the parser was created with hold, and reports as the first one did.
+Each parser keeps at most 1 024 messages and 131 072 characters of them, the
+oldest making room, and none longer than 8 192 characters, which
 are read on every call, and none holding neither `{{` nor a backslash, which is
 its own text and so is never read; the bounds count characters, and a kept
 message takes more memory the more placeholders it holds. A text seen once is
@@ -138,8 +139,8 @@ message cut out of a longer string holds nothing of that string alive.
 A caller that holds its messages can hold what is read off them as well.
 `compile(message)` returns a compiled message, whose `resolve(context?)` returns
 what `resolve` returns for the message's text and the same context, byte for
-byte, reads the context and the options as `resolve` does for that text, and
-reports as `resolve` does for the message:
+byte, reads the context and the parser's options as `resolve` does for that
+text, and reports as `resolve` does for the message:
 
 ```js
 const { compile } = createParser();
@@ -176,6 +177,20 @@ the way to an output, and a report is the one place it is named.
 has no runtime dependencies — locale-dependent formatting is delegated to
 `Intl`.
 
+`createParser` reads those five entries of `options` once, when it is called,
+and the parser it returns resolves with what it read then: a getter among them
+runs then and not again, and an entry assigned, deleted or replaced afterwards
+changes nothing, `recognizeWrappers` included. A parser configured otherwise
+is a new parser. What two of those entries hold is read on every call all the
+same: the modifiers of `customModifiers`, and the layers of `modifierDefaults`
+at each placeholder that reads them, so a modifier added to the registry or a
+default changed in it reaches the next call. An entry that refuses to be read
+when the parser is created is absent, as it would be at any other read, and is
+reported by every call that parser makes, with that call's `id` and message,
+as `unserializable-value` (see [Payload](#payload)); an `onReport` that refuses
+leaves the parser reporting nowhere. The parser keeps the bag and what it read
+of it for as long as it, or a message it compiled, is held.
+
 `customModifiers` registers modifiers by name, over the built-in ones, so a
 name it carries is a name a message may write, and so is a name the parser
 holds a modifier under already. What it registers has to be a modifier: an
@@ -195,8 +210,9 @@ nothing from the payload, the `limit` reached where the report is about one,
 the message's `id` where one was passed, and `text`, the source of the
 trouble: the placeholder that named it, for every code a placeholder reports,
 and the message as it was passed where the read that refused is of the call's
-own structure — a context entry, an entry of the option bag. That one names no
-placeholder, and a message that is not text carries none of itself either.
+own structure — a context entry, or an entry of the option bag the parser was
+created with. That one names no placeholder, and a message that is not text
+carries none of itself either.
 `origin` says who fixes what `code` names — `'message'` for a defect in the
 message that was written, `'payload'` for one in what the caller passed, and
 `'limit'` for a bound this parser set. Every code declares one, and it ranks
@@ -236,9 +252,10 @@ both in that order where it holds both), the `placeholder` that read it as the
 message spells it, cut and escaped the way a report's `text` is, the message's
 `id` where one was passed, and `text`. Unlike a report's, that `text` **is**
 payload text — cut and escaped the same way, so writing it somewhere forges no
-line, but what it carries is what the payload holds. Nothing is looked for
-while this is unset or `null`, and a host that has finished migrating unsets
-it: every value a placeholder reads is searched while it is on. `createExtractor` answers the same question over a catalogue at build
+line, but what it carries is what the payload holds. A parser created without
+it, or with it `null`, looks for nothing, and a host that has finished
+migrating creates its parser so: every value a placeholder reads is searched
+while it is set. `createExtractor` answers the same question over a catalogue at build
 time, without a payload and without a render.
 
 Three budgets bound a resolution, and reaching one is what the three limit
@@ -524,11 +541,11 @@ A read that raises is an absence and a report wherever it sits, not only at a
 value. A `props` entry that refuses to be read leaves the layer beneath it
 standing and reports `unserializable-value` at the placeholder that needed it,
 once however many of that placeholder's props refuse;
-`customModifiers`, `modifierDefaults` and the context's own entries are read
-once for the call and report once each, however many of the registry's
-entries refuse. A report about one names the text that went looking rather than
-a placeholder, and an `id` that is itself the entry that raised leaves the
-report naming no id.
+the context's own entries are read once for the call, and `customModifiers`
+and `modifierDefaults` once for the parser, and each reports once for every
+call, however many of the registry's entries refuse. A report about one names
+the text that went looking rather than a placeholder, and an `id` that is
+itself the entry that raised leaves the report naming no id.
 
 A modifier's answer becomes text by that same conversion, so an answer no
 conversion describes is read as missing and reported the same way, and the
