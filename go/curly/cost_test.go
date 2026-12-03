@@ -36,8 +36,8 @@ func TestResolveAllocations(t *testing.T) {
 		{"{{n}} {{n; 1:file; default:files;}}", map[string]any{"n": 5.0}, nil, 4, 2},
 		{"{{g; male:He; female:She; default:They}} replied.", map[string]any{"g": "female"}, nil, 4, 2},
 		{"{{v:lt; 10:A; 5:B; default:D}}", map[string]any{"v": 3.0}, nil, 3, 1},
-		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 9, 6},
-		{"{{v:number}}", map[string]any{"v": 1234.5}, english{}, 8, 7},
+		{"{{v:plural; one:{{v}} file; few:{{v}} files; other:{{v}} files}}", map[string]any{"v": 3.0}, english{}, 6, 3},
+		{"{{v:number}}", map[string]any{"v": 1234.5}, english{}, 5, 4},
 		{"{{o}}", map[string]any{"o": map[string]any{"a": 1.0, "b": []any{"x"}}}, nil, 18, 17},
 	} {
 		context := curly.Context{Payload: c.payload, Locale: &locale}
@@ -379,5 +379,57 @@ func TestFewVerdictsMakeNoRecord(t *testing.T) {
 
 	if two, four, five := count(2), count(4), count(5); four != two || five != four+1 {
 		t.Errorf("two placeholders: %v allocations, four: %v, five: %v", two, four, five)
+	}
+}
+
+// constant is an Intl that answers every request with the same text and
+// allocates nothing.
+type constant struct{}
+
+func (constant) NumberFormat(string, map[string]any, float64) (string, error) { return "x", nil }
+
+func (constant) DateTimeFormat(string, map[string]any, float64) (string, error) { return "x", nil }
+
+func (constant) RelativeTimeFormat(string, map[string]any, float64, string) (string, error) {
+	return "x", nil
+}
+
+func (constant) PluralRules(string, map[string]any, float64) (curly.Category, error) {
+	return curly.CategoryOther, nil
+}
+
+// What the parser's defaults compose for a modifier of the Intl level is
+// composed once for the parser, so a resolution that adds no layer to them
+// allocates what one with no defaults does. Near miss: the caller's props
+// under the modifier's name are composed with them in each resolution.
+func TestIntlDefaultsAllocateNothing(t *testing.T) {
+	if raceEnabled {
+		t.Skip("allocations are not the parser's under the race detector")
+	}
+
+	defaults := map[string]any{
+		"number": map[string]any{"minimumFractionDigits": 1.0, "useGrouping": false},
+		"date":   map[string]any{"timeZone": "UTC", "dateStyle": "short"},
+		"plural": map[string]any{"minimumIntegerDigits": 1.0},
+	}
+
+	for _, message := range []string{"{{v:number}}", "{{v:date}}", "{{v:plural; one:a; other:b}}"} {
+		count := func(defaults map[string]any, props map[string]any) float64 {
+			p := curly.New(curly.Options{Intl: constant{}, ModifierDefaults: defaults})
+			context := curly.Context{Payload: map[string]any{"v": 3.0}, Locale: ptr("en"), Props: props}
+
+			for range 1 << 10 {
+				p.Resolve(message, context)
+			}
+
+			return testing.AllocsPerRun(100, func() { p.Resolve(message, context) })
+		}
+
+		none, alone := count(nil, nil), count(defaults, nil)
+		caller := count(defaults, map[string]any{"number": map[string]any{}, "date": map[string]any{}})
+
+		if alone != none || caller <= alone {
+			t.Errorf("%s: %v allocations with no defaults, %v with defaults alone, %v with the caller's props", message, none, alone, caller)
+		}
 	}
 }

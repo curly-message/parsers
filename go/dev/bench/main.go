@@ -312,6 +312,14 @@ const formatted = "{{v:number}} points"
 // between is a number interpolated between words.
 const between = "You have {{v}} points left."
 
+// dated is a date the host's facility formats, with the parser's defaults
+// for it, as a host configures a date's style and zone once.
+const dated = "Due {{v:date}}."
+
+var dateDefaults = curly.Options{Intl: standIn{}, ModifierDefaults: map[string]any{
+	"date": map[string]any{"dateStyle": "short", "timeZone": "UTC"},
+}}
+
 func valued(v any) curly.Context {
 	return curly.Context{Payload: map[string]any{"v": v}}
 }
@@ -434,6 +442,12 @@ var rows = []row{
 
 		return testing.AllocsPerRun(100, func() { p.Resolve(formatted, context) })
 	}},
+	{name: "allocations: resolving a date with the parser's defaults with a stand-in Intl", count: func() float64 {
+		context := curly.Context{Payload: map[string]any{"v": 1769817600000.0}, Locale: &english}
+		p := warm(curly.New(dateDefaults), dated, context)
+
+		return testing.AllocsPerRun(100, func() { p.Resolve(dated, context) })
+	}},
 	{name: "resolve: five catalogue messages with a stand-in Intl", batch: 1000, setup: func() func() {
 		p := curly.New(curly.Options{Intl: standIn{}})
 
@@ -442,6 +456,7 @@ var rows = []row{
 	{name: "resolve: a short plain message", batch: 10000, setup: resolving(messages[0], curly.Options{}, curly.Context{Payload: payload})},
 	{name: "resolve: a plural among category keys with a stand-in Intl", batch: 10000, setup: resolving(plural, curly.Options{Intl: standIn{}}, curly.Context{Payload: map[string]any{"v": 3.0}, Locale: &english})},
 	{name: "resolve: a formatted number with a stand-in Intl", batch: 10000, setup: resolving(formatted, curly.Options{Intl: standIn{}}, curly.Context{Payload: map[string]any{"v": 1234.5}, Locale: &english})},
+	{name: "resolve: a date with the parser's defaults with a stand-in Intl", batch: 10000, setup: resolving(dated, dateDefaults, curly.Context{Payload: map[string]any{"v": 1769817600000.0}, Locale: &english})},
 	{name: "resolve: a number between words", batch: 10000, setup: resolving(between, curly.Options{}, valued(1234.5))},
 	{name: "resolve: a whole number between words", batch: 10000, setup: resolving(between, curly.Options{}, valued(1234.0))},
 	{name: "resolve: a message with no placeholder", batch: 10000, setup: resolving("Hello, world.", curly.Options{}, curly.Context{Payload: payload})},

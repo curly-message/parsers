@@ -14,10 +14,14 @@ import (
 // are, how the layers compose, the defaults and pins, the unit and count of
 // a relative time, and which option a category selects. What it asks is a
 // request in the vocabulary of ECMAScript's Intl; the supplier performs it
-// in its locale data. The options are composed as Input.Props are, so
-// requests of one resolution can carry the same map, and a DateTimeFormat
-// request a nil one where no layer holds a property: the supplier reads it,
-// never writes to it, and may keep it.
+// in its locale data. The options are composed as Input.Props are, with
+// one difference: where Context.Props holds no entry under the modifier's
+// name, nor for plural under number, and the wrapper no layer there that
+// holds a property, what Options.ModifierDefaults composes is composed once
+// for the parser. So requests, of one resolution or of several on any
+// goroutine, can carry the same map, and a DateTimeFormat request a nil one
+// where no layer holds a property: the supplier reads it, never writes to
+// it, and may keep it.
 //
 // A method that returns an error or panics is a request the host cannot
 // make, and the placeholder takes its fallback chain, reporting
@@ -232,7 +236,7 @@ func number(s *slot) (string, Code) {
 		return "", FailedModifier
 	}
 
-	props := s.w.composition("number", s.wrapper, false, func(c *composition) { s.w.widened(c.props) }).props
+	props := s.w.composition("number", formattedNumber, s.wrapper, false, func(c *composition) { s.w.widened(c.props) }).props
 
 	return s.ask(func(intl Intl) (string, error) { return intl.NumberFormat(locale, props, n) })
 }
@@ -254,7 +258,7 @@ func currency(s *slot) (string, Code) {
 		return "", FailedModifier
 	}
 
-	c := s.w.composition("currency", s.wrapper, false, func(c *composition) {
+	c := s.w.composition("currency", formattedCurrency, s.wrapper, false, func(c *composition) {
 		if ratio, named := c.props["ratio"]; named {
 			c.ratio, c.scaled = s.w.propertyNumber(ratio), true
 			delete(c.props, "ratio")
@@ -291,7 +295,7 @@ func date(s *slot) (string, Code) {
 		}
 	}
 
-	props := s.w.composition("date", s.wrapper, false, nil).props
+	props := s.w.composition("date", formattedDate, s.wrapper, false, nil).props
 
 	return s.ask(func(intl Intl) (string, error) { return intl.DateTimeFormat(locale, props, ms) })
 }
@@ -516,7 +520,7 @@ func ago(s *slot) (string, Code) {
 		return "", FailedModifier
 	}
 
-	c := s.w.composition("ago", s.wrapper, false, func(c *composition) {
+	c := s.w.composition("ago", formattedAgo, s.wrapper, false, func(c *composition) {
 		if _, named := c.props["numeric"]; !named {
 			c.props["numeric"] = "auto"
 		}
@@ -576,12 +580,12 @@ func byCategory(s *slot, rules string) (string, Code) {
 	var props map[string]any
 
 	if rules == "cardinal" {
-		props = s.w.composition("plural", s.wrapper, true, func(c *composition) {
+		props = s.w.composition("plural", formattedPlural, s.wrapper, true, func(c *composition) {
 			s.w.widened(c.props)
 			c.props["type"] = "cardinal"
 		}).props
 	} else {
-		props = s.w.composition("ordinal", s.wrapper, false, func(c *composition) { c.props["type"] = "ordinal" }).props
+		props = s.w.composition("ordinal", formattedOrdinal, s.wrapper, false, func(c *composition) { c.props["type"] = "ordinal" }).props
 	}
 
 	var category Category

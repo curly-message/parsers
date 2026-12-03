@@ -937,7 +937,7 @@ func TestPropertyTextConvertsOnce(t *testing.T) {
 	composed, converted := map[uintptr]bool{}, 0
 
 	for i := range 10 {
-		c := w.composition("number", wrappers[i%2], false, func(c *composition) { w.widened(c.props) })
+		c := w.composition("number", formattedNumber, wrappers[i%2], false, func(c *composition) { w.widened(c.props) })
 		composed[reflect.ValueOf(c.props).Pointer()] = true
 
 		switch c.props["maximumFractionDigits"] {

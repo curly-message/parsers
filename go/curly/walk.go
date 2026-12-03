@@ -697,7 +697,7 @@ func (p *Parser) lookup(name string) (custom Modifier, id defined, selection, kn
 // payload value converts, charged to the output and not to the read budget:
 // it is the placeholder's result rather than text it read.
 func (w *walk) call(s *slot, name string, m Modifier) string {
-	in := Input{Value: s.value, Props: w.composition(name, s.wrapper, false, nil).props, s: s}
+	in := Input{Value: s.value, Props: w.composition(name, asked, s.wrapper, false, nil).props, s: s}
 
 	if w.locale != nil {
 		locale := *w.locale

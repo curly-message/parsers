@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	_ "time/tzdata"
@@ -418,9 +419,11 @@ func TestIntlOrdinal(t *testing.T) {
 	})
 }
 
-// A request's options are composed for the resolution and are no layer: a
-// supplier that writes to them, as it never should, reaches neither another
-// resolution nor the layers they were composed from.
+// A request's options composed with the caller's props are composed for
+// the resolution and are no layer: a supplier that writes to them, as it
+// never should, reaches neither another resolution nor the layers they were
+// composed from. Near miss: the options the parser's defaults compose alone
+// are the parser's, shared by its resolutions, and are still no layer.
 func TestIntlRequestsAreTheResolutions(t *testing.T) {
 	s := &writing{}
 	defaults, call := map[string]any{"a": 1}, map[string]any{"b": 2}
@@ -430,6 +433,152 @@ func TestIntlRequestsAreTheResolutions(t *testing.T) {
 	for range 2 {
 		if got := p.Resolve("{{n:number}}", context); got != "map[a:1 b:2 maximumFractionDigits:2]" || len(defaults) != 1 || len(call) != 1 {
 			t.Errorf("got %q, layers %v %v", got, defaults, call)
+		}
+	}
+
+	context.Props = nil
+
+	for range 2 {
+		p.Resolve("{{n:number}}", context)
+
+		if len(defaults) != 1 {
+			t.Errorf("defaults alone: layer %v", defaults)
+		}
+	}
+}
+
+// echoing is an Intl that answers each request with its options, and is
+// safe for concurrent use.
+type echoing struct{}
+
+func (echoing) NumberFormat(_ string, options map[string]any, input float64) (string, error) {
+	return fmt.Sprint("N", options, input), nil
+}
+
+func (echoing) DateTimeFormat(_ string, options map[string]any, input float64) (string, error) {
+	return fmt.Sprint("D", options, input), nil
+}
+
+func (echoing) RelativeTimeFormat(_ string, options map[string]any, value float64, unit string) (string, error) {
+	return fmt.Sprint("R", options, value, unit), nil
+}
+
+func (echoing) PluralRules(string, map[string]any, float64) (curly.Category, error) {
+	return curly.CategoryOther, nil
+}
+
+// What the parser's defaults compose for a modifier of the Intl level, with
+// what the modifier pins and reads out of them, is composed once for the
+// parser: every resolution that adds no layer under the modifier's name asks
+// with the same map and the same requests. Near misses: the caller's props
+// under the name, or under number for plural, have each resolution ask with
+// a map of its own; and a host's modifier is handed props of its own in
+// each resolution, defaults alone or not.
+func TestIntlDefaultsAreComposedOncePerParser(t *testing.T) {
+	const message = "{{n:number}}{{n:currency}}{{t:date}}{{t:ago}}{{n:plural; other:o}}{{n:ordinal; other:o}}"
+
+	defaults := map[string]any{
+		"number":   map[string]any{"minimumFractionDigits": "\u00a03\u00a0"},
+		"currency": map[string]any{"ratio": "0.01", "currency": "EUR"},
+		"date":     map[string]any{"timeZone": "UTC"},
+		"ago":      map[string]any{"format": "days"},
+		"plural":   map[string]any{"x": 1},
+		"ordinal":  map[string]any{"y": 1},
+	}
+	want := []string{
+		"NumberFormat en map[maximumFractionDigits:3 minimumFractionDigits:\u00a03\u00a0] 2",
+		"NumberFormat en map[currency:EUR style:currency] 0.02",
+		"DateTimeFormat en map[timeZone:UTC] 8.64e+07",
+		"RelativeTimeFormat en map[numeric:auto] 1 day",
+		"PluralRules en map[maximumFractionDigits:3 minimumFractionDigits:\u00a03\u00a0 type:cardinal x:1] 2",
+		"PluralRules en map[type:ordinal y:1] 2",
+	}
+
+	for _, c := range []struct {
+		name  string
+		props map[string]any
+		own   []bool
+	}{
+		{"defaults alone", nil, []bool{false, false, false, false, false, false}},
+		{"an empty layer of the caller's elsewhere", map[string]any{"select": map[string]any{}}, []bool{false, false, false, false, false, false}},
+		{"near miss: the caller's props under number", map[string]any{"number": map[string]any{}}, []bool{true, false, false, false, true, false}},
+		{"near miss: the caller's props under date", map[string]any{"date": map[string]any{}}, []bool{false, false, true, false, false, false}},
+	} {
+		s := &supplier{category: curly.CategoryOther}
+		p := curly.New(curly.Options{Intl: s, ModifierDefaults: defaults})
+		context := curly.Context{Payload: map[string]any{"n": 2.0, "t": 86400000.0}, Locale: ptr("en"), Props: c.props}
+
+		for range 3 {
+			p.Resolve(message, context)
+		}
+
+		if len(s.requests) != 3*len(want) {
+			t.Fatalf("%s: requests\n%s", c.name, strings.Join(s.requests, "\n"))
+		}
+
+		for i, request := range s.requests {
+			if request != want[i%len(want)] {
+				t.Errorf("%s: request %d is %q, want %q", c.name, i, request, want[i%len(want)])
+			}
+
+			if i < len(want) {
+				continue
+			}
+
+			if same := s.options[i] == s.options[i%len(want)]; same == c.own[i%len(want)] {
+				t.Errorf("%s: request %d asked with the map of the first resolution where it should not, or with another where it should: %v", c.name, i, same)
+			}
+		}
+	}
+
+	var props []uintptr
+
+	p := curly.New(curly.Options{
+		ModifierDefaults: map[string]any{"m": map[string]any{"a": 1}},
+		CustomModifiers: map[string]curly.Modifier{
+			"m": func(in curly.Input) (any, error) {
+				props = append(props, reflect.ValueOf(in.Props).Pointer())
+
+				return "", nil
+			},
+		},
+	})
+
+	for range 2 {
+		p.Resolve("{{v:m}}", curly.Context{Payload: map[string]any{"v": 1.0}})
+	}
+
+	if len(props) != 2 || props[0] == props[1] {
+		t.Errorf("a host's modifier handed props %v", props)
+	}
+}
+
+// Resolutions on many goroutines at once each ask with the composition of
+// the parser's defaults, however many of them compose it first, and resolve
+// as one resolution alone does.
+func TestIntlDefaultsComposedAtOnce(t *testing.T) {
+	const message = "{{n:number}} {{n:currency}} {{n:plural; other:{{n:ordinal; other:o}}}} {{t:ago}}"
+
+	options := curly.Options{Intl: echoing{}, ModifierDefaults: map[string]any{
+		"number": map[string]any{"minimumFractionDigits": "4"},
+		"ago":    map[string]any{"format": "hours"},
+	}}
+	context := curly.Context{Payload: map[string]any{"n": 3.0, "t": 7200000.0}, Locale: ptr("en")}
+	want := curly.New(options).Resolve(message, context)
+	p := curly.New(options)
+	got := make([]string, 16)
+
+	var wg sync.WaitGroup
+
+	for i := range got {
+		wg.Go(func() { got[i] = p.Resolve(message, context) })
+	}
+
+	wg.Wait()
+
+	for i, g := range got {
+		if g != want {
+			t.Errorf("resolution %d: %q, want %q", i, g, want)
 		}
 	}
 }

@@ -53,6 +53,25 @@
   text: its text is the shortest that reads back as it, so they compare and
   format what they did, and `-0`, whose text is `0`, is kept as `0`. What a
   message resolves to does not change.
+- A `Parser` composes what `Options.ModifierDefaults` holds for each
+  modifier of the Intl level, with what the modifier pins, once, and hands
+  that one map to every request where `Context.Props` holds no entry under
+  the modifier's name, nor for `plural` under `number`, and the wrapper no
+  layer there that holds a property, rather than composing it in each
+  resolution: where the parser has not kept the message, a number formatted
+  with no layer allocates 5 times where it allocated 8, and a plural
+  selection among three forms 6 times where it allocated 9; where it has, a
+  date formatted with the parser's defaults allocates 3 times where it
+  allocated 6. It keeps one such map for each of the six modifiers, of the
+  defaults it was configured with alone, and never writes to one it has
+  handed out. With such an entry or layer, and for a modifier the host
+  defines, the properties are composed in each resolution as before, and so
+  they are for a wrapper's empty layer only where neither the defaults nor
+  what the modifier pins hold anything. What a message resolves to does not
+  change.
+- A supplier may now be handed the same options map by requests of several
+  resolutions, on several goroutines, so one that writes to it, which the
+  `Intl` docs have always forbidden, changes what other resolutions ask.
 
 ## 1.0.1
 

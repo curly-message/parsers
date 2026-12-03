@@ -381,9 +381,13 @@ for the text or the category. A locale is tested first: where
 string and reports `missing-locale`. The value must then be a finite number
 by the conversion the comparisons use, so blank text, `12px` and `Infinity`
 take the fallback chain and report `failed-modifier`. The properties are
-composed as a host modifier's are, so requests of one resolution can carry
-the same map, which the supplier reads and never writes to, and `date`
-carries a nil one where no layer holds a property:
+composed as a host modifier's are, with one difference: where
+`Context.Props` holds no entry under the modifier's name, nor for `plural`
+under `number`, and the wrapper no layer there that holds a property, what
+`Options.ModifierDefaults` composes is composed once for the parser. So
+requests, of one resolution or of several on any goroutine, can carry the
+same map, which the supplier reads and never writes to, and `date` carries a
+nil one where no layer holds a property:
 
 | Modifier | Request |
 |----------|---------|
