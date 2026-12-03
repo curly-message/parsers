@@ -105,14 +105,21 @@ class Message {
 }
 
 describe('a compiled message', () => {
-  it('reads the context and the options as resolve does, and compile reads neither', () => {
+  it('reads the context as resolve does, with the options the parser read when it was created, and compile reads neither', () => {
     const log: string[] = [];
     const options = logged('options', {
-      customModifiers: { upper: ({ value }: { value: string }) => value.toUpperCase() },
+      customModifiers: logged('registry', { upper: ({ value }: { value: string }) => value.toUpperCase() }, log),
       modifierDefaults: { number: { maximumFractionDigits: 1 } },
       onReport: (report: Report) => { log.push(`report ${report.code}`); },
     }, log);
     const { compile, resolve } = createParser(options);
+    const created = log.splice(0);
+
+    // The bag is read when the parser is created, each entry once, and never
+    // again; the registry it holds is not read until a call enumerates it.
+    expect(created.filter((entry) => entry.startsWith('options.own'))).toEqual(['options.own onReport', 'options.own customModifiers', 'options.own modifierDefaults', 'options.own onSuspectValue', 'options.own recognizeWrappers']);
+    expect(created.filter((entry) => entry.startsWith('registry.'))).toEqual([]);
+
     const text = '{{name:upper}} has {{count:number}} {{count:plural; one:file; other:files}}{{gone:nope}}.';
     const message = new Message(text);
     const context = () => logged('context', {
@@ -137,11 +144,52 @@ describe('a compiled message', () => {
     expect(outputs[0]).toBe('ADA has 1,234.6 files.');
     expect(fromCompiled).toEqual(fromText);
     expect(fromCompiled).toContain('report unknown-modifier');
+    expect(fromCompiled.filter((entry) => entry.startsWith('options.'))).toEqual([]);
+    expect(fromCompiled.filter((entry) => entry === 'registry.keys')).toEqual(['registry.keys', 'registry.keys']);
 
     resolve(message, context());
 
     expect(log.splice(0)).toEqual(fromText.slice(0, fromText.length / 2));
     expect(message.conversions).toBe(2);
+  });
+
+  it('resolves with the options resolve does, whatever the bag holds now', () => {
+    const reports: string[] = [];
+    const options: Parser.Options<any, any> = {
+      customModifiers: { echo: ({ value }: { value: string }) => `<${value}>` },
+      modifierDefaults: { number: { maximumFractionDigits: 1 } },
+      onReport: (report: Report) => { reports.push(`first ${report.code}`); },
+      recognizeWrappers: true,
+    };
+    const { compile, resolve } = createParser(options);
+    const text = '{{v:echo}} {{n:number}} {{w}} {{x:gone}}';
+    const compiled = compile(text);
+    const context = { payload: { v: 'a', n: 1.25, w: { value: 'W' } }, locale: 'en' };
+    const both = () => {
+      const fromCompiled = compiled.resolve(context);
+      const fromCompiledReports = reports.splice(0);
+      const fromText = resolve(text, context);
+
+      expect([fromCompiled, fromCompiledReports]).toEqual([fromText, reports.splice(0)]);
+
+      return [fromCompiled, fromCompiledReports];
+    };
+
+    const before = both();
+
+    options.customModifiers = { echo: ({ value }: { value: string }) => `[${value}]` };
+    options.modifierDefaults = { number: { maximumFractionDigits: 0 } };
+    options.onReport = (report: Report) => { reports.push(`second ${report.code}`); };
+    options.recognizeWrappers = false;
+
+    expect(both()).toEqual(before);
+    expect(before).toEqual(['<a> 1.3 W ', ['first unknown-modifier']]);
+
+    // A compiled message made after the bag changed resolves as the parser
+    // does too: the parser read its options once, and so did every compile.
+    const later = compile(text);
+
+    expect(later.resolve(context)).toBe('<a> 1.3 W ');
   });
 
   it('resolves to what the text it compiled resolves to, whatever the message is now', () => {
@@ -223,6 +271,23 @@ describe('a compiled message', () => {
       ['unserializable-value', '{{a}}!'],
       ['unserializable-value', ''],
     ]);
+  });
+
+  it('reports an option that refused when the parser was created on every resolution, with its own id', () => {
+    const reports: Report[] = [];
+    let attempts = 0;
+    const { compile } = createParser({
+      onReport: (report) => { reports.push(report); },
+      get onSuspectValue(): never { attempts += 1; throw new Error('refused'); },
+    });
+    const compiled = compile('{{a}}!');
+
+    expect([compiled.resolve({ id: 'a', payload: { a: 1 } }), compiled.resolve({ id: 'b', payload: { a: 2 } })]).toEqual(['1!', '2!']);
+    expect(reports.map(({ code, id, text }) => [code, id, text])).toEqual([
+      ['unserializable-value', 'a', '{{a}}!'],
+      ['unserializable-value', 'b', '{{a}}!'],
+    ]);
+    expect(attempts).toBe(1);
   });
 
   it('resolves called apart from the parser and the compiled message', () => {

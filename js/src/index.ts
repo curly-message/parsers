@@ -482,7 +482,8 @@ class Walk {
 
   // The call's own structure, read once for the call by `resolveCall` in the
   // order a report of it names: the id first, so a read of the id that
-  // refuses reports with none.
+  // refuses reports with none. The option bag's entries were read when the
+  // parser was created, and are the walk's from its start.
   id: Parser.Id | undefined = undefined;
 
   payload: Parser.Payload | undefined = undefined;
@@ -492,12 +493,6 @@ class Walk {
   locale: Locale | undefined = undefined;
 
   registered: Record<string, Modifier.T<any, any>> | undefined = undefined;
-
-  modifierDefaults: Modifier.Props | undefined = undefined;
-
-  onSuspectValue: Parser.OnSuspectValue | undefined = undefined;
-
-  recognizeWrappers = true;
 
   source = '';
 
@@ -520,7 +515,10 @@ class Walk {
   // reports nothing and runs no host code.
   closed = false;
 
-  constructor(readonly parserOptions: Parser.Options<Modifier.Key, any> | undefined, readonly reported: string, readonly onReport: Parser.OnReport | undefined) {}
+  // The constructor only stores what it is handed: one that also reads the
+  // parser's snapshot costs more than JavaScriptCore inlines a `new` of, and
+  // every call, plain text included, then makes the walk out of line.
+  constructor(readonly reported: string, readonly parserOptions: Parser.Options<Modifier.Key, any> | undefined, readonly onReport: Parser.OnReport | undefined, readonly modifierDefaults: Modifier.Props | undefined, readonly onSuspectValue: Parser.OnSuspectValue | undefined, readonly recognizeWrappers: boolean) {}
 
   // A context entry or an entry of the option bag that refuses to be read.
   raised() {
@@ -1054,38 +1052,74 @@ const owned = (text: string) => {
 // once when it was compiled.
 const compiledStructure = (compiled: Structure | undefined) => compiled;
 
+// What a parser reads of its option bag, read once when it is created: each
+// slot is an own entry, and a slot that refuses to be read is absent. A
+// refusal is the call's own defect rather than a placeholder's, so every
+// resolution reports it as it reports a context entry that refuses, with the
+// id and the message of that call; only the read is not made again. Where
+// `onReport` itself refuses there is nowhere to report to, so nothing is
+// remembered of it. What a slot holds — the registry's entries, the defaults'
+// layers — is read by the resolutions, so a host that changes those changes
+// what the next call reads.
+type Configured = {
+  parserOptions: Parser.Options<Modifier.Key, any> | undefined;
+  onReport: Parser.OnReport | undefined;
+  customModifiers: Modifier.CustomModifiers | undefined;
+  modifierDefaults: Modifier.Props | undefined;
+  onSuspectValue: Parser.OnSuspectValue | undefined;
+  recognizeWrappers: boolean;
+  refused: number;
+};
+
+const configured = (parserOptions: Parser.Options<Modifier.Key, any> | undefined): Configured => {
+  let refused = 0;
+  const raised = () => {
+    refused += 1;
+  };
+
+  const onReport: Parser.OnReport | undefined = ownValue(parserOptions, 'onReport') ?? undefined;
+  const customModifiers: Modifier.CustomModifiers | undefined = ownValue(parserOptions, 'customModifiers', raised);
+  const modifierDefaults: Modifier.Props | undefined = ownValue(parserOptions, 'modifierDefaults', raised);
+  const onSuspectValue: Parser.OnSuspectValue | undefined = ownValue(parserOptions, 'onSuspectValue', raised) ?? undefined;
+  // Recognition is on where the caller says nothing (specification, section
+  // 4.1), so an entry that refuses to be read leaves it where it was and is
+  // reported like every other refusal.
+  const recognizeWrappers = !!(ownValue(parserOptions, 'recognizeWrappers', raised) ?? true);
+
+  return { parserOptions, onReport, customModifiers, modifierDefaults, onSuspectValue, recognizeWrappers, refused };
+};
+
 // One resolution, of a message or of a compiled one: what it reads of the
-// context and the options, and in which order, does not depend on which.
-// What it resolves is `structureFor(source)`, a function the parser holds
-// rather than one made for the call.
-const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | undefined, reported: string, context: Parser.Context<any, any> | undefined, source: Source, structureFor: (source: Source, recorded: Recorded) => Structure | undefined) => {
+// context, what it reports of the option bag, and in which order, does not
+// depend on which. What it resolves is `structureFor(source)`, a function the
+// parser holds rather than one made for the call.
+const resolveCall = <Source>(options: Configured, reported: string, context: Parser.Context<any, any> | undefined, source: Source, structureFor: (source: Source, recorded: Recorded) => Structure | undefined) => {
   // The context is caller-supplied like the payload inside it, and is read
   // the same way: own entries only. A prototype somebody else wrote to is
   // not a context a caller passed, and a caller that passed `null` for one
   // is a caller that passed none.
-  const onReport: Parser.OnReport | undefined = ownValue(parserOptions, 'onReport') ?? undefined;
-  // A context entry or an entry of the option bag that refuses to be read is
-  // the call's own defect rather than a placeholder's, and the id that would
-  // name the message is one of the entries, so the message is what a report
-  // of one carries: `reported`. Both are the call's own structure, read once
-  // for the call: a pass composes over what the call holds rather than
-  // asking the bag again. The walk holds them, and reports a refusal with the
-  // id it holds, which is none while the id itself is read.
-  const walk = new Walk(parserOptions, reported, onReport);
+  //
+  // A context entry that refuses to be read is the call's own defect rather
+  // than a placeholder's, and the id that would name the message is one of
+  // the entries, so the message is what a report of one carries: `reported`.
+  // The entries are the call's own structure, read once for the call: a pass
+  // composes over what the call holds rather than asking the context again.
+  // The walk holds them, and reports a refusal with the id it holds, which is
+  // none while the id itself is read.
+  const walk = new Walk(reported, options.parserOptions, options.onReport, options.modifierDefaults, options.onSuspectValue, options.recognizeWrappers);
 
   walk.id = ownValue(context, 'id', walk);
   walk.payload = ownValue(context, 'payload', walk);
   walk.props = ownValue(context, 'props', walk);
   walk.locale = ownValue(context, 'locale', walk);
 
-  const customModifiers: Modifier.CustomModifiers | undefined = ownValue(parserOptions, 'customModifiers', walk);
+  // A slot of the option bag that refused when the parser was created is
+  // reported by every call, after the context and with its id, as it was
+  // when each call read the bag.
+  for (let refused = options.refused; refused > 0; refused -= 1) walk.raised();
 
-  walk.modifierDefaults = ownValue(parserOptions, 'modifierDefaults', walk);
-  walk.onSuspectValue = ownValue(parserOptions, 'onSuspectValue', walk) ?? undefined;
-  // Recognition is on where the caller says nothing (specification, section
-  // 4.1), so an entry that refuses to be read leaves it where it was and is
-  // reported like every other refusal.
-  walk.recognizeWrappers = !!(ownValue(parserOptions, 'recognizeWrappers', walk) ?? true);
+  const { customModifiers } = options;
+
   // Each layer of the registry contributes the modifiers it holds and nothing
   // else: an entry that cannot be called is not one a message can name and
   // not one that shadows the name it would replace. Filtered after the
@@ -1126,15 +1160,16 @@ const resolveCall = <Source>(parserOptions: Parser.Options<Modifier.Key, any> | 
 // parser's scope, so holding it holds nothing the parser keeps. Each
 // resolution converts its payload afresh, as one of the text would, a payload
 // value that is the message included.
-const compiledMessage = (parserOptions: Parser.Options<Modifier.Key, any> | undefined, message: Parser.Value): Parser.Compiled<any> => {
+const compiledMessage = (options: Configured, message: Parser.Value): Parser.Compiled<any> => {
   const value = text(message, {});
   const compiled = value === undefined ? undefined : structure(owned(value));
   const reported = typeof message === 'string' ? compiled?.source ?? '' : '';
 
-  return { resolve: (context) => resolveCall(parserOptions, reported, context, compiled, compiledStructure) };
+  return { resolve: (context) => resolveCall(options, reported, context, compiled, compiledStructure) };
 };
 
 export const createParser: Parser.FullFactory = (parserOptions) => {
+  const options = configured(parserOptions);
   // A message is kept the second time it is seen, so a stream of texts that
   // never come back does not push out the ones that do. What was seen once is
   // two generations, each half the bounds, the older dropped whole when the
@@ -1216,7 +1251,7 @@ export const createParser: Parser.FullFactory = (parserOptions) => {
   return {
     // A report carries the message as text where the caller wrote text,
     // because nothing has converted it yet.
-    resolve: (message, context) => resolveCall(parserOptions, typeof message === 'string' ? message : '', context, message, messageStructure),
-    compile: (message) => compiledMessage(parserOptions, message),
+    resolve: (message, context) => resolveCall(options, typeof message === 'string' ? message : '', context, message, messageStructure),
+    compile: (message) => compiledMessage(options, message),
   };
 };
