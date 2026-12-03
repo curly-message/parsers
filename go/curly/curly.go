@@ -167,6 +167,7 @@ type Parser struct {
 	ignoreWrappers bool
 	intl           Intl
 	records        *records
+	defaulted      *keptDefaults
 }
 
 // New returns a Parser configured by options.
@@ -176,6 +177,7 @@ func New(options Options) *Parser {
 		ignoreWrappers: options.IgnoreWrappers,
 		intl:           options.Intl,
 		records:        newRecords(),
+		defaulted:      &keptDefaults{},
 	}
 
 	for name, m := range options.CustomModifiers {

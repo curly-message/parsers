@@ -1,6 +1,9 @@
 package curly
 
-import "reflect"
+import (
+	"reflect"
+	"sync/atomic"
+)
 
 // composition is the properties the layers hold under a modifier's name
 // (section 11.2), composed property by property: the parser's defaults,
@@ -56,6 +59,31 @@ type kept struct {
 // the modifier pins nothing: no properties, and no map to hold them.
 var nothing composition
 
+// formatted names a modifier of the Intl level, whose composition of the
+// parser's defaults alone a Parser keeps; asked is any other, composed as a
+// host's modifier is.
+type formatted int
+
+const (
+	asked formatted = iota
+	formattedNumber
+	formattedCurrency
+	formattedDate
+	formattedAgo
+	formattedPlural
+	formattedOrdinal
+	formattedCount
+)
+
+// keptDefaults is the composition a Parser keeps for each modifier of the Intl
+// level from its defaults alone, set the first time a resolution with no
+// other layer under the modifier's name asks for it and never written once
+// set: what the parser's defaults compose and the modifier pins is the same
+// in every such resolution, so each is handed the one map. It holds at most
+// one composition for each of the format's modifiers, each composed from
+// the defaults the parser was configured with, never from a payload.
+type keptDefaults [formattedCount]atomic.Pointer[composition]
+
 // composition is the properties composed under name for a value that came
 // in wrapper, with number's digit properties beneath them where digits is
 // set, and finish applied. It is composed once in a resolution for the
@@ -64,7 +92,11 @@ var nothing composition
 // placeholder it serves is handed the same one: what composing costs grows
 // with the layers and with the wrappers that name properties, never with
 // the placeholders times a layer's width. Nothing of it outlives the walk.
-func (w *walk) composition(name string, wrapper any, digits bool, finish func(*composition)) *composition {
+//
+// For a modifier of the Intl level, where neither the caller's props nor
+// the wrapper add to what the parser's defaults compose, it is the
+// composition the parser keeps of those alone, composed once.
+func (w *walk) composition(name string, of formatted, wrapper any, digits bool, finish func(*composition)) *composition {
 	own := w.entries(name, wrapper)
 
 	var shown [3]any
@@ -88,6 +120,10 @@ func (w *walk) composition(name string, wrapper any, digits bool, finish func(*c
 		key = composed{layer: unlessEmpty(own[2]), digits: unlessEmpty(shown[2])}
 	}
 
+	if of != asked && key == (composed{}) && own[1] == nil && shown[1] == nil && w.p.defaulted != nil {
+		return w.defaultsAlone(of, own, shown, digits, finish)
+	}
+
 	k := w.kept(name)
 	c := &k.shared
 
@@ -103,7 +139,44 @@ func (w *walk) composition(name string, wrapper any, digits bool, finish func(*c
 	}
 
 	c.key = key
-	c.props = make(map[string]any, len(w.p.defaults[name]))
+	compose(c, own, shown, digits, finish)
+
+	return c
+}
+
+// defaultsAlone is the composition the parser keeps for the modifier of, from
+// the layers own and shown, of which only the defaults hold anything. Two
+// resolutions that compose it at once each compose their own, and the one
+// kept first is the one both hand out.
+func (w *walk) defaultsAlone(of formatted, own, shown [3]any, digits bool, finish func(*composition)) *composition {
+	kept := &w.p.defaulted[of]
+
+	if c := kept.Load(); c != nil {
+		return c
+	}
+
+	// finish reads the text of a property as a number through what the
+	// resolution keeps.
+	if w.composing == nil {
+		w.composing = &composing{}
+	}
+
+	c := &composition{}
+	compose(c, own, shown, digits, finish)
+
+	if !kept.CompareAndSwap(nil, c) {
+		return kept.Load()
+	}
+
+	return c
+}
+
+// compose writes into c the properties the layers own name, over number's
+// digit properties shown where digits is set, then applies finish. The map
+// is made for as many properties as the parser's defaults name.
+func compose(c *composition, own, shown [3]any, digits bool, finish func(*composition)) {
+	defaults, _ := own[0].(map[string]any)
+	c.props = make(map[string]any, len(defaults))
 
 	if digits {
 		shownDigits(c.props, shown)
@@ -116,8 +189,6 @@ func (w *walk) composition(name string, wrapper any, digits bool, finish func(*c
 	if finish != nil {
 		finish(c)
 	}
-
-	return c
 }
 
 // kept is what the resolution keeps for the modifier under name.
