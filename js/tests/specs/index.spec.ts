@@ -1974,26 +1974,48 @@ describe('parser', () => {
 
     expect(reports).toHaveLength(0);
   });
-  it('the modifier registry is read again on every call', () => {
-    const reports: Report[] = [];
-    const registry: Record<string, unknown> = {};
-    const { resolve } = createParser({ customModifiers: registry as Parser.Options['customModifiers'], onReport: (report) => { reports.push(report); } });
-    const shout = () => resolve('{{v:shout; default:D}}', { payload: { v: 'a' } });
-    let reads = 0;
+  it('the modifier registry is read once, when the parser is created', () => {
+    const reports: string[] = [];
+    const registry: Record<string, unknown> = { kept: () => 'KEPT', gone: () => 'GONE' };
+    const { compile, resolve } = createParser({ customModifiers: registry as Parser.Options['customModifiers'], onReport: (report) => { reports.push(`${report.code}/${report.text}`); } });
+    const message = '{{v:shout; default:D}} {{v:kept; default:D}} {{v:gone; default:D}}';
+    const compiled = compile(message);
+    const both = () => {
+      const fromText = [resolve(message, { payload: { v: 'a' } }), reports.splice(0)];
 
-    // An entry added after a call, or replaced in place, is one the next call
-    // knows.
-    expect(shout()).toBe('D');
+      expect([compiled.resolve({ payload: { v: 'a' } }), reports.splice(0)]).toEqual(fromText);
+
+      return fromText;
+    };
+    const before = both();
+
+    expect(before).toEqual(['D KEPT GONE', ['unknown-modifier/{{v:shout; default:D}}']]);
+
+    // An entry added, replaced or deleted afterwards changes nothing: a name
+    // added later is one nobody registered, and one deleted still answers.
     registry.shout = ({ value }: { value: string }) => value.toUpperCase();
-    expect(shout()).toBe('A');
-    registry.shout = () => 'REPLACED';
-    expect(shout()).toBe('REPLACED');
+    registry.kept = () => 'REPLACED';
+    delete registry.gone;
+    expect(both()).toEqual(before);
 
-    // An accessor is read once for each call, and one that refuses on a later
-    // call reports on that call.
-    Object.defineProperty(registry, 'shout', { enumerable: true, get: () => { reads += 1; if (reads > 2) throw new Error('SHOUT FAILURE'); return () => `READ ${reads}`; } });
-    expect([shout(), shout(), shout()]).toEqual(['READ 1', 'READ 2', 'D']);
-    expect(reports.map(({ code }) => code)).toEqual(['unknown-modifier', 'unserializable-value', 'unknown-modifier']);
+    // An accessor runs once, when the parser is created, and what it answered
+    // then is what every call reads.
+    let reads = 0;
+    const read = createParser({ customModifiers: Object.defineProperty({}, 'shout', { enumerable: true, get: () => { reads += 1; return () => `READ ${reads}`; } }) });
+
+    const context = { payload: { v: 'a' } };
+
+    expect([read.resolve('{{v:shout}}', context), read.compile('{{v:shout}}').resolve(context), read.resolve('{{v:shout}}', context)]).toEqual(['READ 1', 'READ 1', 'READ 1']);
+    expect(reads).toBe(1);
+  });
+  it('what a registered modifier does is its own on every call', () => {
+    let mode = 'lower';
+    const { compile, resolve } = createParser({ customModifiers: { shout: ({ value }) => (mode === 'upper' ? value.toUpperCase() : value) } });
+    const compiled = compile('{{v:shout}}');
+
+    expect([resolve('{{v:shout}}', { payload: { v: 'a' } }), compiled.resolve({ payload: { v: 'a' } })]).toEqual(['a', 'a']);
+    mode = 'upper';
+    expect([resolve('{{v:shout}}', { payload: { v: 'a' } }), compiled.resolve({ payload: { v: 'a' } })]).toEqual(['A', 'A']);
   });
   it('a modifier the caller registers under a built-in name answers in its place', () => {
     const reports: Report[] = [];
@@ -3316,23 +3338,67 @@ describe('parser', () => {
 
     expect(wrapping.resolve('{{w}}', { payload: { w: { value: 'W' } } })).toBe('W');
   });
-  it('what the registry and the defaults hold is read on every call', () => {
+  it('what the defaults hold is read on every call, and what the registry holds is not', () => {
     const customModifiers: Record<string, Modifier.T<any, any>> = {};
     const modifierDefaults: Record<string, any> = { number: { maximumFractionDigits: 0 } };
-    const { resolve } = createParser({ customModifiers, modifierDefaults });
+    const { compile, resolve } = createParser({ customModifiers, modifierDefaults });
     const message = '{{v:echo; default:D}} {{n:number}}';
+    const compiled = compile(message);
     const context = { payload: { v: 'x', n: 1.25 }, locale: defaultLocale };
+    const both = () => [resolve(message, context), compiled.resolve(context)];
 
-    expect(resolve(message, context)).toBe('D 1');
+    expect(both()).toEqual(['D 1', 'D 1']);
 
     customModifiers.echo = ({ value }) => `<${value}>`;
     modifierDefaults.number.maximumFractionDigits = 2;
 
-    expect(resolve(message, context)).toBe('<x> 1.25');
+    expect(both()).toEqual(['D 1.25', 'D 1.25']);
 
     modifierDefaults.number = { maximumFractionDigits: 1 };
 
-    expect(resolve(message, context)).toBe('<x> 1.3');
+    expect(both()).toEqual(['D 1.3', 'D 1.3']);
+  });
+  it('a registry entry that refused when the parser was created reports once on every call, with each call\'s own id', () => {
+    const reports: Report[] = [];
+    let attempts = 0;
+    const refusing = (name: string) => ({ enumerable: true, get(): never { attempts += 1; throw new Error(`${name} FAILURE`); } });
+    const registry = Object.defineProperties({ echo: ({ value }: { value: string }) => `<${value}>` }, { a: refusing('A'), b: refusing('B') });
+    const { compile, resolve } = createParser({ customModifiers: registry, onReport: (entry) => reports.push(entry) });
+
+    expect(attempts).toBe(2);
+
+    const seen = () => reports.splice(0).map(({ code, origin, id, text }) => `${code}/${origin}/${String(id)}/${text}`);
+    const message = '{{v:echo}}{{v:a; default:D}}';
+    const compiled = compile(message);
+
+    expect(resolve(message, { id: 'first', payload: { v: 'x' } })).toBe('<x>D');
+    expect(seen()).toEqual([`unserializable-value/payload/first/${message}`, 'unknown-modifier/message/first/{{v:a; default:D}}']);
+    expect(compiled.resolve({ id: 'second', payload: { v: 'x' } })).toBe('<x>D');
+    expect(seen()).toEqual([`unserializable-value/payload/second/${message}`, 'unknown-modifier/message/second/{{v:a; default:D}}']);
+    expect(resolve('plain', { id: 'third' })).toBe('plain');
+    expect(compile('plain').resolve({ id: 'fourth' })).toBe('plain');
+    expect(seen()).toEqual(['unserializable-value/payload/third/plain', 'unserializable-value/payload/fourth/plain']);
+    expect(attempts).toBe(2);
+  });
+  it('an option slot and registry entries that refused when the parser was created report twice on every call, once for the slot and once for the registry', () => {
+    const reports: Report[] = [];
+    let attempts = 0;
+    const refusing = (name: string) => ({ enumerable: true, get(): never { attempts += 1; throw new Error(`${name} FAILURE`); } });
+    const registry = Object.defineProperties({ echo: ({ value }: { value: string }) => `<${value}>` }, { a: refusing('A'), b: refusing('B') });
+    const options = Object.defineProperties({ customModifiers: registry, onReport: (entry: Report) => reports.push(entry) }, { modifierDefaults: refusing('MODIFIER DEFAULTS') });
+    const { compile, resolve } = createParser(options);
+
+    expect(attempts).toBe(3);
+
+    const seen = () => reports.splice(0).map(({ code, origin, id, text }) => `${code}/${origin}/${String(id)}/${text}`);
+    const message = '{{v:echo}}';
+    const compiled = compile(message);
+
+    expect(resolve(message, { id: 'first', payload: { v: 'x' } })).toBe('<x>');
+    expect(seen()).toEqual(Array.from({ length: 2 }, () => `unserializable-value/payload/first/${message}`));
+    expect(compiled.resolve({ id: 'second', payload: { v: 'x' } })).toBe('<x>');
+    expect(seen()).toEqual(Array.from({ length: 2 }, () => `unserializable-value/payload/second/${message}`));
+    expect(attempts).toBe(3);
   });
   it('an entry that refused when the parser was created reports on every call, with each call\'s own id', () => {
     const reports: Report[] = [];

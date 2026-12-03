@@ -21,6 +21,9 @@ const { resolve: resolveWrapped } = createParser({ customModifiers: { test: ({ v
 // A parser a host configured, as most are: a handler for its reports and
 // defaults for its formatting.
 const { resolve: resolveConfigured } = createParser({ onReport: () => {}, modifierDefaults: { date: { timeZone: 'UTC' } } });
+// A parser whose host registers a library of modifiers, as an application
+// that shares one registry across its messages does.
+const { resolve: resolveRegistry } = createParser({ customModifiers: Object.fromEntries(Array.from({ length: 50 }, (_, index) => [`m${index}`, ({ value }) => value])) });
 const extract = createExtractor();
 
 // A host's plural, registered under the format's name: the package does not
@@ -170,6 +173,7 @@ export default [
   } },
   { name: 'resolve: one placeholder, again', kind: 'time', run: again('{{name}}') },
   { name: 'resolve: one placeholder, a configured parser, again', kind: 'time', run: again('{{name}}', resolveConfigured) },
+  { name: 'resolve: one placeholder, a parser with 50 registered modifiers, again', kind: 'time', run: again('{{name}}', resolveRegistry) },
   { name: 'resolve: a selection, again', kind: 'time', run: again('{{gender; male:He; female:She; default:They}}') },
   { name: 'resolve: a plural selection, again', kind: 'time', run: again('{{count:plural; one:message; other:messages}}') },
   { name: 'resolve: an ordinal selection, again', kind: 'time', run: again('{{count:ordinal; one:st; two:nd; few:rd; other:th}}') },

@@ -1058,13 +1058,14 @@ const compiledStructure = (compiled: Structure | undefined) => compiled;
 // resolution reports it as it reports a context entry that refuses, with the
 // id and the message of that call; only the read is not made again. Where
 // `onReport` itself refuses there is nowhere to report to, so nothing is
-// remembered of it. What a slot holds — the registry's entries, the defaults'
-// layers — is read by the resolutions, so a host that changes those changes
-// what the next call reads.
+// remembered of it. The registry's entries are read here too, and a host that
+// changes them changes nothing; the registry is one input however many of its
+// entries refuse, so it adds one refusal. The defaults' layers are read by the
+// resolutions, so a host that changes those changes what the next call reads.
 type Configured = {
   parserOptions: Parser.Options<Modifier.Key, any> | undefined;
   onReport: Parser.OnReport | undefined;
-  customModifiers: Modifier.CustomModifiers | undefined;
+  registered: Record<string, Modifier.T<any, any>> | undefined;
   modifierDefaults: Modifier.Props | undefined;
   onSuspectValue: Parser.OnSuspectValue | undefined;
   recognizeWrappers: boolean;
@@ -1085,8 +1086,13 @@ const configured = (parserOptions: Parser.Options<Modifier.Key, any> | undefined
   // 4.1), so an entry that refuses to be read leaves it where it was and is
   // reported like every other refusal.
   const recognizeWrappers = !!(ownValue(parserOptions, 'recognizeWrappers', raised) ?? true);
+  // Each entry of the registry contributes the modifier it holds and nothing
+  // else: an entry that cannot be called is not one a message can name and
+  // not one that shadows the name it would replace. Filtered after the
+  // lookup instead, a host's bad entry would take the built-in down with it.
+  const registered = customModifiers === undefined ? undefined : ownModifiers(customModifiers, new Once({ raised }));
 
-  return { parserOptions, onReport, customModifiers, modifierDefaults, onSuspectValue, recognizeWrappers, refused };
+  return { parserOptions, onReport, registered, modifierDefaults, onSuspectValue, recognizeWrappers, refused };
 };
 
 // One resolution, of a message or of a compiled one: what it reads of the
@@ -1118,17 +1124,7 @@ const resolveCall = <Source>(options: Configured, reported: string, context: Par
   // when each call read the bag.
   for (let refused = options.refused; refused > 0; refused -= 1) walk.raised();
 
-  const { customModifiers } = options;
-
-  // Each layer of the registry contributes the modifiers it holds and nothing
-  // else: an entry that cannot be called is not one a message can name and
-  // not one that shadows the name it would replace. Filtered after the
-  // lookup instead, a host's bad entry would take the built-in down with it.
-  // A name is looked up in the host's table and then in the built-in
-  // registry, which nothing writes to, rather than the two merged anew. The
-  // registry is one input of the call however many of its entries refuse,
-  // so it reports once.
-  walk.registered = customModifiers === undefined ? undefined : ownModifiers(customModifiers, new Once(walk));
+  walk.registered = options.registered;
   // One value converts once, however many placeholders read it: the walk is
   // the costly step. So is one entry asked once whether it configures its
   // value, because asking enumerates it. The call is the scope — a payload
