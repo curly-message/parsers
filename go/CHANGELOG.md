@@ -72,6 +72,12 @@
 - A supplier may now be handed the same options map by requests of several
   resolutions, on several goroutines, so one that writes to it, which the
   `Intl` docs have always forbidden, changes what other resolutions ask.
+- A whole number of at most 2^53 in magnitude that a payload holds as a
+  `float64` is written by `strconv` straight into the text it returns,
+  without a buffer copied after it, and one from 0 to 99 without
+  allocating: where the parser has not kept the message, a whole number
+  below 100 between words allocates 3 times where it allocated 4. The text
+  is the same, byte for byte.
 
 ## 1.0.1
 
