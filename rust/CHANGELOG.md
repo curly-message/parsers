@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.0.2 (Unreleased)
+## 1.0.2
 
 * **A parser keeps a record of the messages it resolves often.** Where
   each placeholder of a message closes and what it declares are kept, within
