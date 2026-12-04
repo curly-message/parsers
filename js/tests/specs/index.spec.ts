@@ -3338,25 +3338,206 @@ describe('parser', () => {
 
     expect(wrapping.resolve('{{w}}', { payload: { w: { value: 'W' } } })).toBe('W');
   });
-  it('what the defaults hold is read on every call, and what the registry holds is not', () => {
+  it('what the defaults and the registry hold is read once, when the parser is created', () => {
     const customModifiers: Record<string, Modifier.T<any, any>> = {};
     const modifierDefaults: Record<string, any> = { number: { maximumFractionDigits: 0 } };
     const { compile, resolve } = createParser({ customModifiers, modifierDefaults });
-    const message = '{{v:echo; default:D}} {{n:number}}';
+    const message = '{{v:echo; default:D}} {{n:number}} {{n:plural; one:A; other:B}}';
     const compiled = compile(message);
     const context = { payload: { v: 'x', n: 1.25 }, locale: defaultLocale };
     const both = () => [resolve(message, context), compiled.resolve(context)];
 
-    expect(both()).toEqual(['D 1', 'D 1']);
+    expect(both()).toEqual(['D 1 A', 'D 1 A']);
 
     customModifiers.echo = ({ value }) => `<${value}>`;
     modifierDefaults.number.maximumFractionDigits = 2;
 
-    expect(both()).toEqual(['D 1.25', 'D 1.25']);
+    expect(both()).toEqual(['D 1 A', 'D 1 A']);
 
     modifierDefaults.number = { maximumFractionDigits: 1 };
+    modifierDefaults.plural = { type: 'ordinal' };
 
-    expect(both()).toEqual(['D 1.3', 'D 1.3']);
+    expect(both()).toEqual(['D 1 A', 'D 1 A']);
+
+    delete modifierDefaults.number;
+
+    expect(both()).toEqual(['D 1 A', 'D 1 A']);
+
+    // A host changes what its parser is configured with by creating another.
+    modifierDefaults.number = { maximumFractionDigits: 1 };
+
+    expect(createParser({ customModifiers, modifierDefaults }).resolve(message, context)).toBe('<x> 1.3 B');
+  });
+  it('the defaults are read under each name the registry answers to, when the parser is created, and never again', () => {
+    const asked: string[] = [];
+    const traced = <T extends object>(name: string, target: T): T => new Proxy(target, {
+      get: (object, key, receiver) => {
+        asked.push(`${name} get ${String(key)}`);
+
+        return Reflect.get(object, key, receiver) as unknown;
+      },
+      getOwnPropertyDescriptor: (object, key) => {
+        asked.push(`${name} own ${String(key)}`);
+
+        return Reflect.getOwnPropertyDescriptor(object, key);
+      },
+      ownKeys: (object) => {
+        asked.push(`${name} keys`);
+
+        return Reflect.ownKeys(object);
+      },
+    });
+    const number = traced('number', { maximumFractionDigits: 1, useGrouping: false });
+    const modifierDefaults = traced('defaults', { number, echo: traced('echo', { tag: '<' }), unused: traced('unused', { tag: '?' }) });
+    const { compile, resolve } = createParser<any, any>({ customModifiers: { echo: ({ value, props }) => `${props.tag}${value}` }, modifierDefaults });
+    const created = asked.splice(0);
+    const count = (line: string) => created.filter((each) => each === line).length;
+    const names = ['ago', 'currency', 'date', 'eq', 'gt', 'gte', 'lt', 'lte', 'ne', 'number', 'ordinal', 'plural', 'echo'];
+
+    // Each name once, and `number` a second time for the digits `plural` reads
+    // under it; the layer is never enumerated, and a name nothing answers to
+    // is never read.
+    expect(created.filter((line) => line.startsWith('defaults own')).sort()).toEqual([...names, 'number'].map((name) => `defaults own ${name}`).sort());
+    expect(created).not.toContain('defaults keys');
+    expect(created.filter((line) => line.includes('unused'))).toEqual([]);
+
+    // An entry is enumerated once; a digit property is read for `number` and
+    // again, by name, for `plural`, and any other property once.
+    expect([count('number keys'), count('echo keys')]).toEqual([1, 1]);
+    expect([count('number get maximumFractionDigits'), count('number get useGrouping'), count('echo get tag')]).toEqual([2, 1, 1]);
+    expect(count('number own minimumFractionDigits')).toBe(1);
+
+    const message = '{{n:number}} {{n:plural; one:A; other:B}} {{v:echo}} {{v:unused; default:D}} {{v:eq; x:E}}';
+    const context = { payload: { n: 12345.25, v: 'x' }, locale: defaultLocale };
+
+    expect(resolve(message, context)).toBe('12345.3 B <x D E');
+    expect(compile(message).resolve(context)).toBe('12345.3 B <x D E');
+    expect(resolve(message, { ...context, props: { number: { minimumIntegerDigits: 6 } } })).toBe('012345.3 B <x D E');
+    expect(asked).toEqual([]);
+  });
+  it('a host\'s own `plural` reads no digit the defaults hold under `number`', () => {
+    let digits = 0;
+    const number = Object.defineProperty({}, 'minimumFractionDigits', { enumerable: true, get: () => { digits += 1; return 1; } });
+
+    createParser({ modifierDefaults: { number } });
+
+    expect(digits).toBe(2);
+
+    createParser({ customModifiers: { plural: () => 'HOST' }, modifierDefaults: { number } });
+
+    expect(digits).toBe(3);
+  });
+  it('what refused when the defaults were read is reported by each placeholder that reads that name, on every call', () => {
+    const reports: Report[] = [];
+    let attempts = 0;
+    const refusing = (name: string, target: object = {}) => Object.defineProperty(target, name, { enumerable: true, get(): never { attempts += 1; throw new Error(`${name} FAILURE`); } });
+    const parser = (modifierDefaults: object, customModifiers: Record<string, Modifier.T<any, any>> = {}) => createParser({ customModifiers: { echo: ({ value }) => value, ...customModifiers }, modifierDefaults, onReport: (report) => reports.push(report) });
+    const message = '{{n:number}}|{{n:plural; one:A; other:B}}|{{v:echo}}|{{n:date}}|{{n:eq; 1:E}}|{{v:echo}}';
+    const context = { payload: { n: 1, v: 'x' }, locale: defaultLocale };
+    // What reports, by the placeholder that reports it, for two calls.
+    const reported = (modifierDefaults: object, customModifiers?: Record<string, Modifier.T<any, any>>) => {
+      const { compile, resolve } = parser(modifierDefaults, customModifiers);
+
+      expect(reports).toEqual([]);
+
+      resolve(message, context);
+      compile(message).resolve(context);
+
+      return reports.splice(0).map(({ code, text }) => `${code}/${text}`);
+    };
+    const twice = (...texts: string[]) => [...texts, ...texts].map((text) => `unserializable-value/${text}`);
+
+    // A property `number` holds that is no digit is `number`'s alone.
+    expect(reported({ number: refusing('useGrouping') })).toEqual(twice('{{n:number}}'));
+
+    // A digit property is `plural`'s too, which reads it by name.
+    expect(reported({ number: refusing('maximumFractionDigits') })).toEqual(twice('{{n:number}}', '{{n:plural; one:A; other:B}}'));
+
+    // So is `number` itself, which `plural` reads on its own account.
+    expect(reported(refusing('number'))).toEqual(twice('{{n:number}}', '{{n:plural; one:A; other:B}}'));
+
+    // An entry, and a property under it, are their name's alone, whichever
+    // modifier answers to it, and each placeholder reads them on its own
+    // account.
+    expect(reported({ plural: refusing('type') })).toEqual(twice('{{n:plural; one:A; other:B}}'));
+    expect(reported(refusing('echo'))).toEqual(twice('{{v:echo}}', '{{v:echo}}'));
+    expect(reported({ eq: refusing('a'), date: refusing('timeZone') })).toEqual(twice('{{n:date}}', '{{n:eq; 1:E}}'));
+
+    // A layer that refuses to name an entry's keys refuses for that entry.
+    expect(reported({ echo: new Proxy({}, { ownKeys: () => { throw new Error('OWN KEYS FAILURE'); } }) })).toEqual(twice('{{v:echo}}', '{{v:echo}}'));
+
+    // A host's own `plural` reads its own name alone.
+    expect(reported({ number: refusing('maximumFractionDigits') }, { plural: () => 'HOST' })).toEqual(twice('{{n:number}}'));
+
+    const before = attempts;
+
+    reported(refusing('echo'));
+
+    expect(attempts).toBe(before + 1);
+  });
+  it('what a modifier a host registered writes into its props reaches nothing else', () => {
+    const seen: object[] = [];
+    const modifierDefaults = { echo: { tag: 'kept' } };
+    const echo: Modifier.T<any, any> = ({ value, props }) => {
+      seen.push(props);
+      expect(Object.getPrototypeOf(props)).toBe(null);
+      expect({ ...props }).toEqual({ tag: 'kept' });
+      props.tag = 'written';
+      props.added = true;
+
+      return value;
+    };
+    const { compile, resolve } = createParser({ customModifiers: { echo }, modifierDefaults });
+
+    expect(resolve('{{v:echo}}{{v:echo}}', { payload: { v: 'x' } })).toBe('xx');
+    expect(compile('{{v:echo}}').resolve({ payload: { v: 'x' } })).toBe('x');
+    expect(resolve('{{v:echo}}', { payload: { v: 'x' }, props: { number: {} } })).toBe('x');
+    expect(new Set(seen).size).toBe(4);
+    expect(modifierDefaults).toEqual({ echo: { tag: 'kept' } });
+  });
+  it('a default holding an object is converted for every request, as one a call holds is', () => {
+    let digits = 0;
+    let zone = 'UTC';
+    const { resolve } = createParser({
+      modifierDefaults: {
+        number: { maximumFractionDigits: { valueOf: () => digits } },
+        date: { timeZone: { toString: () => zone }, hour: 'numeric', hourCycle: 'h23' },
+      } as unknown as Modifier.Props,
+    });
+    const asked = () => resolve('{{n:number}} {{d:date}}', { payload: { n: 1.25, d: 0 }, locale: defaultLocale });
+
+    expect(asked()).toBe('1 00');
+
+    digits = 2;
+    zone = 'Asia/Tokyo';
+
+    expect(asked()).toBe('1.25 09');
+  });
+  it('a request the defaults configure is built once, and is the one the same request a call configures is', () => {
+    const defaults = { number: { maximumFractionDigits: 3 }, currency: { currency: 'EUR' }, date: { timeZone: 'UTC' }, ago: { numeric: 'always' }, plural: { minimumFractionDigits: 1 }, ordinal: { minimumIntegerDigits: 2 } } as Modifier.Props;
+    const kept = createParser({ modifierDefaults: defaults });
+    const same = (name: Parameters<typeof used>[0], message: string, v: unknown) => {
+      const context = { payload: { v }, locale: 'en-x-kept' };
+      const seen = used(name, () => {
+        const [first, second, third] = [kept.resolve(message, context), kept.resolve(message, context), defaultParser.resolve(message, { ...context, props: defaults })];
+
+        expect([second, third]).toEqual([first, first]);
+      });
+
+      expect([seen.length, new Set(seen).size]).toEqual([3, 1]);
+    };
+
+    same('NumberFormat', '{{v:number}}', 1.23456);
+    same('NumberFormat', '{{v:currency}}', 2);
+    same('DateTimeFormat', '{{v:date}}', 0);
+    same('RelativeTimeFormat', '{{v:ago}}', -3600000);
+    same('PluralRules', '{{v:plural; one:A; other:B;}}', 1);
+    same('PluralRules', '{{v:ordinal; one:A; other:B;}}', 1);
+
+    // Spelled and composed once: a placeholder more reads nothing more.
+    const keys = (count: number) => calls([[Object, 'keys'], [JSON, 'stringify']], () => kept.resolve(Array(count).fill('{{v:number}}{{v:currency}}{{v:date}}{{v:ago}}').join(''), { payload: { v: 1 }, locale: 'en-x-kept' }));
+
+    expect(keys(4)).toBe(keys(1) + 3 * 4);
   });
   it('a registry entry that refused when the parser was created reports once on every call, with each call\'s own id', () => {
     const reports: Report[] = [];

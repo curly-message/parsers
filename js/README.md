@@ -125,8 +125,8 @@ A parser keeps what it read off a message's text — where its placeholders are,
 and what each spells — once it has resolved that text twice, so a catalogue
 resolved over and over reads each message on its first two resolutions and not
 after. What it keeps depends on the text alone: every resolution reads the
-payload, the props and the locale afresh, and what the defaults the parser was
-created with hold, and reports as the first one did.
+payload, the props and the locale afresh, lays the props over the defaults the
+parser read when it was created, and reports as the first one did.
 Each parser keeps at most 1 024 messages and 131 072 characters of them, the
 oldest making room, and none longer than 8 192 characters, which
 are read on every call, and none holding neither `{{` nor a backslash, which is
@@ -188,14 +188,23 @@ a built-in answers to it, that built-in answers as it did, and where nothing
 else does, as one nobody registered: `unknown-modifier`, the fallback chain.
 What a registered modifier does is up to it, on every call it answers. A
 parser configured otherwise is a new parser. What `modifierDefaults` holds is
-read on every call all the same, its layers at each placeholder that reads
-them, so a default changed in it reaches the next call. An entry that refuses
-to be read when the parser is created is absent, as it would be at any other
-read, and is reported by every call that parser makes, with that call's `id`
-and message, as `unserializable-value` (see [Payload](#payload)); an
-`onReport` that refuses leaves the parser reporting nowhere. The parser keeps
-the bag and what it read of it for as long as it, or a message it compiled, is
-held.
+read then as well, into the parser's own copy: under each name a modifier
+answers to — the built-in ones and each one `customModifiers` registers — the
+entry and every property it holds, and, for the built-in `plural`, the digit
+properties under `number` by name (see [Plural selection](#plural-selection)).
+`modifierDefaults` is never enumerated, so a name no modifier answers to is
+never read, and a default assigned, deleted or replaced inside it afterwards,
+an entry or a property of one, changes nothing; a getter or a proxy there runs
+when the parser is created, whether or not a message reads that name, and
+never again. An entry of `options` that refuses to be read when the parser is
+created is absent, as it would be at any other read, and is reported by every
+call that parser makes, with that call's `id` and message, as
+`unserializable-value` (see [Payload](#payload)); one among the defaults is
+absent too, and is reported by each placeholder that reads its name, among
+that placeholder's props, on every call. An `onReport` that refuses leaves the
+parser reporting nowhere. The parser keeps the bag and what it read of it for
+as long as it, or a message it compiled, is held, and a modifier's
+`parserOptions` is the bag itself, which may hold other defaults by then.
 
 `customModifiers` registers modifiers by name, over the built-in ones, so a
 name it carries is a name a message may write, and so is a name the parser
@@ -548,8 +557,10 @@ value. A `props` entry that refuses to be read leaves the layer beneath it
 standing and reports `unserializable-value` at the placeholder that needed it,
 once however many of that placeholder's props refuse;
 the context's own entries are read once for the call, and `customModifiers`,
-its entries included, and `modifierDefaults` once for the parser, and each
-reports once for every call, however many of the registry's entries refuse. A
+its entries included, once for the parser, and each reports once for every
+call, however many of the registry's entries refuse, while what refuses under
+`modifierDefaults` is read once for the parser and reported by each
+placeholder that reads its name, as one of its props. A
 report about one names the text that went looking rather than a placeholder,
 and an `id` that is itself the entry that raised leaves the report naming no
 id.
@@ -595,8 +606,9 @@ A modifier is handed that composition under its own name and nothing else — th
 with never reaches the next, save `number`'s digits, which reach the format's
 own `plural`, and a modifier nobody configured is handed an empty object rather
 than nothing. A modifier a host registers reads its properties the same way,
-`modifierDefaults` included, and the object it holds is the parser's own copy:
-writing into it reaches neither the next placeholder nor the caller.
+`modifierDefaults` included, and the object it holds is a copy made for that
+call: writing into it reaches neither the next placeholder, nor the parser's
+defaults, nor the caller.
 
 `number` formats at most two fraction digits when no layer names a maximum.
 That two is a default rather than a cap: a layer naming a
