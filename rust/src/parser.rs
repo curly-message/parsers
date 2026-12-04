@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::convert::{Converted, Record, Txt};
 use crate::depth::{InProgress, ReentryLimit, contained, refused_while_unwinding};
 #[cfg(feature = "intl")]
-use crate::ecma::DateDefaults;
+use crate::formatting::KeptDefaults;
 use crate::intl::Intl;
 use crate::modifier::Modifier;
 use crate::records::Records;
@@ -25,7 +25,7 @@ pub(crate) struct Config {
     pub(crate) intl: Option<Box<dyn Intl>>,
     pub(crate) records: Records,
     #[cfg(feature = "intl")]
-    pub(crate) date_defaults: Option<DateDefaults>,
+    pub(crate) kept_defaults: KeptDefaults,
 }
 
 /// Resolves messages (section 5). It is cheap to clone and may be shared
@@ -272,7 +272,11 @@ impl ParserBuilder {
     /// The parser.
     pub fn build(self) -> Parser {
         #[cfg(feature = "intl")]
-        let date_defaults = DateDefaults::of(self.modifier_defaults.as_ref());
+        let kept_defaults = if self.intl.is_some() {
+            KeptDefaults::of(self.modifier_defaults.as_ref())
+        } else {
+            KeptDefaults::default()
+        };
 
         Parser {
             config: Arc::new(Config {
@@ -283,7 +287,7 @@ impl ParserBuilder {
                 intl: self.intl,
                 records: Records::new(),
                 #[cfg(feature = "intl")]
-                date_defaults,
+                kept_defaults,
             }),
         }
     }

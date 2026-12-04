@@ -459,6 +459,24 @@ The rules of `js/` above hold here, in their Rust form:
   request of an Intl modifier (`Walker::intl`) and a lookup of the records
   (`Records::paced`) stand in frames of their own, and are not inlined into
   it.
+- **What a parser reads of its own defaults is read once, as it is built.**
+  With `intl`, a builder handed an Intl facility reads, in `build`, the
+  ECMA-402 options of `number`, `currency`, `plural` and `date` off the props
+  its `modifier_defaults` alone compose (`KeptDefaults`,
+  `src/formatting.rs`), a refusal included, and records how many layers
+  those props hold; a builder with no facility reads nothing. It reads none
+  for a modifier where an object of the defaults under a name it reads
+  (`plural` reads `number`'s too) holds an array, an object or a host value,
+  whose reading could run host code, and checks that before it composes
+  anything. The reading holds no payload and is never written after the
+  build. Props of the modifier that hold as many layers hold the defaults
+  alone, since every other layer adds one, and are lent it
+  (`Props::lend`); props a context or a wrapper adds to under any name the
+  modifier reads are read as before. Only `IcuIntl` consults it: a host's
+  `Intl` is handed the same request and layers either way, and a
+  host-defined modifier is never lent it. What a message resolves to and
+  reports is the same with the reading as without: it is kept so that a
+  placeholder the defaults alone configure does not read them again.
 - **A report carries message text, escaped.** `LINE_TERM` (`src/scan.rs`)
   plays its role in `js/`: the scanner and the report escaping both read it.
 - **The scan is a hand-written walk** that records each opening pair's
