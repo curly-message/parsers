@@ -269,13 +269,13 @@ type Input struct {
 	Options []Option
 	// Props are the properties the layers hold under the modifier's own
 	// name, composed property by property: the parser's defaults, then the
-	// caller's, then the wrapper's. It is nil where no layer holds anything
-	// under the name. The defaults and the caller's are composed once in a
-	// resolution, and a wrapper's layer with them once for each run of the
-	// modifier's placeholders whose wrappers hold that layer; the map is
-	// shared by every placeholder its composition serves, so a modifier
-	// never writes to it, and the layers do not change while the resolution
-	// reads them.
+	// caller's, then the wrapper's. It is nil where no layer holds a
+	// property under the name. The defaults and the caller's are composed
+	// once in a resolution, and a wrapper's layer with them once for each
+	// run of the modifier's placeholders whose wrappers hold that layer; the
+	// map is shared by every placeholder its composition serves, so a
+	// modifier never writes to it, and the layers do not change while the
+	// resolution reads them.
 	Props map[string]any
 	// Locale is the caller's locale, as the caller supplied it.
 	Locale *string

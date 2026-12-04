@@ -2,6 +2,14 @@
 
 ### 1.0.2 (Unreleased)
 
+- A host modifier is handed nil `Input.Props`, and `date` asks
+  `Intl.DateTimeFormat` with a nil map of options, wherever no layer holds a
+  property under the modifier's name, as the docs of `Input.Props` and of
+  `Intl` say. Each was handed an empty map where the defaults held there an
+  empty layer, a layer whose properties are all `Undefined`, or a nil map,
+  and where the caller's props or a wrapper held any of those or a value
+  that is no layer, such as a number, a string or a map keyed otherwise.
+  What a message resolves to does not change.
 - A resolution keeps its scanner in the state it already allocates rather
   than beside it, so each one that reads a placeholder allocates once less:
   a selection among 20 options 7 times where it allocated 8. What a message

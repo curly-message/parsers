@@ -503,9 +503,7 @@ func TestExtensionsProps(t *testing.T) {
 	run("Undefined names nothing", defaults, map[string]any{"m": map[string]any{"b": curly.Undefined{}}}, value, map[string]any{"a": "defaults", "b": "defaults", "c": "defaults"})
 	run("nil names null", defaults, map[string]any{"m": map[string]any{"b": nil}}, value, map[string]any{"a": "defaults", "b": nil, "c": "defaults"})
 	run("a named map is a layer", map[string]any{"m": layer{"a": 1}}, map[string]any{"m": map[string]string{"b": "2"}}, map[string]any{"v": map[string]any{"value": "x", "props": layer{"m": layer{"c": 3}}}}, map[string]any{"a": 1, "b": "2", "c": 3})
-	// Near miss: something held under the name that is no layer composes to
-	// an empty map.
-	run("near miss: a map keyed otherwise is none", map[string]any{"m": map[int]any{1: 1}}, map[string]any{"m": "b"}, map[string]any{"v": map[string]any{"value": "x", "props": map[string]any{"m": []any{"c"}}}}, map[string]any{})
+	run("a map keyed otherwise is none", map[string]any{"m": map[int]any{1: 1}}, map[string]any{"m": "b"}, map[string]any{"v": map[string]any{"value": "x", "props": map[string]any{"m": []any{"c"}}}}, nil)
 	run("a wrapper's props holding Undefined", defaults, nil, map[string]any{"v": map[string]any{"value": "x", "props": curly.Undefined{}}}, map[string]any{"a": "defaults", "b": "defaults", "c": "defaults"})
 	run("near miss: no wrapper, no wrapper props", nil, nil, map[string]any{"v": map[string]any{"value": "x", "props": map[string]any{"m": map[string]any{"c": 3}}, "other": 1}}, nil)
 
@@ -522,6 +520,69 @@ func TestExtensionsProps(t *testing.T) {
 
 	if fmt.Sprint(props) != "map[a:defaults b:defaults c:defaults]" {
 		t.Errorf("IgnoreWrappers: got %v", props)
+	}
+}
+
+// A host modifier is handed no props where no layer holds a property under
+// its name, as the doc of Input.Props says: whatever the wrapper, the
+// caller or the defaults hold there that is no layer, a nil map, an empty
+// layer, or one whose properties are all Undefined, with a plain
+// placeholder beside it before and after. Near misses: a layer that holds a
+// property, null included, hands a map, from the wrapper, from the caller
+// and from the defaults, and so does a property of the defaults beside an
+// empty layer in the wrapper.
+func TestExtensionsPropsWithNoPropertyAreNone(t *testing.T) {
+	var none []bool
+
+	m := map[string]curly.Modifier{"h": func(in curly.Input) (any, error) {
+		none = append(none, in.Props == nil)
+
+		return "", nil
+	}}
+
+	for _, c := range []struct {
+		name     string
+		defaults map[string]any
+		props    map[string]any
+		wrapped  any
+		plain    bool
+	}{
+		{"a number in the wrapper", nil, nil, 5, true},
+		{"a string in the wrapper", nil, nil, "x", true},
+		{"a nil map in the wrapper", nil, nil, map[string]any(nil), true},
+		{"a map keyed otherwise in the wrapper", nil, nil, map[int]any{1: 1}, true},
+		{"an empty layer in the wrapper", nil, nil, map[string]any{}, true},
+		{"a layer of Undefined in the wrapper", nil, nil, map[string]any{"a": curly.Undefined{}}, true},
+		{"a number of the caller's", nil, map[string]any{"h": 5}, nil, true},
+		{"a string of the caller's", nil, map[string]any{"h": "x"}, nil, true},
+		{"a nil map of the caller's", nil, map[string]any{"h": map[string]any(nil)}, nil, true},
+		{"a map keyed otherwise of the caller's", nil, map[string]any{"h": map[int]any{1: 1}}, nil, true},
+		{"an empty layer of the caller's", nil, map[string]any{"h": map[string]any{}}, nil, true},
+		{"a layer of Undefined of the caller's", nil, map[string]any{"h": map[string]any{"a": curly.Undefined{}}}, nil, true},
+		{"a number in the defaults", map[string]any{"h": 5}, nil, nil, true},
+		{"a string in the defaults", map[string]any{"h": "x"}, nil, nil, true},
+		{"a nil map in the defaults", map[string]any{"h": map[string]any(nil)}, nil, nil, true},
+		{"a map keyed otherwise in the defaults", map[string]any{"h": map[int]any{1: 1}}, nil, nil, true},
+		{"an empty layer in the defaults", map[string]any{"h": map[string]any{}}, nil, nil, true},
+		{"a layer of Undefined in the defaults", map[string]any{"h": map[string]any{"a": curly.Undefined{}}}, nil, nil, true},
+		{"near miss: a property in the wrapper", nil, nil, map[string]any{"a": 1}, true},
+		{"near miss: null in the wrapper", nil, nil, map[string]any{"a": nil}, true},
+		{"near miss: a property of the caller's", nil, map[string]any{"h": map[string]any{"a": 1}}, nil, false},
+		{"near miss: null of the caller's", nil, map[string]any{"h": map[string]any{"a": nil}}, nil, false},
+		{"near miss: a property of the defaults", map[string]any{"h": map[string]any{"a": 1}}, nil, nil, false},
+		{"near miss: null in the defaults", map[string]any{"h": map[string]any{"a": nil}}, nil, nil, false},
+		{"near miss: a property of the defaults beside an empty layer in the wrapper", map[string]any{"h": map[string]any{"a": 1}}, nil, map[string]any{}, false},
+	} {
+		none = nil
+		p := curly.New(curly.Options{CustomModifiers: m, ModifierDefaults: c.defaults})
+		v := map[string]any{"value": 0, "props": map[string]any{"h": c.wrapped}}
+		p.Resolve("{{p:h}}{{v:h}}{{p:h}}", curly.Context{Payload: map[string]any{"p": 0, "v": v}, Props: c.props})
+
+		wrapped := c.plain && !strings.HasPrefix(c.name, "near miss: ")
+
+		if want := []bool{c.plain, wrapped, c.plain}; fmt.Sprint(none) != fmt.Sprint(want) {
+			t.Errorf("%s: handed no props %v, want %v", c.name, none, want)
+		}
 	}
 }
 

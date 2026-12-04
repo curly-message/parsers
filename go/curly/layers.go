@@ -55,7 +55,7 @@ type kept struct {
 	last   *composition
 }
 
-// nothing is what composes where no layer holds anything under a name and
+// nothing is what composes where no layer holds a property under a name and
 // the modifier pins nothing: no properties, and no map to hold them.
 var nothing composition
 
@@ -114,20 +114,17 @@ func (w *walk) composition(name string, of formatted, wrapper any, digits bool, 
 		shown = w.entries("number", wrapper)
 	}
 
-	if finish == nil && own[0] == nil && own[1] == nil && own[2] == nil {
+	// Where the modifier pins nothing and no layer holds an entry, none
+	// holds a property, and the modifier is handed no map: whatever is held
+	// under the name that is no layer, a nil map or an empty layer composes
+	// nothing.
+	if finish == nil && unlessEmpty(own[0]) == 0 && unlessEmpty(own[1]) == 0 && unlessEmpty(own[2]) == 0 {
 		return &nothing
 	}
 
 	// A wrapper's layer that holds no entry adds nothing to what the layers
-	// beneath it compose, which is a map whatever it holds once one of them
-	// is a layer or finish pins something, so the shared composition serves
-	// it. Where neither is, the wrapper's empty layer is what makes the
-	// properties an empty map rather than none, and it keeps its own.
-	key := composed{layer: layerID(own[2]), digits: layerID(shown[2])}
-
-	if finish != nil || own[0] != nil || own[1] != nil {
-		key = composed{layer: unlessEmpty(own[2]), digits: unlessEmpty(shown[2])}
-	}
+	// beneath it compose, so the shared composition serves it.
+	key := composed{layer: unlessEmpty(own[2]), digits: unlessEmpty(shown[2])}
 
 	// Where neither the defaults nor finish hold anything, there is nothing
 	// of the parser's to keep: a placeholder with no layer at all composes no
@@ -141,17 +138,28 @@ func (w *walk) composition(name string, of formatted, wrapper any, digits bool, 
 
 	if key != (composed{}) {
 		if k.last != nil && k.last.key == key {
-			return k.last
+			return held(k.last)
 		}
 
 		c = &composition{}
 		k.last = c
 	} else if c.props != nil {
-		return c
+		return held(c)
 	}
 
 	c.key = key
 	compose(c, own, shown, digits, finish)
+
+	return held(c)
+}
+
+// held is c where it holds a property, and nothing where it holds none:
+// every layer's entries were Undefined. A modifier that pins a property
+// always holds one, so only a composition of no finish can be nothing.
+func held(c *composition) *composition {
+	if len(c.props) == 0 {
+		return &nothing
+	}
 
 	return c
 }
@@ -175,6 +183,7 @@ func (w *walk) defaultsAlone(of formatted, own, shown [3]any, digits bool, finis
 
 	c := &composition{}
 	compose(c, own, shown, digits, finish)
+	c = held(c)
 
 	if !kept.CompareAndSwap(nil, c) {
 		return kept.Load()
@@ -239,21 +248,10 @@ func (w *walk) kept(name string) *kept {
 	return k
 }
 
-// layerID tells one layer from another by the map it is: two wrappers
-// holding the same map hold the same layer. What is no layer, and so
-// composes nothing, is told from nothing.
-func layerID(entry any) uintptr {
-	rv, ok := layerOf(entry)
-
-	if !ok {
-		return 0
-	}
-
-	return rv.Pointer()
-}
-
-// unlessEmpty is layerID for a layer holding at least one entry, and the
-// zero ID for one holding none.
+// unlessEmpty tells one layer holding at least one entry from another by
+// the map it is: two wrappers holding the same map hold the same layer. A
+// layer holding no entry, and what is no layer, compose nothing, and are
+// told by the zero ID.
 func unlessEmpty(entry any) uintptr {
 	rv, ok := layerOf(entry)
 
