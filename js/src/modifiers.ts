@@ -1,5 +1,5 @@
 import type { Modifier } from './types';
-import { AGO_LADDER, categorized, formatter, getDateInput, getModifierInput, lowered, mergeLayer, ModifierFailure, ownValue } from './utils';
+import { AGO_LADDER, categorized, formatter, requested, getDateInput, getModifierInput, lowered, mergeLayer, ModifierFailure, ownValue } from './utils';
 
 // A selection that matched answers with its own value, empty or not. Only a
 // selection that matched nothing falls back, and the fallback is read off the
@@ -103,7 +103,7 @@ export const number: Modifier.T<Modifier.NumberProperties> = (config) => {
 
   if (!hasOwnEntry(props)) return formatter(Intl.NumberFormat, locale, SHOWN_BY_DEFAULT, 'number').format(input);
 
-  return formatter(Intl.NumberFormat, locale, shownDigits(props)).format(input);
+  return requested(Intl.NumberFormat, locale, props, shownDigits).format(input);
 };
 
 export const date: Modifier.T<Modifier.DateProperties> = (config) => {
@@ -115,7 +115,7 @@ export const date: Modifier.T<Modifier.DateProperties> = (config) => {
 
   if (!hasOwnEntry(props)) return formatter(Intl.DateTimeFormat, locale, DATE_BY_DEFAULT, 'date').format(input);
 
-  return formatter(Intl.DateTimeFormat, locale, mergeLayer(props, undefined)).format(input);
+  return requested(Intl.DateTimeFormat, locale, props, copied).format(input);
 };
 
 // A property a layer holds the host's null under is one the layer names: null
@@ -129,7 +129,9 @@ const stated = (value: any, fallback: any) => value === undefined ? fallback : v
 // `formatter` hands a constructor a copy of its own.
 const SHOWN_BY_DEFAULT = shownDigits(Object.create(null));
 
-const DATE_BY_DEFAULT = mergeLayer(Object.create(null), undefined);
+const copied = (props: object) => mergeLayer(props, undefined);
+
+const DATE_BY_DEFAULT = copied(Object.create(null));
 
 const testResolution = (defKey: string = '', testKey: string = '') => new RegExp(`^${defKey}s?$`).test(testKey);
 
@@ -160,6 +162,8 @@ const agoFormat = (millis: number, resolution?: Intl.RelativeTimeFormatUnit | 'a
   return [value, currentKey];
 }, [millis, '' as Intl.RelativeTimeFormatUnit]);
 
+const relative = (props: object) => mergeLayer(props, { numeric: stated(ownValue(props, 'numeric'), 'auto') });
+
 export const ago: Modifier.T<Modifier.AgoProperties> = (config) => {
   const { value, locale = '', props } = config;
 
@@ -167,14 +171,13 @@ export const ago: Modifier.T<Modifier.AgoProperties> = (config) => {
 
   const input = formattable(getModifierInput(value));
 
-  const numeric = stated(ownValue(props, 'numeric'), 'auto');
   const format = stated(ownValue(props, 'format'), 'auto');
 
   if (!onLadder(format)) throw new ModifierFailure('failed-modifier');
 
   const formatParams = agoFormat(input, format);
 
-  return formatter(Intl.RelativeTimeFormat, locale, mergeLayer(props, { numeric })).format(...formatParams);
+  return requested(Intl.RelativeTimeFormat, locale, props, relative).format(...formatParams);
 };
 
 // A plural selection selects by the category the locale's rules put a number
@@ -184,7 +187,8 @@ export const ago: Modifier.T<Modifier.AgoProperties> = (config) => {
 // it layers, so it is pinned over every layer the way `currency`'s style is.
 const byCategory = (type: Intl.PluralRuleType, properties: (props: object) => object): Modifier.T => {
   // The request composed from no property at all, composed once.
-  const byDefault = mergeLayer(properties(Object.create(null)), { type });
+  const request = (props: object) => mergeLayer(properties(props), { type });
+  const byDefault = request(Object.create(null));
 
   // The option the value selects is found apart from the modifier, so that
   // the walk can ask for it without building the input a call is handed.
@@ -202,7 +206,7 @@ const byCategory = (type: Intl.PluralRuleType, properties: (props: object) => ob
 
     if (at >= 0) return at;
 
-    const rules = hasOwnEntry(props) ? formatter(Intl.PluralRules, locale, mergeLayer(properties(props), { type })) : formatter(Intl.PluralRules, locale, byDefault, type);
+    const rules = hasOwnEntry(props) ? requested(Intl.PluralRules, locale, props, request) : formatter(Intl.PluralRules, locale, byDefault, type);
     const category = rules.select(input);
 
     return options.findIndex(({ key }) => key === category);
@@ -227,6 +231,8 @@ export const plural: Modifier.T<Modifier.PluralProperties> = byCategory('cardina
 // `number`'s for it to agree with.
 export const ordinal: Modifier.T<Modifier.OrdinalProperties> = byCategory('ordinal', (props) => props);
 
+const priced = (props: object) => mergeLayer(props, { style: 'currency' });
+
 export const currency: Modifier.T<Modifier.CurrencyProperties> = (config) => {
   const { value, locale = '', props } = config;
 
@@ -239,5 +245,5 @@ export const currency: Modifier.T<Modifier.CurrencyProperties> = (config) => {
   // layers: a layer naming another style asks it to stop being the modifier the
   // message named, so the style is pinned over every layer, the wrapper's
   // included.
-  return formatter(Intl.NumberFormat, locale, mergeLayer(props, { style: 'currency' })).format(input);
+  return requested(Intl.NumberFormat, locale, props, priced).format(input);
 };

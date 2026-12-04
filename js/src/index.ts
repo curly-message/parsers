@@ -1,7 +1,7 @@
 import * as defaultModifiers from './modifiers';
 import type { Cst, Parser, Modifier, Locale, Report } from './types';
 import type { Placeholder, Raiser, Scanner, Span, Structure } from './utils';
-import { categorized, EVERY_TERMINATOR, failureCode, getModifierInput, lowered, MAX_TEXT_LENGTH, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, raise, scanner, structure, unicodeEscape } from './utils';
+import { categorized, EVERY_TERMINATOR, failureCode, getModifierInput, keep, lowered, MAX_TEXT_LENGTH, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, raise, scanner, structure, unicodeEscape } from './utils';
 
 export type { Cst, Parser, Modifier, Locale, Report };
 
@@ -196,18 +196,19 @@ const isWrapped = (value: any, recorded: Recorded, onRaise?: Raiser) => {
 // composes.
 const isLayer = (value: any) => !!value && (typeof value === 'object' || typeof value === 'function');
 
-// The properties the layers hold under one name: each contributes the entry it
-// holds under it, and an entry overrides only the properties it names, so an
-// entry that is no layer names none and overrides nothing. A modifier reads the
-// composition under its own name, and the format's own `plural` the digits
-// composed under `number` beneath it. What leaves is the parser's own copy, so
-// a modifier that writes into what it was handed reaches neither the next
-// placeholder nor the caller.
-const ownSlice = (layers: any[], name: string, onRaise?: Raiser) => layers.reduce((from, layer) => {
+// The properties the layers hold under one name, over `start`, what the
+// parser kept there: each contributes the entry it holds under it, and an
+// entry overrides only the properties it names, so an entry that is no layer
+// names none and overrides nothing. A modifier reads the composition under its
+// own name, and the format's own `plural` the digits composed under `number`
+// beneath it. Where a layer contributes, what leaves is a copy of the
+// resolution's own, so a modifier that writes into what it was handed reaches
+// neither the next placeholder nor the caller; where none does, it is `start`.
+const ownSlice = (layers: any[], name: string, onRaise: Raiser | undefined, start: object) => layers.reduce((from, layer) => {
   const to = isLayer(layer) ? ownValue(layer, name, onRaise) : undefined;
 
   return isLayer(to) ? mergeLayer(from, to, onRaise) : from;
-}, Object.create(null));
+}, start);
 
 // What composing a layer's slice under one name reads, read without composing
 // it, for a modifier handed nothing composed: every entry is read in the order
@@ -241,9 +242,9 @@ const isSelection = (name: string, modifier: unknown) => SELECTIONS.includes(nam
 const SHOWN_DIGITS = ['minimumIntegerDigits', 'minimumFractionDigits', 'maximumFractionDigits', 'minimumSignificantDigits', 'maximumSignificantDigits', 'roundingIncrement', 'roundingMode', 'roundingPriority', 'trailingZeroDisplay'];
 
 // The digit properties the layers hold under `number`, composed per property
-// and read name by name, so that nothing else `number` is configured with is
-// read on `plural`'s account.
-const shownDigitsOf = (layers: any[], onRaise?: Raiser) => layers.reduce((from, layer) => {
+// over `start`, what the parser kept of them, and read name by name, so that
+// nothing else `number` is configured with is read on `plural`'s account.
+const shownDigitsOf = (layers: any[], onRaise: Raiser | undefined, start: object) => layers.reduce((from, layer) => {
   const entry = isLayer(layer) ? ownValue(layer, 'number', onRaise) : undefined;
 
   if (!isLayer(entry)) return from;
@@ -253,11 +254,86 @@ const shownDigitsOf = (layers: any[], onRaise?: Raiser) => layers.reduce((from, 
 
     return value === undefined ? to : { ...to, [name]: value };
   }, from);
-}, {});
+}, start);
 
 // The modifier module's exports are the registry a host's table composes with.
 // They are a constant of the module, so the registry is read off them once.
 const builtInModifiers = ownModifiers(defaultModifiers);
+
+// What a parser keeps of its defaults under one name, read once when it is
+// created: its own copy of the properties the entry there holds, read as a
+// placeholder of 3.x read them, and whether a read refused, which each
+// placeholder that reads the name reports among its props. `kept` is whether
+// a modifier of the format has been handed the copy, which then spells its
+// request once.
+type Slice = { own: Record<string, unknown>, refused: boolean, kept: boolean };
+
+// `shown` is what the format's own `plural` reads under `number`, name by name,
+// apart from what `number` reads, and `digits` whether that refused; `plural`
+// is what it is handed where a call configures nothing, composed of both.
+type Defaults = { slices: Map<string, Slice>, shown: Record<string, unknown>, digits: boolean, plural: object | undefined };
+
+const BUILT_IN_NAMES = Object.keys(builtInModifiers);
+
+// Counts the reads that refused, so that one reader serves every name.
+class Refusals {
+  count = 0;
+
+  raised() {
+    this.count += 1;
+  }
+}
+
+const sliceOf = (defaults: object, name: string, refusals: Refusals): Slice | undefined => {
+  const before = refusals.count;
+  const entry = ownValue(defaults, name, refusals);
+
+  if (refusals.count === before && !isLayer(entry)) return undefined;
+
+  const own = mergeLayer(undefined, entry, refusals);
+
+  return { own, refused: refusals.count > before, kept: false };
+};
+
+// The defaults are read under every name the registry answers to, which the
+// parser fixed when it was created, and under no other: a placeholder naming
+// a modifier nobody registered reports so before it composes any props. The
+// layer itself is never enumerated, so what it holds beyond those names costs
+// nothing.
+const defaultsOf = (defaults: unknown, registered: Record<string, unknown> | undefined): Defaults | undefined => {
+  if (!isLayer(defaults)) return undefined;
+
+  const refusals = new Refusals();
+  const slices = new Map<string, Slice>();
+  const add = (name: string) => {
+    const slice = sliceOf(defaults as object, name, refusals);
+
+    if (slice) slices.set(name, slice);
+  };
+
+  for (let at = 0; at < BUILT_IN_NAMES.length; at += 1) add(BUILT_IN_NAMES[at]);
+
+  for (const name in registered) if (builtInModifiers[name] === undefined) add(name);
+
+  const before = refusals.count;
+  const shown: Record<string, unknown> = {};
+  const entry = registered?.plural === undefined ? ownValue(defaults, 'number', refusals) : undefined;
+
+  if (isLayer(entry)) {
+    for (let at = 0; at < SHOWN_DIGITS.length; at += 1) {
+      const value = ownValue(entry, SHOWN_DIGITS[at], refusals);
+
+      if (value !== undefined) shown[SHOWN_DIGITS[at]] = value;
+    }
+  }
+
+  return { slices, shown, digits: refusals.count > before, plural: undefined };
+};
+
+// What the format's own `plural` is handed where the call configures nothing:
+// `number`'s digits beneath its own slice, composed the first time it is asked
+// for, from the parser's copies alone.
+const pluralOf = (defaults: Defaults) => defaults.plural ??= keep(mergeLayer(defaults.shown, defaults.slices.get('plural')?.own));
 
 const loweredOf = (placeholder: Placeholder) => {
   const kept = placeholder.selection;
@@ -518,7 +594,7 @@ class Walk {
   // The constructor only stores what it is handed: one that also reads the
   // parser's snapshot costs more than JavaScriptCore inlines a `new` of, and
   // every call, plain text included, then makes the walk out of line.
-  constructor(readonly reported: string, readonly parserOptions: Parser.Options<Modifier.Key, any> | undefined, readonly onReport: Parser.OnReport | undefined, readonly modifierDefaults: Modifier.Props | undefined, readonly onSuspectValue: Parser.OnSuspectValue | undefined, readonly recognizeWrappers: boolean) {}
+  constructor(readonly reported: string, readonly parserOptions: Parser.Options<Modifier.Key, any> | undefined, readonly onReport: Parser.OnReport | undefined, readonly defaults: Defaults | undefined, readonly onSuspectValue: Parser.OnSuspectValue | undefined, readonly recognizeWrappers: boolean) {}
 
   // A context entry or an entry of the option bag that refuses to be read.
   raised() {
@@ -649,13 +725,17 @@ class Walk {
       // Props are one input of the placeholder, however many layers and
       // properties make them up, so what refuses among them reports once.
       const propsRaised = new Once(reading);
-      const { modifierDefaults, props } = this;
+      const { defaults, props } = this;
       const wrapperProps = ownValue(wrapper, 'props', propsRaised);
+      const slice = defaults?.slices.get(modifierName);
+
+      // What refused when the parser read its defaults is reported by each
+      // placeholder that reads that name, among its props.
+      if (slice?.refused) propsRaised.raised();
 
       // The format's own `eq` reads no props, and is handed none, so what
       // configures it is read and nothing is composed of it.
       if (modifier === defaultModifiers.eq) {
-        readSlice(modifierDefaults, modifierName, propsRaised);
         readSlice(props, modifierName, propsRaised);
         readSlice(wrapperProps, modifierName, propsRaised);
 
@@ -669,15 +749,33 @@ class Walk {
         return answer;
       }
 
-      // Where no layer is one, nothing configures any modifier, and the
+      // The call's layers compose over what the parser kept under the name.
+      // Where neither is a layer, nothing configures the modifier, and the
       // composition is the empty one there is nothing to read for.
-      const layers = isLayer(modifierDefaults) || isLayer(props) || isLayer(wrapperProps) ? [modifierDefaults, props, wrapperProps] : undefined;
-      const ownProps = layers ? ownSlice(layers, modifierName, propsRaised) : Object.create(null);
+      const layers = isLayer(props) || isLayer(wrapperProps) ? [props, wrapperProps] : undefined;
+      const beneath = slice ? slice.own : Object.create(null);
+      const ownProps = layers ? ownSlice(layers, modifierName, propsRaised, beneath) : beneath;
+      let modifierProps = ownProps;
+
       // The format's own `plural` takes its category from the number `number`
       // shows, so it is handed the digit properties composed under `number`
       // beneath its own. One a host registered reads its own name alone, like
       // any modifier a host registered.
-      const modifierProps = layers && modifier === defaultModifiers.plural ? mergeLayer(shownDigitsOf(layers, propsRaised), ownProps, propsRaised) : ownProps;
+      if (modifier === defaultModifiers.plural) {
+        if (defaults?.digits) propsRaised.raised();
+
+        if (layers) modifierProps = mergeLayer(shownDigitsOf(layers, propsRaised, defaults ? defaults.shown : {}), ownProps, propsRaised);
+        else if (defaults) modifierProps = pluralOf(defaults);
+      } else if (slice && ownProps === slice.own) {
+        // What the parser kept is its own: a modifier a host registered may
+        // write into what it is handed, so it is handed a copy, and one of the
+        // format's, which writes nothing, the copy itself.
+        if (modifier !== builtInModifiers[modifierName]) modifierProps = mergeLayer(slice.own, undefined);
+        else if (!slice.kept) {
+          slice.kept = true;
+          keep(slice.own);
+        }
+      }
 
       // A modifier answers with a host value like any other, so it becomes text
       // by the conversion a payload entry does: an object it built stays
@@ -1058,15 +1156,15 @@ const compiledStructure = (compiled: Structure | undefined) => compiled;
 // resolution reports it as it reports a context entry that refuses, with the
 // id and the message of that call; only the read is not made again. Where
 // `onReport` itself refuses there is nowhere to report to, so nothing is
-// remembered of it. The registry's entries are read here too, and a host that
-// changes them changes nothing; the registry is one input however many of its
-// entries refuse, so it adds one refusal. The defaults' layers are read by the
-// resolutions, so a host that changes those changes what the next call reads.
+// remembered of it. The registry's entries are read here too, and so are the
+// defaults (`defaultsOf`), and a host that changes either changes nothing; the
+// registry is one input however many of its entries refuse, so it adds one
+// refusal, while what refuses among the defaults is a placeholder's props.
 type Configured = {
   parserOptions: Parser.Options<Modifier.Key, any> | undefined;
   onReport: Parser.OnReport | undefined;
   registered: Record<string, Modifier.T<any, any>> | undefined;
-  modifierDefaults: Modifier.Props | undefined;
+  defaults: Defaults | undefined;
   onSuspectValue: Parser.OnSuspectValue | undefined;
   recognizeWrappers: boolean;
   refused: number;
@@ -1092,7 +1190,7 @@ const configured = (parserOptions: Parser.Options<Modifier.Key, any> | undefined
   // lookup instead, a host's bad entry would take the built-in down with it.
   const registered = customModifiers === undefined ? undefined : ownModifiers(customModifiers, new Once({ raised }));
 
-  return { parserOptions, onReport, registered, modifierDefaults, onSuspectValue, recognizeWrappers, refused };
+  return { parserOptions, onReport, registered, defaults: defaultsOf(modifierDefaults, registered), onSuspectValue, recognizeWrappers, refused };
 };
 
 // One resolution, of a message or of a compiled one: what it reads of the
@@ -1112,7 +1210,7 @@ const resolveCall = <Source>(options: Configured, reported: string, context: Par
   // composes over what the call holds rather than asking the context again.
   // The walk holds them, and reports a refusal with the id it holds, which is
   // none while the id itself is read.
-  const walk = new Walk(reported, options.parserOptions, options.onReport, options.modifierDefaults, options.onSuspectValue, options.recognizeWrappers);
+  const walk = new Walk(reported, options.parserOptions, options.onReport, options.defaults, options.onSuspectValue, options.recognizeWrappers);
 
   walk.id = ownValue(context, 'id', walk);
   walk.payload = ownValue(context, 'payload', walk);

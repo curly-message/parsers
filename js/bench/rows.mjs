@@ -24,6 +24,19 @@ const { resolve: resolveConfigured } = createParser({ onReport: () => {}, modifi
 // A parser whose host registers a library of modifiers, as an application
 // that shares one registry across its messages does.
 const { resolve: resolveRegistry } = createParser({ customModifiers: Object.fromEntries(Array.from({ length: 50 }, (_, index) => [`m${index}`, ({ value }) => value])) });
+// Defaults for each modifier of the format that formats through `Intl`, as a
+// host that configures them once for every message does.
+const DEFAULTS = {
+  number: { maximumFractionDigits: 1 },
+  currency: { currency: 'EUR' },
+  date: { dateStyle: 'medium', timeZone: 'UTC' },
+  ago: { numeric: 'always' },
+  plural: { minimumFractionDigits: 0 },
+  ordinal: { minimumIntegerDigits: 1 },
+};
+const { resolve: resolveDefaults } = createParser({ modifierDefaults: DEFAULTS });
+// Defaults for a number and a date, as a host that creates its parser does.
+const CREATED = { modifierDefaults: { number: DEFAULTS.number, date: DEFAULTS.date } };
 const extract = createExtractor();
 
 // A host's plural, registered under the format's name: the package does not
@@ -184,6 +197,14 @@ export default [
   { name: 'resolve: a numeric comparison, again', kind: 'time', run: again('{{count:lte; 1:one; 10:some; default:many}}') },
   { name: 'resolve: a custom modifier with two options, again', kind: 'time', run: again('{{count:test; a:x; b:y}}', resolveWrapped) },
   { name: 'resolve: a formatted number, props for the call, again', kind: 'time', run: again('{{amount:number}}', resolve, { payload: PAYLOAD, props: { number: { maximumFractionDigits: 1 } }, locale: 'en' }) },
+  { name: 'resolve: a formatted number, parser defaults, again', kind: 'time', run: again('{{amount:number}}', resolveDefaults) },
+  { name: 'resolve: a currency amount, parser defaults, again', kind: 'time', run: again('{{amount:currency}}', resolveDefaults) },
+  { name: 'resolve: a formatted date, parser defaults, again', kind: 'time', run: again('{{due:date}}', resolveDefaults) },
+  { name: 'resolve: a relative time, parser defaults, again', kind: 'time', run: again('{{elapsed:ago}}', resolveDefaults, { payload: { elapsed: -7200000 }, locale: 'en' }) },
+  { name: 'resolve: a plural selection, parser defaults, again', kind: 'time', run: again('{{count:plural; one:message; other:messages}}', resolveDefaults) },
+  { name: 'resolve: an ordinal selection, parser defaults, again', kind: 'time', run: again('{{count:ordinal; one:st; two:nd; few:rd; other:th}}', resolveDefaults) },
+  { name: 'createParser: defaults for a number and a date', kind: 'time', run: () => () => createParser(CREATED) },
+  { name: 'createParser: defaults for a number and a date, then one formatted number', kind: 'time', run: () => () => createParser(CREATED).resolve('{{amount:number}}', { payload: PAYLOAD, locale: 'en' }) },
   { name: 'resolve: 2 000 catalogue messages, more than a parser keeps', kind: 'time', run: () => {
     const parser = createParser();
 

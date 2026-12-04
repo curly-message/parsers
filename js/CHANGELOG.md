@@ -8,8 +8,18 @@
   by every `resolve` of a compiled message, and so were the modifiers
   `customModifiers` registers; they are now read once, as own enumerable
   entries as before, and every resolution of that parser and of the messages
-  it compiles uses what was read then. A call no longer pays for five reads
-  of the bag, nor for a copy of the registry. What changes for a host:
+  it compiles uses what was read then. So is what `modifierDefaults` holds,
+  into the parser's own copy, under each name the registry answers to — the
+  format's twelve modifiers and each one `customModifiers` registers — the
+  entry and every property of an entry that is an object, and, where
+  `plural` is the format's own, the nine digit properties under `number`, by
+  name. Every resolution composes a placeholder's props from that copy, then
+  the call's `props`, then a wrapper's. A call no longer pays for five reads
+  of the bag, nor for a copy of the registry, nor for reading and composing
+  the defaults at each placeholder; a request the defaults configure for a
+  modifier of the format, every property a string, a number, a boolean or
+  null, is built and spelled once, and is the request the same properties
+  under a call's `props` make. What changes for a host:
   * to resolve with other options, create a new parser: an entry assigned,
     deleted or replaced on the bag after `createParser` returned changes
     nothing, and a getter among them runs once, when the parser is created;
@@ -23,20 +33,47 @@
     one nobody registered (`unknown-modifier`, the fallback chain); what a
     registered modifier does when it is called is still its own, on every
     call;
-  * what `modifierDefaults` holds is still read by every call, so a default
-    changed inside the defaults still reaches the next call;
-  * an entry that refuses to be read when the parser is created is absent,
-    as it was, an entry of the registry among them, and every resolution
-    still reports it as `unserializable-value`, with that call's `id` and
-    message, after the context's own refusals, once for the registry
-    however many of its entries refuse: the read is not made again, but the
-    report is; an `onReport` that refuses leaves the parser reporting
-    nowhere;
+  * a default assigned, replaced or deleted after `createParser` returned
+    changes nothing, whether it is an entry of `modifierDefaults` or a
+    property under one: to resolve with other defaults, create a new parser;
+  * a getter or a proxy trap under `modifierDefaults` runs when the parser is
+    created, under every name the registry answers to, whether or not a
+    message reads it, and never afterwards; a digit property under `number`
+    is read twice then, once for `number` and once for the format's
+    `plural`;
+  * a name no modifier answers to is never read, and `modifierDefaults` is
+    never enumerated, as before;
+  * an entry or a property under `modifierDefaults` that refuses to be read
+    when the parser is created is absent for the parser's life, and is
+    reported as `unserializable-value` on every call by each placeholder that
+    reads that name, once among its props, and by no other placeholder — by
+    the format's `plural` also for a digit property under `number`, or for
+    `number` itself; nothing is reported when the parser is created;
+  * a modifier a host registered is handed a fresh copy of its props on each
+    call, as before, so what it writes reaches nothing else, the parser's
+    defaults included;
+  * `compile()` and `resolve` agree, as they did: a compiled message resolves
+    with the defaults its parser read;
+  * an entry of the bag that refuses to be read when the parser is created
+    is absent, as it was, an entry of the registry among them, and every
+    resolution still reports it as `unserializable-value`, with that call's
+    `id` and message, after the context's own refusals, once for the
+    registry however many of its entries refuse: the read is not made
+    again, but the report is; an `onReport` that refuses leaves the parser
+    reporting nowhere;
   * a modifier's `parserOptions` is still the bag the host passed, so what
-    it holds now may differ from what the parser resolves with;
+    it holds now may differ from what the parser resolves with, and
+    `parserOptions.modifierDefaults` is the host's object, not the parser's
+    copy;
   * `createParser` itself costs more with options set, by the reads a
-    resolution no longer makes and the copy of the registry, so a host that
-    creates a parser for each call gains nothing.
+    resolution no longer makes and the copies of the registry and of the
+    defaults: with defaults for two modifiers, about 1 µs more, and up to
+    about 2.5 µs with defaults for all six of the Intl level, so a parser
+    created for a single `resolve` pays about 1.35 to 1.5 times what it did,
+    and a host that creates a parser for each call gains nothing.
+    That is not the common flow: the usage the README gives creates a
+    parser once and resolves every message with it, and a second
+    placeholder the defaults configure repays the copy.
 
 * **A text longer than the parser holds no longer raises or ends the
   process.** `resolve` threw `RangeError: Invalid string length` where a

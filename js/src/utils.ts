@@ -743,12 +743,12 @@ const tableFor = (Constructor: object) => {
 // and a number by its own text, since JSON writes `NaN` and both infinities
 // as `null`. The joined key is never shorter than the parts measured here, so
 // a request past the bound is refused before it is joined.
-const spelled = (locale: unknown, options: Record<string, unknown>) => {
-  if (typeof locale !== 'string' || locale.length > SPELLED_PART) return undefined;
-
-  const parts: unknown[] = [locale];
-  let size = locale.length;
-
+//
+// The parts are pushed after those `parts` holds, `size` code units long.
+// Options a parser kept are spelled once for every locale, from none: their
+// key is the locale's spelling and theirs joined, the one the same request
+// composed for a call is spelled with.
+const spelledParts = (parts: unknown[], options: Record<string, unknown>, size: number) => {
   for (const name of Object.keys(options)) {
     const value = options[name];
 
@@ -763,9 +763,44 @@ const spelled = (locale: unknown, options: Record<string, unknown>) => {
     parts.push(name, value === null ? 'null' : typeof value, typeof value === 'number' ? text : value);
   }
 
-  const key = JSON.stringify(parts);
+  return parts;
+};
 
-  return key.length > SPELLED_KEY ? undefined : key;
+const isSpelledLocale = (locale: unknown): locale is string => typeof locale === 'string' && locale.length <= SPELLED_PART;
+
+const bounded = (key: string) => key.length > SPELLED_KEY ? undefined : key;
+
+const spelled = (locale: string, options: Record<string, unknown>) => {
+  const parts = spelledParts([locale], options, locale.length);
+
+  return parts && bounded(JSON.stringify(parts));
+};
+
+// What follows the locale in the key of kept options, `]` where there are none.
+const spelledOptions = (options: Record<string, unknown>) => {
+  const parts = spelledParts([], options, 0);
+
+  return parts && (parts.length ? `,${JSON.stringify(parts).slice(1)}` : ']');
+};
+
+// The formatter kept under `key`, or built and kept there. `shared` options
+// are another request's too, and the constructor is handed a copy of them.
+const keptFormatter = <T extends object>(Constructor: new (locale: any, options: any) => T, locale: unknown, options: Record<string, unknown>, key: string | undefined, shared: boolean): T => {
+  const table = key === undefined ? undefined : tableFor(Constructor);
+
+  if (key === undefined || table === undefined) return new Constructor(locale, shared ? mergeLayer(undefined, options) : options);
+
+  const kept = table.get(key);
+
+  if (kept) return kept as T;
+
+  const built = new Constructor(locale, shared ? mergeLayer(undefined, options) : options);
+
+  if (table.size >= FORMATTERS) table.delete(table.keys().next().value!);
+
+  table.set(key, built);
+
+  return built;
 };
 
 /**
@@ -780,23 +815,57 @@ const spelled = (locale: unknown, options: Record<string, unknown>) => {
  * reads nothing inherited and what it writes ends with the call.
  */
 export const formatter = <T extends object>(Constructor: new (locale: any, options: any) => T, locale: unknown, options: Record<string, unknown>, plain?: string): T => {
+  if (!isSpelledLocale(locale)) return keptFormatter(Constructor, locale, options, undefined, plain !== undefined);
+
   // A constant is spelled by its name, which no spelled request starts with.
-  const key = plain === undefined ? spelled(locale, options) : typeof locale === 'string' && locale.length <= SPELLED_PART ? `${plain}\u0000${locale}` : undefined;
-  const table = key === undefined ? undefined : tableFor(Constructor);
+  const key = plain === undefined ? spelled(locale, options) : `${plain}\u0000${locale}`;
 
-  if (key === undefined || table === undefined) return new Constructor(locale, plain === undefined ? options : mergeLayer(undefined, options));
+  return keptFormatter(Constructor, locale, options, key, plain !== undefined);
+};
 
-  const kept = table.get(key);
+// The request a modifier of the format builds from props the parser kept, and
+// its options' spelling: `null` where a property is one the host runs code to
+// read, or the request is too long to keep, and the request is then built for
+// every placeholder, as it is from props the parser did not keep.
+type Request = { options: Record<string, unknown> | undefined, spelling: string | null | undefined };
 
-  if (kept) return kept as T;
+const requests = new WeakMap<object, Request>();
 
-  const built = new Constructor(locale, plain === undefined ? options : mergeLayer(undefined, options));
+/** Marks props as the parser's own, which nothing writes to once they are kept. */
+export const keep = <T extends object>(props: T): T => {
+  requests.set(props, { options: undefined, spelling: undefined });
 
-  if (table.size >= FORMATTERS) table.delete(table.keys().next().value!);
+  return props;
+};
 
-  table.set(key, built);
+const isPrimitive = (props: object) => {
+  for (const name in props) {
+    const value = (props as Record<string, unknown>)[name];
 
-  return built;
+    if (value !== null && !SPELLED_TYPES.includes(typeof value)) return false;
+  }
+
+  return true;
+};
+
+/**
+ * The host formatter for the request `build` makes of a modifier's props.
+ * Props the parser kept make one request however many placeholders read
+ * them, so it is built and spelled once for them.
+ */
+export const requested = <T extends object>(Constructor: new (locale: any, options: any) => T, locale: unknown, props: object, build: (props: object) => Record<string, unknown>): T => {
+  const kept = requests.get(props);
+
+  if (kept === undefined) return formatter(Constructor, locale, build(props));
+
+  if (kept.spelling === undefined) {
+    kept.options = isPrimitive(props) ? build(props) : undefined;
+    kept.spelling = (kept.options && spelledOptions(kept.options)) ?? null;
+  }
+
+  if (kept.spelling === null) return formatter(Constructor, locale, build(props));
+
+  return keptFormatter(Constructor, locale, kept.options!, isSpelledLocale(locale) ? bounded(`[${JSON.stringify(locale)}${kept.spelling}`) : undefined, true);
 };
 
 /**
