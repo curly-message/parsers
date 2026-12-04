@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.0.2 (Unreleased)
+## 1.0.2
 
 - A host modifier is handed nil `Input.Props`, and `date` asks
   `Intl.DateTimeFormat` with a nil map of options, wherever no layer holds a
