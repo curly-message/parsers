@@ -151,6 +151,22 @@ fn formatting(message: &'static str, payload: Object, props: Object) -> Box<dyn 
     })
 }
 
+// One iteration of a time row: resolving `message` over `payload` in `en`,
+// through `IcuIntl`, with the modifier defaults a parser is built with
+// configuring `number`, `currency` and `plural`.
+fn defaulted(message: &'static str, payload: Object) -> Box<dyn FnMut()> {
+    let parser = Parser::builder()
+        .intl(IcuIntl::new())
+        .modifier_defaults(
+            Object::new()
+                .with("number", Object::new().with("minimumFractionDigits", 2))
+                .with("currency", Object::new().with("currency", "EUR")),
+        )
+        .build();
+
+    resolving(parser, message.to_owned(), payload)
+}
+
 fn flat(count: usize) -> String {
     (0..count)
         .map(|index| format!("{{{{p{index}}}}}"))
@@ -673,6 +689,27 @@ const ROWS: &[Row] = &[
                     Object::new().with("number", Object::new().with("minimumFractionDigits", 2)),
                 )
             },
+        },
+    },
+    Row {
+        name: "resolve: a number through Intl with modifier defaults",
+        measure: Measure::Time {
+            batch: 10_000,
+            setup: || defaulted(NUMBER, catalogue_payload()),
+        },
+    },
+    Row {
+        name: "resolve: a plural with modifier defaults",
+        measure: Measure::Time {
+            batch: 10_000,
+            setup: || defaulted(PLURAL, single()),
+        },
+    },
+    Row {
+        name: "resolve: a currency with modifier defaults",
+        measure: Measure::Time {
+            batch: 1_000,
+            setup: || defaulted(CURRENCY, single()),
         },
     },
     Row {

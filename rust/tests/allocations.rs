@@ -14,7 +14,7 @@ use std::cell::Cell;
 
 use curly_message_parser::{
     Category, Context, Intl, MAX_SERIALIZED_LENGTH, ModifierError, ModifierInput, Object, Parser,
-    Refusal, Request, Value, cst,
+    ParserBuilder, Refusal, Request, Value, cst,
 };
 
 struct Counting;
@@ -585,5 +585,49 @@ fn what_a_parser_keeps_stays_within_its_budget() {
         stream(5_000..6_000);
 
         assert_eq!(LIVE.with(Cell::get) - before, kept);
+    });
+}
+
+// A parser reads its defaults as it is built only where it has an Intl
+// facility to read them for, whichever of the two it was handed first.
+#[test]
+fn a_parser_without_an_intl_facility_reads_nothing_of_its_defaults() {
+    alone(|| {
+        let defaults = || {
+            Object::new()
+                .with("number", Object::new().with("minimumFractionDigits", 1))
+                .with("currency", Object::new().with("currency", "US"))
+                .with("date", Object::new().with("timeZone", "UTC"))
+        };
+        let built = |builder: ParserBuilder| {
+            let (count, parser) = allocations(|| builder.build());
+
+            drop(parser);
+            count
+        };
+        let counts = || {
+            [
+                built(Parser::builder()),
+                built(Parser::builder().modifier_defaults(defaults())),
+                built(Parser::builder().intl(Fixed)),
+                built(Parser::builder().intl(Fixed).modifier_defaults(defaults())),
+                built(Parser::builder().modifier_defaults(defaults()).intl(Fixed)),
+            ]
+        };
+
+        // What the first build on the thread sets up once is not counted.
+        counts();
+
+        let [bare, defaults, intl, intl_first, defaults_first] = counts();
+
+        assert_eq!(defaults, bare);
+        assert_eq!(intl_first, defaults_first);
+        // The near miss: with a facility, the defaults are read, a currency
+        // refused among them.
+        assert_eq!(
+            intl_first > intl,
+            cfg!(feature = "intl"),
+            "{intl_first} {intl}"
+        );
     });
 }

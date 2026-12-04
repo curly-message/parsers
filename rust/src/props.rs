@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::fmt;
 
 #[cfg(feature = "intl")]
-use crate::ecma::DateDefaults;
+use crate::ecma::{Kept, Read};
 use crate::value::{Object, Value};
 
 /// The layers of section 11.2, bottom first: the parser's modifier defaults,
@@ -43,7 +43,7 @@ pub struct Props<'a> {
     set: [Option<Set<'a>>; 2],
     // What the parser read of its own defaults, where these are they alone.
     #[cfg(feature = "intl")]
-    date_defaults: Option<&'a DateDefaults>,
+    read: Option<&'a Read>,
 }
 
 #[derive(Clone, Copy)]
@@ -107,22 +107,25 @@ impl<'a> Props<'a> {
         self.layers.iter().all(Option::is_none)
     }
 
-    /// Where the props hold the bottom layer alone, which is the parser's
-    /// defaults where it has some for `date`, these take what it read of them.
+    /// How many layers lend the props properties.
     #[cfg(feature = "intl")]
-    pub(crate) fn of_date_defaults(&mut self, defaults: &'a DateDefaults) {
-        let [Some(_), None, ..] = self.layers else {
-            return;
-        };
+    pub(crate) fn depth(&self) -> usize {
+        self.layers.iter().flatten().count()
+    }
 
-        if self.set.iter().all(Option::is_none) {
-            self.date_defaults = Some(defaults);
+    /// Where the props hold as many layers as the parser's defaults alone
+    /// give them, no other layer lends them a property, since each adds to
+    /// those, and they take what the parser read of them.
+    #[cfg(feature = "intl")]
+    pub(crate) fn lend(&mut self, kept: &'a Kept) {
+        if self.depth() == kept.layers {
+            self.read = Some(&kept.read);
         }
     }
 
     #[cfg(feature = "intl")]
-    pub(crate) fn date_defaults(&self) -> Option<&'a DateDefaults> {
-        self.date_defaults
+    pub(crate) fn read(&self) -> Option<&'a Read> {
+        self.read
     }
 
     /// These props with a property set over every layer; `Undefined` takes

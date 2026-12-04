@@ -478,6 +478,11 @@ answers (section 13). In this crate it grows as follows:
   request it is handed: `minimumFractionDigits` written as text is converted
   again at every `number`, `currency` and `plural` placeholder, since
   `plural` reads `number`'s digits. Converting text grows with its length.
+  Props the parser's own `modifier_defaults` alone lend are the exception:
+  where those hold text, numbers, booleans and nothing under every name the
+  modifier reads, a parser with an Intl facility reads the options of
+  `number`, `currency`, `plural` and `date` from them once, as it is built,
+  and a placeholder no context or wrapper configures takes that reading.
 
 ## What a parser keeps
 

@@ -222,6 +222,68 @@ fn the_layers_compose_per_property_under_the_modifiers_name() {
     );
 }
 
+// A supplier is handed the same request, and finds the same properties in
+// it, where the parser's defaults configure a modifier as where the context's
+// props do, beneath a context's or a wrapper's props as beneath a wrapper's.
+#[test]
+fn a_supplier_reads_the_parsers_defaults_as_any_layer() {
+    let defaults = Object::new()
+        .with(
+            "number",
+            Object::new()
+                .with("minimumFractionDigits", 1)
+                .with("useGrouping", "min2"),
+        )
+        .with("currency", Object::new().with("currency", "EUR"))
+        .with("plural", Object::new().with("roundingMode", "floor"))
+        .with("date", Object::new().with("dateStyle", "short"));
+    let over = Object::new()
+        .with("number", Object::new().with("maximumFractionDigits", 0))
+        .with("date", Object::new().with("timeStyle", "short"));
+    let defaulted = Run::with(Answers::Text, |builder| {
+        builder.modifier_defaults(defaults.clone())
+    });
+    let run = Run::new(Answers::Text);
+    let message = "{{v:number}} {{v:currency}} {{v:plural; other:x}} {{v:date}}";
+    let bare = Object::new().with("v", 1);
+    let wrapped = |props: &Object| {
+        Object::new().with(
+            "v",
+            Object::new().with("value", 1).with("props", props.clone()),
+        )
+    };
+    let context = Context::new().locale("en");
+
+    for (with_defaults, layered) in [
+        (
+            context.payload(&bare),
+            context.payload(&bare).props(&defaults),
+        ),
+        (
+            context.payload(&bare).props(&over),
+            context.payload(&wrapped(&over)).props(&defaults),
+        ),
+        (
+            context.payload(&wrapped(&over)),
+            context.payload(&wrapped(&over)).props(&defaults),
+        ),
+    ] {
+        for _ in 0..2 {
+            assert_eq!(
+                defaulted.resolve(message, &with_defaults),
+                run.resolve(message, &layered)
+            );
+
+            let seen = defaulted.seen();
+
+            assert_eq!(seen.len(), 4);
+            assert_eq!(seen, run.seen());
+        }
+    }
+
+    assert_eq!(defaulted.reports(), run.reports());
+}
+
 #[test]
 fn currency_multiplies_by_its_ratio_and_pins_its_style() {
     let run = Run::new(Answers::Text);

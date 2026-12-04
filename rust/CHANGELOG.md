@@ -53,11 +53,15 @@
   itself, where no layer names a property, are read once for the process,
   as `number`'s are: with the reading of its number above, about a quarter
   less work for a plural.
-* **A parser reads its own `date` defaults once.** Where
-  `modifier_defaults` configures `date` with text, numbers and booleans,
-  the parser reads them as it is built, and a `date` no context or wrapper
-  configures takes that reading: about 30% less work for such a date. What
-  is read and reported does not change.
+* **A parser reads the Intl options of its own defaults once.** Where
+  `modifier_defaults` configures `number`, `currency`, `plural` or `date`
+  with text, numbers and booleans, a parser with an Intl facility reads the
+  options of each as it is built, and a placeholder of that modifier no
+  context or wrapper configures takes that reading: about a third fewer
+  instructions for such a number, plural or currency, and about 30% less
+  work for a date. What is read and reported does not change, a refusal
+  included, and defaults holding an array, an object or a host value are
+  read for each placeholder as before.
 * **A walk allocates no stack of its own.** A span the walk renders no
   option or default in allocates no frames, and one that does renders them
   on the stack the last walk on its thread gave back, which each thread

@@ -11,7 +11,7 @@ use crate::convert::display;
 use crate::intl::Refusal;
 use crate::number::{to_js_string, to_number_value};
 use crate::props::Props;
-use crate::value::{Object, Value};
+use crate::value::Value;
 
 fn range_error(property: &str) -> Refusal {
     Refusal::new(format!("`{property}` is out of range"))
@@ -362,6 +362,10 @@ fn numbering_system(options: &Props<'_>) -> Result<Option<String>, Refusal> {
 /// whatever the options say, so its default digits are read as two, which is
 /// what bounds a stated minimum or maximum for most currencies.
 pub(crate) fn number_options(options: &Props<'_>) -> Result<NumberOptions, Refusal> {
+    if let Some(Read::Number(read)) = options.read() {
+        return kept(read);
+    }
+
     // What `number` reads where no layer names a property: the two fraction
     // digits it sets itself, and nothing else.
     static BARE: OnceLock<NumberOptions> = OnceLock::new();
@@ -383,7 +387,7 @@ pub(crate) fn number_options(options: &Props<'_>) -> Result<NumberOptions, Refus
     read_number_options(options)
 }
 
-fn read_number_options(options: &Props<'_>) -> Result<NumberOptions, Refusal> {
+pub(crate) fn read_number_options(options: &Props<'_>) -> Result<NumberOptions, Refusal> {
     choice(options, "localeMatcher", &LOCALE_MATCHERS, "best fit")?;
 
     let numbering_system = numbering_system(options)?;
@@ -627,23 +631,22 @@ pub(crate) fn offset(text: &str) -> Option<i32> {
         .checked_mul(sign)
 }
 
-/// What a parser's own defaults configure `date` with, read as the parser
-/// is built. It is read only from defaults whose values are text, numbers,
-/// booleans and nothing, whose reading runs no host code and reads the same
-/// every time.
+/// What a parser read, as it was built, of the props its own defaults alone
+/// configure a modifier with, and how many layers those props hold: props
+/// of the modifier that hold as many hold those alone, since the defaults
+/// are the bottom layer.
 #[derive(Debug)]
-pub(crate) struct DateDefaults(Result<DateOptions, Refusal>);
+pub(crate) struct Kept {
+    pub(crate) layers: usize,
+    pub(crate) read: Read,
+}
 
-impl DateDefaults {
-    /// Where the defaults configure `date` with such an object.
-    pub(crate) fn of(defaults: Option<&Object>) -> Option<Self> {
-        let date = defaults?.get("date")?.as_object()?;
-
-        date.entries()
-            .iter()
-            .all(|(_, value)| !matches!(value, Value::Array(_) | Value::Object(_) | Value::Host(_)))
-            .then(|| Self(read_date_options::<true>(&Props::from(date))))
-    }
+/// The options a modifier's props were read as, refusal included.
+#[derive(Debug)]
+pub(crate) enum Read {
+    Number(Result<NumberOptions, Refusal>),
+    Plural(Result<PluralOptions, Refusal>),
+    Date(Result<DateOptions, Refusal>),
 }
 
 /// CreateDateTimeFormat. No `timeZone` is UTC: there is no host zone to
@@ -661,22 +664,24 @@ pub(crate) fn date_options(options: &Props<'_>) -> Result<DateOptions, Refusal> 
         });
     }
 
-    if let Some(defaults) = options.date_defaults() {
-        return kept_date_options(defaults);
+    if let Some(Read::Date(read)) = options.read() {
+        return kept(read);
     }
 
     read_date_options::<false>(options)
 }
 
 #[inline(never)]
-fn kept_date_options(defaults: &DateDefaults) -> Result<DateOptions, Refusal> {
-    defaults.0.clone()
+fn kept<T: Clone>(read: &Result<T, Refusal>) -> Result<T, Refusal> {
+    read.clone()
 }
 
 // One instance for a request and one for a parser's defaults, each with its
 // one caller: a request's reading is compiled into it as one with no
 // defaults kept would be.
-fn read_date_options<const DEFAULTS: bool>(options: &Props<'_>) -> Result<DateOptions, Refusal> {
+pub(crate) fn read_date_options<const DEFAULTS: bool>(
+    options: &Props<'_>,
+) -> Result<DateOptions, Refusal> {
     choice(options, "localeMatcher", &LOCALE_MATCHERS, "best fit")?;
 
     let calendar = match string(options, "calendar")? {
@@ -770,6 +775,10 @@ pub(crate) struct PluralOptions {
 
 /// InitializePluralRules.
 pub(crate) fn plural_options(options: &Props<'_>) -> Result<PluralOptions, Refusal> {
+    if let Some(Read::Plural(read)) = options.read() {
+        return kept(read);
+    }
+
     // What `plural` reads where no layer names a property: the cardinal type
     // and the two fraction digits it sets itself, and nothing else.
     static BARE: OnceLock<PluralOptions> = OnceLock::new();
@@ -792,7 +801,7 @@ pub(crate) fn plural_options(options: &Props<'_>) -> Result<PluralOptions, Refus
     read_plural_options(options)
 }
 
-fn read_plural_options(options: &Props<'_>) -> Result<PluralOptions, Refusal> {
+pub(crate) fn read_plural_options(options: &Props<'_>) -> Result<PluralOptions, Refusal> {
     choice(options, "localeMatcher", &LOCALE_MATCHERS, "best fit")?;
 
     let ordinal = choice(options, "type", &["cardinal", "ordinal"], "cardinal")? == "ordinal";

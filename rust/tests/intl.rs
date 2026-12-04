@@ -13,6 +13,7 @@
 
 use std::fmt;
 use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use curly_message_parser::{
@@ -454,6 +455,169 @@ fn a_dates_options_from_the_parsers_defaults_read_as_from_any_layer() {
         }
 
         assert_eq!(*reports.lock().unwrap(), *expected.lock().unwrap());
+    }
+}
+
+// A parser reads the options its defaults give `number`, `currency` and
+// `plural` as it is built: a placeholder those alone configure formats, and
+// reports, as one given the same options through the context's props, refused
+// or not, and props a context or a wrapper lays over them, `number`'s under a
+// plural among them, are read as before.
+#[test]
+fn the_options_of_the_parsers_defaults_read_as_from_any_layer() {
+    let payload = Object::new().with("n", 1).with("x", 1234.5678).with(
+        "w",
+        Object::new().with("value", 1).with(
+            "props",
+            Object::new().with("number", Object::new().with("maximumFractionDigits", 0)),
+        ),
+    );
+    let message = "{{n:number}} {{x:number}} {{n:currency}} {{x:currency}} \
+                   {{n:plural; one:one; other:other}} {{x:plural; one:one; other:other}} \
+                   {{w:number}} {{w:plural; one:one; other:other}}";
+    let defaults = [
+        Object::new().with("number", Object::new().with("minimumFractionDigits", 1)),
+        Object::new()
+            .with(
+                "number",
+                Object::new()
+                    .with("style", "percent")
+                    .with("maximumFractionDigits", "1")
+                    .with("useGrouping", false)
+                    .with("signDisplay", Value::Undefined),
+            )
+            .with("currency", Object::new().with("currency", "usd")),
+        Object::new().with(
+            "currency",
+            Object::new()
+                .with("currency", "EUR")
+                .with("currencyDisplay", "name")
+                .with("style", "decimal"),
+        ),
+        Object::new()
+            .with("number", Object::new().with("maximumFractionDigits", 0))
+            .with(
+                "plural",
+                Object::new()
+                    .with("type", "ordinal")
+                    .with("minimumFractionDigits", 2),
+            ),
+        Object::new().with("plural", Object::new().with("roundingMode", "floor")),
+        Object::new().with("number", Object::new().with("style", "huge")),
+        Object::new().with("currency", Object::new()),
+        Object::new().with("plural", Object::new().with("maximumFractionDigits", -1)),
+        Object::new().with(
+            "number",
+            Object::new().with("minimumFractionDigits", Object::new()),
+        ),
+        Object::new().with("number", Value::from(2)),
+    ];
+    let over = [
+        Object::new(),
+        Object::new().with("number", Object::new().with("minimumFractionDigits", 3)),
+        Object::new().with("number", Object::new()),
+        Object::new().with("currency", Object::new().with("currency", "CZK")),
+        Object::new().with("plural", Object::new().with("minimumFractionDigits", 1)),
+    ];
+
+    for defaults in defaults {
+        let reports: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+        let sink = Arc::clone(&reports);
+        let defaulted = Parser::builder()
+            .intl(IcuIntl::new())
+            .modifier_defaults(defaults.clone())
+            .on_report(move |report: &Report| sink.lock().unwrap().push(report.code.as_str()))
+            .build();
+        let (parser, expected) = recording();
+        let context = Context::new().payload(&payload).locale("en");
+
+        for _ in 0..2 {
+            // The defaults alone read as the same options the context's props
+            // hold.
+            assert_eq!(
+                defaulted.resolve(message, &context),
+                parser.resolve(message, &context.props(&defaults)),
+                "{defaults:?}"
+            );
+
+            // A layer over the defaults reads as the same layer over the
+            // context's props, which a wrapper's own props are.
+            for over in &over {
+                let message = "{{o:number}} {{o:currency}} {{o:plural; one:one; other:other}}";
+                let bare = Object::new().with("o", 1);
+                let wrapper = Object::new().with(
+                    "o",
+                    Object::new().with("value", 1).with("props", over.clone()),
+                );
+                let layered =
+                    || parser.resolve(message, &context.payload(&wrapper).props(&defaults));
+
+                assert_eq!(
+                    defaulted.resolve(message, &context.payload(&bare).props(over)),
+                    layered(),
+                    "{defaults:?} {over:?}"
+                );
+                assert_eq!(
+                    defaulted.resolve(message, &context.payload(&wrapper)),
+                    layered(),
+                    "{defaults:?} {over:?}"
+                );
+            }
+        }
+
+        assert_eq!(*reports.lock().unwrap(), *expected.lock().unwrap());
+    }
+}
+
+// A host's value in the parser's defaults is read for each placeholder, as
+// one the context's props hold: the parser reads nothing of it as it is
+// built.
+#[test]
+fn a_host_value_in_the_parsers_defaults_is_read_for_each_placeholder() {
+    let message = "{{n:number}} {{n:currency}} {{n:plural; one:one; other:other}}";
+    let payload = Object::new().with("n", 1);
+    let context = Context::new().payload(&payload).locale("en");
+    let calls = |through_defaults: bool| {
+        let count = Arc::new(AtomicUsize::new(0));
+        let digits = Value::host(Counted(Arc::clone(&count)));
+        let defaults = Object::new()
+            .with(
+                "number",
+                Object::new().with("minimumFractionDigits", digits.clone()),
+            )
+            .with(
+                "currency",
+                Object::new()
+                    .with("currency", "EUR")
+                    .with("currencyDisplay", digits),
+            );
+        let builder = Parser::builder().intl(IcuIntl::new());
+        let (parser, props) = if through_defaults {
+            (builder.modifier_defaults(defaults).build(), Object::new())
+        } else {
+            (builder.build(), defaults)
+        };
+        let resolved = [
+            parser.resolve(message, &context.props(&props)),
+            parser.resolve(message, &context.props(&props)),
+        ];
+
+        (resolved, count.load(Ordering::Relaxed))
+    };
+    let (resolved, count) = calls(true);
+
+    assert_eq!((resolved.clone(), count), calls(false));
+    assert!(count >= 4, "{count}");
+    assert_eq!(resolved[0], resolved[1]);
+}
+
+// A host value that counts how often it is asked to describe itself.
+struct Counted(Arc<AtomicUsize>);
+
+impl fmt::Display for Counted {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        formatter.write_str("1")
     }
 }
 
