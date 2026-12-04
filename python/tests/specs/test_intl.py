@@ -1785,3 +1785,78 @@ def test_props_refused_under_number_and_under_plural_are_one_input_reported_once
         "{{n:plural; one:ONE; other:OTHER;}}", {"n": 1}, props=props, locale="en"
     )
     assert (output, codes(reports)) == ("ONE", ["unserializable-value"])
+
+
+def test_the_parser_s_defaults_are_read_when_it_is_created() -> None:
+    defaults: dict[str, Any] = {"number": {"maximumFractionDigits": 0}}
+    parser = create_parser(modifier_defaults=defaults)
+    assert parser.resolve("{{n:number}}", {"n": 1.25}, locale="en") == "1"
+    # plural shows the digits number's defaults name: 1.25 shows as 1, one.
+    assert parser.resolve("{{n:plural; one:A; other:B}}", {"n": 1.25}, locale="en") == "A"
+    defaults["number"]["maximumFractionDigits"] = 3
+    assert parser.resolve("{{n:number}}", {"n": 1.25}, locale="en") == "1"
+    assert parser.resolve("{{n:plural; one:A; other:B}}", {"n": 1.25}, locale="en") == "A"
+    # Near miss: a parser created over the table as it now stands reads it so.
+    fresh = create_parser(modifier_defaults=defaults)
+    assert fresh.resolve("{{n:number}}", {"n": 1.25}, locale="en") == "1.25"
+    assert fresh.resolve("{{n:plural; one:A; other:B}}", {"n": 1.25}, locale="en") == "B"
+
+
+def test_digits_the_defaults_refused_are_reported_by_each_plural_on_every_call() -> None:
+    compared: list[str] = []
+
+    class Colliding(str):
+        __slots__ = ()
+
+        def __hash__(self) -> int:
+            return hash(str(self))
+
+        def __eq__(self, other: object) -> bool:
+            compared.append(str(self))
+            raise RuntimeError("compared")
+
+    reports: list[Report] = []
+    defaults: Any = {Colliding("number"): {"maximumFractionDigits": 0}}
+    parser = create_parser(modifier_defaults=defaults, on_report=reports.append)
+    asked = len(compared)
+    assert asked
+    message = "{{n:plural; one:ONE; other:OTHER;}} {{n:plural; one:ONE; other:OTHER;}}"
+    for _ in range(2):
+        reports.clear()
+        assert parser.resolve(message, {"n": 1}, locale="en") == "ONE ONE"
+        assert codes(reports) == ["unserializable-value"] * 2
+    assert len(compared) == asked
+    # Near miss: the format's ordinal reads no digit under number.
+    reports.clear()
+    assert parser.resolve("{{n:ordinal; one:A; other:B}}", {"n": 1}, locale="en") == "A"
+    assert reports == []
+
+
+@pytest.mark.parametrize(
+    ("value", "props", "made"),
+    [
+        ("x" * 65, None, 1),
+        (type("Text", (str,), {})("x"), None, 3),
+        ("x" * 65, {}, 3),
+    ],
+)
+def test_a_request_over_the_parser_s_plain_defaults_is_read_once_for_the_parser(
+    value: object, props: dict[str, Any] | None, made: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A value the process keeps no request for (a long text), or one no
+    # plain type is exactly (a subclass of str), keeps the request to the
+    # parser, or to each resolution; so do call props, even empty ones.
+    intl = importlib.import_module("curly_message_parser._intl")
+    asked: list[object] = []
+    request = intl._request
+
+    def spy(spec: Callable[..., object], options: dict[str, object]) -> object:
+        asked.append(spec)
+        return request(spec, options)
+
+    monkeypatch.setattr(intl, "_request", spy)
+    intl._kept.cache_clear()
+    parser = create_parser(modifier_defaults={"number": {"minimumFractionDigits": 1, "pad": value}})
+    outputs = [parser.resolve("{{v:number}}", {"v": 2}, props=props, locale="en") for _ in range(3)]
+    assert outputs == ["2.0"] * 3
+    assert len(asked) == made

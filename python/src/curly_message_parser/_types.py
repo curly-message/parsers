@@ -317,12 +317,13 @@ class ModifierInput:
     ``value`` is text. ``options`` are the placeholder's options in source
     order, duplicates kept and the inline default left out. ``props`` is what
     the layers configure under the modifier's own name, composed per property:
-    the parser's ``modifier_defaults``, then the call's ``props``, then the
-    wrapper's own (section 11.3). It is read-only, and one mapping answers
-    every placeholder of a resolution that names the modifier over the same
-    layers: a modifier that writes to it raises, and so fails. A resolution
-    reads each layer once for each modifier name and wrapper, so a layer
-    changed while it runs is read as it was.
+    the parser's ``modifier_defaults``, as it read them when it was created,
+    then the call's ``props``, then the wrapper's own (section 11.3). It is
+    read-only, and one mapping, made for the resolution, answers every
+    placeholder of it that names the modifier over the same layers: a
+    modifier that writes to it raises, and so fails. A resolution reads each
+    other layer once for each modifier name and wrapper, so a layer changed
+    while it runs is read as it was.
     ``locale`` is exactly what the caller passed, ``None`` where it passed
     none. ``default`` walks the fallback chain (section 10) where it is first
     read, so a modifier that answers without it leaves the chain unread. An
@@ -453,8 +454,8 @@ class Parser(Protocol):
         out in; either way the placeholder that called the code takes its
         fallback chain where the code lets it pass.
 
-        ``props`` configures modifiers by name, over the parser's
-        ``modifier_defaults`` and under a wrapper's own props. ``locale``
+        ``props`` configures modifiers by name, over the ``modifier_defaults``
+        the parser read when it was created and under a wrapper's own props. ``locale``
         reaches every modifier exactly as passed; ``None`` or ``UNDEFINED``
         is no locale, and ``""`` is one supplied empty. ``message_id`` is
         read by no step, and every report carries it.

@@ -112,11 +112,13 @@ parser.resolve("{{name:upper}}", {"name": "ada"})
 A modifier receives a `ModifierInput`: `value` (text), `options` (the
 placeholder's `Option`s in source order, each with a `key` and a `value`),
 `props` (a read-only `Mapping` composed from `modifier_defaults`, the call's
-`props` and the wrapper's own, in that order, property by property; a
-resolution reads each layer once for each modifier name and wrapper, so a
-layer changed while it runs is read as it was, and every placeholder naming
-the modifier over the same layers is handed the same object, which a modifier
-that writes to it fails on as on any raise), `locale`
+`props` and the wrapper's own, in that order, property by property; the
+defaults are what the parser read when it was created, and a resolution
+reads each other layer once for each modifier name and wrapper, so a layer
+changed while it runs is read as it was, and every placeholder of that
+resolution naming the modifier over the same layers is handed the same
+object, made for that resolution, which a modifier that writes to it fails
+on as on any raise), `locale`
 (exactly what the caller passed) and `default` (the placeholder's fallback,
 computed where it is first read). A `ModifierInput` the modifier keeps
 answers, after the resolution returned, what the resolution read of it: a
@@ -144,6 +146,31 @@ parser.resolve("{{who:name}}", {"who": "Ada Lovelace"})
 parser.resolve("{{who:name}}", {"who": "Ada Lovelace"}, props={"name": {"short": False}})
 # -> 'Ada Lovelace'
 ```
+
+`create_parser` reads both tables when it is called, by their own entries,
+and never again: every entry of `custom_modifiers`, and of
+`modifier_defaults`, by name, the entry under each name a modifier answers
+to (the twelve the format defines and each one registered) with every
+property it holds, and, where `plural` is the format's own, the digit
+properties under `number`, one by one. A table narrower than those names,
+whose every key is a plain `str` or one no name equals, is walked through
+`dict`'s own storage, which runs no host code; any other is looked up by
+those names. Either way a name no modifier answers to is never read. A modifier
+registered, or a default assigned, replaced or deleted, in either table after
+`create_parser` returned reaches no resolution: a parser configured otherwise
+is a new parser. A lookup in the defaults that raises, which only a stored key
+whose hash collides with the name looked up can make, runs then, once,
+whether or not a message reads that name; the entry is absent for the
+parser's life, and each placeholder that reads its name reports
+`unserializable-value` on every call. A copy of a parser, or one unpickled,
+holds what it read.
+
+What is read is the entries and their properties, not the values the
+properties hold: a value is the host's object, read as it stands when a
+resolution reads it, so a list a default holds and the host later changes in
+place is read changed. A parser holds its own copy of every entry it read,
+and of the registry, for its life: the price of reading neither table again,
+bounded by what the host configured under the names a modifier answers to.
 
 ### Reports
 
@@ -264,7 +291,12 @@ before it answers (section 13). Here is what that work grows with:
   by stripping the format's whitespace and reading the rest as a number. So
   the cost grows with the length of each key, once per option and
   placeholder.
-- **Props** are composed once per resolution for each modifier name. A
+- **Props** are composed once per resolution for each modifier name, over
+  the defaults the parser read when it was created. Where the call passes
+  no `props`, what the defaults alone compose for a modifier the format
+  defines, and the request read off it, are kept by the parser, where every
+  value is exactly a `str`, `int`, `float`, `bool` or `None`: a later
+  resolution composes and reads none of it. A
   wrapper whose props configure that name composes once more, with its own
   entries laid over that composition rather than copied. The Intl
   modifiers read their request off a composition once, and convert each

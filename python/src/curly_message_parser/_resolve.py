@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import contextlib
+import operator
 from collections import ChainMap
 from collections.abc import Callable, Mapping
 from functools import partial
+from itertools import repeat
 from types import FrameType, MappingProxyType
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from . import _utils
 from ._convert import Conversions, WrapperParts, Wrappers, text, wrapper_parts
 from ._kept import Kept, Known
-from ._modifiers import CORE, SELECTIONS, ModifierFailure, builtin
+from ._modifiers import CORE, INTL, SELECTIONS, ModifierFailure, builtin
 from ._reads import THREAD, Asked, Job, Now, Text, drive
 from ._reads import text as joined
 from ._types import (
@@ -132,6 +134,174 @@ identity stays its own; then the composition as one ``dict``, and the entries
 and the digits it is made of; and what the format's modifiers read off that
 mapping, filled as they read it."""
 
+_Slice = tuple[dict[str, object], bool]
+"""What the defaults held under a name: its properties, and whether a lookup refused."""
+
+
+def _plain(value: object) -> bool:
+    """Whether a value is read without running host code: exactly a ``str``,
+    ``int``, ``float`` or ``bool``, or ``None``. Types are compared by
+    identity, since hashing one runs its metaclass's ``__hash__``."""
+    kind = type(value)
+    return kind is str or kind is int or kind is float or kind is bool or value is None
+
+
+def _slice(defaults: object, name: str) -> _Slice | None:
+    try:
+        entry = own_value(defaults, name)
+    except UNFINISHED:
+        raise
+    except Exception:
+        return {}, True
+    return _entries(entry)
+
+
+def _entries(entry: object) -> _Slice | None:
+    entries = {prop: value for prop, value in own_items(entry) if value is not UNDEFINED}
+    return (entries, False) if entries else None
+
+
+def _digits(entry: object) -> _Slice:
+    digits: dict[str, object] = {}
+    refused = False
+    # An entry that is no dict holds no digit (`own_value`).
+    for prop in SHOWN_DIGITS if issubclass(type(entry), dict) else ():
+        try:
+            value = own_value(entry, prop)
+        except UNFINISHED:
+            raise
+        except Exception:
+            refused = True
+            continue
+        if value is not MISSING and value is not UNDEFINED:
+            digits[prop] = value
+    return digits, refused
+
+
+def _inert(key: object) -> bool:
+    """Whether a stored key is one no name equals, compared without host code:
+    exactly an ``int``, ``float`` or ``bool``, or ``None``, by identity."""
+    kind = type(key)
+    return kind is int or kind is float or kind is bool or key is None
+
+
+def _named(defaults: dict[object, object]) -> list[tuple[str, object]] | None:
+    """The table's entries by name, where no lookup of a name could run host code.
+
+    A key of exactly ``str`` is found by a name equal to it and by nothing
+    else, and a key ``_inert`` holds by no name. Any other key
+    could answer a lookup through its own ``__hash__`` and ``__eq__``, so the
+    table is then read by name (``None``).
+    """
+    named: list[tuple[str, object]] = []
+    for key, entry in dict.items(defaults):
+        if type(key) is str:
+            named.append((key, entry))
+        elif not _inert(key):
+            return None
+    return named
+
+
+_NO_DIGITS: Final[_Slice] = ({}, False)
+
+
+class _Defaults:
+    """What ``modifier_defaults`` held when the parser was created, read by name.
+
+    Under each name a modifier answers to, the format's and each one the host
+    registered, the entry and every property it holds; and, where ``plural``
+    is the format's own, the digit properties under ``number``, name by name
+    (section 11.5). A name no modifier answers to is never read. Where every
+    stored key is a plain ``str`` or a key no name equals, the table's own
+    storage is walked, which runs no host code, when it holds fewer entries
+    than there are names to look up; otherwise each name is looked up. A
+    lookup that raised is recorded where it was made, and reported by each
+    placeholder that reads that name. What fails to answer rather than
+    answering, the interpreter's stack or memory running out, is not recorded
+    for the parser's life: it leaves ``create_parser``.
+    """
+
+    __slots__ = ("digits", "slices")
+
+    def __init__(self, defaults: dict[object, object], registry: Mapping[str, object]) -> None:
+        self.slices: dict[str, _Slice] = {}
+        self.digits = _NO_DIGITS
+        named = (
+            _named(defaults)
+            if dict.__len__(defaults) < len(CORE) + len(INTL) + len(registry)
+            else None
+        )
+        if named is not None:
+            number: object = MISSING
+            for name, entry in named:
+                if name in CORE or name in INTL or name in registry:
+                    found = _entries(entry)
+                    if found is not None:
+                        self.slices[name] = found
+                    if name == "number":
+                        number = entry
+            if "plural" not in registry:
+                self.digits = _digits(number)
+            return
+        for name in dict.fromkeys((*CORE, *INTL, *registry)):
+            found = _slice(defaults, name)
+            if found is not None:
+                self.slices[name] = found
+        if "plural" in registry:
+            return
+        try:
+            entry = own_value(defaults, "number")
+        except UNFINISHED:
+            raise
+        except Exception:
+            self.digits = {}, True
+            return
+        self.digits = _digits(entry)
+
+    @classmethod
+    def held(cls, slices: dict[str, _Slice], digits: _Slice) -> _Defaults:
+        """The defaults a parser read, as its pickle holds them."""
+        if not slices and not digits[0] and not digits[1]:
+            return _NO_DEFAULTS
+        held = cls.__new__(cls)
+        held.slices = slices
+        held.digits = digits
+        return held
+
+
+_NO_MODIFIERS: Final[dict[str, Modifier]] = {}
+"""The registry of a parser created with none, shared by every such parser and never written."""
+
+
+def _registry(custom_modifiers: object) -> dict[str, Modifier]:
+    if not issubclass(type(custom_modifiers), dict):
+        return _NO_MODIFIERS
+    table = cast("dict[object, object]", custom_modifiers)
+    if not dict.__len__(table):
+        return _NO_MODIFIERS
+    # Where every key is a plain `str` and every entry can be called, the
+    # storage is copied whole; a subclass's through its items, since
+    # `dict.copy` of one that overrides `__iter__` reads it through `keys`
+    # and `__getitem__`.
+    if all(map(operator.is_, map(type, dict.keys(table)), repeat(str))) and all(
+        map(callable, dict.values(table))
+    ):
+        copied = dict.copy(table) if type(table) is dict else dict(dict.items(table))
+        return cast("dict[str, Modifier]", copied)
+    return {name: entry for name, entry in own_items(table) if callable(entry)}
+
+
+_NO_DEFAULTS: Final = _Defaults({}, {})
+"""What a parser created with no defaults holds: nothing, shared by every such parser."""
+
+
+def _defaults(modifier_defaults: object, registry: Mapping[str, object]) -> _Defaults:
+    # A parser given no defaults, or an empty table, reads nothing for them.
+    if not issubclass(type(modifier_defaults), dict):
+        return _NO_DEFAULTS
+    table = cast("dict[object, object]", modifier_defaults)
+    return _Defaults(table, registry) if dict.__len__(table) else _NO_DEFAULTS
+
 
 class _Chain:
     """What a placeholder's fallback chain reads, kept for where the chain is walked."""
@@ -181,6 +351,7 @@ class _Walk:
         "recognize",
         "registry",
         "scan",
+        "shared",
         "source",
         "wrappers",
     )
@@ -200,7 +371,8 @@ class _Walk:
         on_report: Callable[[Report], object] | None,
         recognize: bool,
         registry: dict[str, Modifier],
-        defaults: object,
+        defaults: _Defaults,
+        shared: dict[tuple[str, bool], _Composed] | None,
         conversions: Conversions,
         beneath: bool,
         parsed: dict[int, _utils.Parsed],
@@ -215,6 +387,9 @@ class _Walk:
         self.locale = locale
         self.registry = registry
         self.defaults = defaults
+        # What the parser keeps of the defaults composed alone, where the
+        # call passes no props.
+        self.shared = shared
         self.message_id = message_id
         self.on_report = on_report
         self.recognize = recognize
@@ -296,16 +471,18 @@ class _Walk:
         only the properties they name, and a property holding ``UNDEFINED``
         names nothing.
 
-        A layer's entries are enumerated once for each name a resolution's
-        placeholders ask under, and every later placeholder that names the
-        same modifier over the same layers is handed that one read-only
-        mapping, so a wide layer costs its width once and not once per
-        placeholder. What a wrapper's props add is laid over the composition
-        beneath them rather than copied with it, so wrappers that each
-        configure a modifier cost what they hold, not that many times what the
-        defaults and the call's props hold. The layers are one input (11.2), so
-        a placeholder whose lookups failed is reported once, however many of
-        them failed, and again at each placeholder.
+        The defaults are what the parser read when it was created. The call's
+        props are enumerated once for each name a resolution's placeholders
+        ask under, and every later placeholder that names the same modifier
+        over the same layers is handed that one read-only mapping, so a wide
+        layer costs its width once and not once per placeholder. What a
+        wrapper's props add is laid over the composition beneath them rather
+        than copied with it, so wrappers that each configure a modifier cost
+        what they hold, not that many times what the defaults and the call's
+        props hold. The layers are one input (11.2), so a placeholder whose
+        lookups failed, or whose defaults refused when the parser read them,
+        is reported once, however many of them failed, and again at each
+        placeholder.
 
         ``shown_digits`` puts beneath that composition the digit properties
         the same layers compose under ``number``, read name by name, for the
@@ -317,62 +494,60 @@ class _Walk:
         off it, so a request they make of the same mapping is read once.
         """
         wrapped = MISSING if parts is None else parts[2]
-        key: tuple[object, ...] = (
-            (name, shown_digits) if wrapped is MISSING else (name, shown_digits, id(wrapped))
-        )
-        known = self.composed.get(key)
-        if known is None:
-            known = self.composed[key] = self._compose(name, wrapped, shown_digits)
+        plain = name, shown_digits
+        if wrapped is MISSING:
+            known = self.composed.get(plain)
+            if known is None:
+                known = self.composed[plain] = self._plain(name, shown_digits)
+        else:
+            key = name, shown_digits, id(wrapped)
+            known = self.composed.get(key)
+            if known is None:
+                beneath = self.composed.get(plain)
+                if beneath is None:
+                    beneath = self.composed[plain] = self._plain(name, shown_digits)
+                known = self.composed[key] = self._wrapped(wrapped, beneath, name, shown_digits)
         # A lookup runs host code where a stored key collides with the name,
         # and an entry that refuses to be read is no entry, but a reported one.
         if known[1]:
             self.report("unserializable-value", open_, close)
         return known[0], known[6]
 
-    def _compose(self, name: str, wrapped: object, shown_digits: bool) -> _Composed:
-        if wrapped is MISSING:
-            layers: tuple[object, ...] = (self.defaults, self.props)
-            failures = 0
-        else:
-            found = self.composed.get((name, shown_digits))
-            if found is None:
-                found = self.composed[name, shown_digits] = self._compose(
-                    name, MISSING, shown_digits
-                )
-            beneath = found
-            layers = (wrapped,)
-            failures = beneath[1]
+    def _plain(self, name: str, shown_digits: bool) -> _Composed:
+        # A modifier of the format over the defaults alone is handed what the
+        # parser composed for it, with the requests read off it, where reading
+        # its values runs no host code; a host's is handed its own.
+        shared = None if name in self.registry else self.shared
+        if shared is not None:
+            known = shared.get((name, shown_digits))
+            if known is not None:
+                return known
+        found = self.defaults.slices.get(name)
+        failures = 0
+        entries: dict[str, object] = {}
+        if found is not None:
+            entries.update(found[0])
+            failures += found[1]
+        digits: dict[str, object] = {}
+        if shown_digits:
+            digits.update(self.defaults.digits[0])
+            failures += self.defaults.digits[1]
+        if self.props is not None:
+            failures += self._layer(self.props, name, shown_digits, digits, entries)
+        # Every digit lies beneath every entry, in whichever layer either was
+        # named.
+        flat = {**digits, **entries} if digits else entries
+        composed: _Composed = MappingProxyType(flat), failures, None, flat, entries, digits, {}
+        if shared is not None and all(map(_plain, flat.values())):
+            shared[name, shown_digits] = composed
+        return composed
+
+    def _wrapped(
+        self, wrapped: object, beneath: _Composed, name: str, shown_digits: bool
+    ) -> _Composed:
         digits: dict[str, object] = {}
         entries: dict[str, object] = {}
-        for layer in layers:
-            if shown_digits:
-                try:
-                    entry = own_value(layer, "number")
-                except Exception:
-                    failures += 1
-                else:
-                    # An entry that is no dict holds no digit (`own_value`).
-                    for prop in SHOWN_DIGITS if issubclass(type(entry), dict) else ():
-                        try:
-                            value = own_value(entry, prop)
-                        except Exception:
-                            failures += 1
-                            continue
-                        if value is not MISSING and value is not UNDEFINED:
-                            digits[prop] = value
-            try:
-                entry = own_value(layer, name)
-            except Exception:
-                failures += 1
-                continue
-            for prop, value in own_items(entry):
-                if value is not UNDEFINED:
-                    entries[prop] = value
-        if wrapped is MISSING:
-            # Every digit lies beneath every entry, in whichever layer either
-            # was named.
-            flat = {**digits, **entries} if digits else entries
-            return MappingProxyType(flat), failures, None, flat, entries, digits, {}
+        failures = beneath[1] + self._layer(wrapped, name, shown_digits, digits, entries)
         if not digits and not entries:
             return beneath[0], failures, wrapped, beneath[3], entries, digits, beneath[6]
         # The composition beneath is shared by every wrapper, so this one's
@@ -380,6 +555,40 @@ class _Walk:
         over = ChainMap(entries, beneath[4], digits, beneath[5]) if digits else None
         view = ChainMap(entries, beneath[3]) if over is None else over
         return MappingProxyType(view), failures, wrapped, entries, entries, digits, {}
+
+    @staticmethod
+    def _layer(
+        layer: object,
+        name: str,
+        shown_digits: bool,
+        digits: dict[str, object],
+        entries: dict[str, object],
+    ) -> int:
+        """Lay what one layer holds under a name over ``entries``; how many lookups failed."""
+        failures = 0
+        if shown_digits:
+            try:
+                entry = own_value(layer, "number")
+            except Exception:
+                failures += 1
+            else:
+                # An entry that is no dict holds no digit (`own_value`).
+                for prop in SHOWN_DIGITS if issubclass(type(entry), dict) else ():
+                    try:
+                        value = own_value(entry, prop)
+                    except Exception:
+                        failures += 1
+                        continue
+                    if value is not MISSING and value is not UNDEFINED:
+                        digits[prop] = value
+        try:
+            entry = own_value(layer, name)
+        except Exception:
+            return failures + 1
+        for prop, value in own_items(entry):
+            if value is not UNDEFINED:
+                entries[prop] = value
+        return failures
 
     def _head(self, open_: int, close: int, depth: int) -> _Result:
         """Resolve a placeholder as far as it can without rendering nested text.
@@ -627,12 +836,12 @@ class _Walk:
 
 _NOTHING_PARSED: Final[dict[int, _utils.Parsed]] = {}
 
-_CONFIGURATION: Final = ("_custom_modifiers", "_modifier_defaults", "_on_report", "_recognize")
+_CONFIGURATION: Final = ("_registry", "_defaults", "_on_report", "_recognize")
 """What a parser is made of, and a copy of it or its pickle holds."""
 
 
 class _Parser:
-    __slots__ = ("_custom_modifiers", "_kept", "_modifier_defaults", "_on_report", "_recognize")
+    __slots__ = ("_defaults", "_kept", "_on_report", "_recognize", "_registry", "_shared")
 
     def __init__(
         self,
@@ -642,11 +851,7 @@ class _Parser:
         on_report: object,
         recognize_wrappers: object,
     ) -> None:
-        # The tables are the caller's and are read again for each resolution,
-        # for their own entries, so a table the host fills after creating the
-        # parser is the one the next resolution reads.
-        self._custom_modifiers = custom_modifiers
-        self._modifier_defaults = modifier_defaults
+        self._read(custom_modifiers, modifier_defaults)
         self._on_report: Callable[[Report], object] | None = (
             on_report if callable(on_report) else None
         )
@@ -655,21 +860,51 @@ class _Parser:
         # Made by the first message that holds an opening pair, so a parser
         # that resolves none pays for no table.
         self._kept: Kept | None = None
+        self._shared: dict[tuple[str, bool], _Composed] = {}
+
+    def _read(self, custom_modifiers: object, modifier_defaults: object) -> None:
+        # The tables are the caller's and are read here, for their own
+        # entries, and never again: what the host changes in them afterwards
+        # reaches no resolution. An entry that cannot be called is not one a
+        # message can name, and shadows nothing the format defines under its
+        # name; reading the registry runs no host code.
+        registry = _NO_MODIFIERS if custom_modifiers is None else _registry(custom_modifiers)
+        self._registry = registry
+        self._defaults = (
+            _NO_DEFAULTS if modifier_defaults is None else _defaults(modifier_defaults, registry)
+        )
 
     def __getstate__(self) -> tuple[dict[str, object] | None, dict[str, object]]:
         # What a parser kept is no part of its configuration: a copy, or a
         # parser unpickled, keeps a table of its own, from nothing. The state
         # is the one `object` writes, so a subclass's own attributes go too.
+        # The defaults leave as plain tables, so a pickle names no private
+        # class of the parser's.
         attributes: dict[str, object] | None = getattr(self, "__dict__", None)
-        return attributes, {name: getattr(self, name) for name in _CONFIGURATION}
+        configuration = {name: getattr(self, name) for name in _CONFIGURATION}
+        configuration["_defaults"] = {
+            "slices": self._defaults.slices,
+            "digits": self._defaults.digits,
+        }
+        return attributes, configuration
 
     def __setstate__(self, state: tuple[dict[str, object] | None, dict[str, object]]) -> None:
         attributes, configuration = state
         if attributes:
             self.__dict__.update(attributes)
-        for name in _CONFIGURATION:
-            setattr(self, name, configuration[name])
+        if "_registry" in configuration:
+            for name in _CONFIGURATION:
+                setattr(self, name, configuration[name])
+            read = cast("dict[str, Any]", configuration["_defaults"])
+            self._defaults = _Defaults.held(read["slices"], read["digits"])
+        else:
+            # A parser pickled by 1.x holds the host's tables, read as
+            # `create_parser` reads them.
+            self._read(configuration["_custom_modifiers"], configuration["_modifier_defaults"])
+            self._on_report = cast("Callable[[Report], object] | None", configuration["_on_report"])
+            self._recognize = cast("bool", configuration["_recognize"])
         self._kept = None
+        self._shared = {}
 
     def resolve(
         self,
@@ -755,16 +990,6 @@ class _Parser:
         found = scan.next(0, len(source))
         if found is None:
             return unesc(source)
-        # An entry that cannot be called is not one a message can name, and
-        # shadows nothing the format defines under its name. Only a placeholder
-        # that names a modifier or holds options looks one up, and either
-        # writes a colon or a semicolon; reading the table runs no host code,
-        # so a message with neither skips it unobserved.
-        registry: dict[str, object] = (
-            {name: entry for name, entry in own_items(self._custom_modifiers) if callable(entry)}
-            if ":" in source or ";" in source
-            else {}
-        )
         walk = _Walk(
             source,
             scan,
@@ -774,8 +999,9 @@ class _Parser:
             message_id=None if message_id is UNDEFINED else message_id,
             on_report=self._on_report,
             recognize=self._recognize,
-            registry=registry,  # type: ignore[arg-type]
-            defaults=self._modifier_defaults,
+            registry=self._registry,
+            defaults=self._defaults,
+            shared=self._shared if props is None else None,
             conversions=conversions,
             beneath=beneath,
             parsed=parsed,
@@ -804,7 +1030,13 @@ def create_parser(
     a name it holds is looked up there before the format's own, and an entry
     that cannot be called registers nothing. ``modifier_defaults`` is the
     bottom layer of the props a modifier receives, under its own name. Both are
-    read again on each resolution. ``on_report`` receives every report a
+    read here and never again, own entries only: the registry whole, and the
+    defaults under each name a modifier answers to, and no other, each entry with
+    every property it holds, so what the host changes in either afterwards
+    reaches no resolution (a value a property holds is the host's, read as it
+    stands), and a lookup there that raises (a colliding key's
+    ``__eq__``) runs here once and is reported by each placeholder that reads
+    that name, on every call. ``on_report`` receives every report a
     resolution makes (section 14.3), and is the only channel the parser reports
     through: a handler that raises loses that report and nothing else.
     ``recognize_wrappers=False`` reads every payload entry as a value, which is

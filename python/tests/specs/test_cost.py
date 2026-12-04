@@ -29,6 +29,7 @@ from curly_message_parser import (
     Report,
     _convert,
     _kept,
+    _modifiers,
     _resolve,
     _utils,
     create_parser,
@@ -374,18 +375,105 @@ def enumerated(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return entries
 
 
-def test_a_message_that_can_look_up_no_modifier_reads_no_registry(enumerated: list[int]) -> None:
-    # A placeholder looks a modifier up only where it writes a colon or a
-    # semicolon, so a message with neither pays nothing for the table's width.
+def test_the_registry_is_read_once_when_the_parser_is_created(enumerated: list[int]) -> None:
+    # A resolution pays nothing for the table's width, whether or not its
+    # message can look a modifier up.
     width = 40
-    parser = create_parser(custom_modifiers={f"m{index}": str for index in range(width)})
-    assert parser.resolve("{{v}} {{w}}" * 50, {"v": "a"}) == "a " * 50
-    assert sum(enumerated) == 0
-    # A colon or a semicolon anywhere reads it whole, once, as before.
-    for message in ("{{v}} {{w; default:D}}", "{{v}}:", "{{v}};"):
+    registry: dict[Any, Any] = {f"m{index}": str for index in range(width)}
+    parser = create_parser(custom_modifiers=registry)
+    # A table of plain names, each holding a callable, is copied whole;
+    # any other is enumerated, once.
+    assert enumerated == []
+    registry["m1"] = None
+    parser = create_parser(custom_modifiers=registry)
+    assert enumerated == [width]
+    for message in ("{{v}} {{w}}", "{{v}} {{w; default:D}}", "{{v:m0}}", "{{v}};"):
         enumerated.clear()
         parser.resolve(message, {"v": "a"})
-        assert sum(enumerated) == width
+        assert sum(enumerated) == 0
+
+
+def _value(config: ModifierInput) -> object:
+    return config.value
+
+
+class _NamedKey(str):
+    """A key that is a ``str`` of a type of its own, so no name is known equal to it."""
+
+    __slots__ = ()
+
+
+def _looked_up(monkeypatch: pytest.MonkeyPatch, table: object) -> list[object]:
+    """Each name ``table`` is looked up by."""
+    names: list[object] = []
+    own_value = _utils.own_value
+
+    def spy(container: object, name: str) -> object:
+        if container is table:
+            names.append(name)
+        return own_value(container, name)
+
+    monkeypatch.setattr(_resolve, "own_value", spy)
+    return names
+
+
+_ANSWERING = len(dict.fromkeys((*_modifiers.CORE, *_modifiers.INTL)))
+"""How many names a modifier of the format answers to."""
+
+
+@pytest.mark.parametrize("width", [0, 1, 1000])
+def test_defaults_held_by_plain_names_are_walked_and_never_looked_up(
+    width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Creating a parser costs what the smaller of the defaults and the names
+    # a modifier answers to costs: a table of plain names smaller than those
+    # names is walked, however many modifiers the host registers.
+    defaults: dict[Any, Any] = {"number": {"minimumFractionDigits": 2}, "m0": {"a": 1}, 7: {"a": 2}}
+    names = _looked_up(monkeypatch, defaults)
+    registry: dict[str, Callable[[ModifierInput], object]] = {
+        f"m{index}": _value for index in range(width)
+    }
+    parser = create_parser(custom_modifiers=registry, modifier_defaults=defaults)
+    assert names == []
+    assert parser.resolve("{{n:number}}", {"n": 1}, locale="en") == (
+        "1.00" if "intl" in levels() else ""
+    )
+
+
+@pytest.mark.parametrize("width", [0, 1000])
+def test_defaults_wider_than_the_names_are_looked_up_by_name(
+    width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Near miss: a table at least as wide as the names a modifier answers to
+    # is read by those names, never walked, however wide it is.
+    defaults: dict[Any, Any] = {f"x{index}": {"a": 1} for index in range(width + 20)}
+    defaults["number"] = {"a": 2}
+    names = _looked_up(monkeypatch, defaults)
+    create_parser(custom_modifiers={"m0": _value}, modifier_defaults=defaults)
+    assert len(names) == _ANSWERING + 1 + 1
+
+
+def test_defaults_holding_a_key_of_a_type_of_its_own_are_looked_up_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Near miss: a key whose own `__hash__` or `__eq__` could answer a name
+    # is met only by a lookup, which is made under each name a modifier
+    # answers to, as for any table.
+    defaults: dict[Any, Any] = {_NamedKey("number"): {"a": 1}}
+    names = _looked_up(monkeypatch, defaults)
+    create_parser(custom_modifiers={"m0": _value}, modifier_defaults=defaults)
+    assert len(names) == _ANSWERING + 1 + 1
+
+
+@pytest.mark.parametrize("defaults", [None, {}, [("number", {"a": 1})]])
+def test_no_defaults_are_read_where_none_are_given(
+    defaults: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = _looked_up(monkeypatch, defaults)
+    registry = {f"m{index}": _value for index in range(1000)}
+    parser = create_parser(custom_modifiers=registry, modifier_defaults=defaults)  # type: ignore[arg-type]
+    assert names == []
+    assert parser.resolve("{{v:m1}}", {"v": "x"}) == "x"
 
 
 @pytest.mark.parametrize("name", ["eq", "host"])
@@ -403,15 +491,18 @@ def test_a_props_layer_is_enumerated_once_however_many_placeholders_name_its_mod
     payload = {"w": {"value": 1, "props": {name: dict(wide)}}, "v": 1}
     message = f"{{{{w:{name}; 1:a}}}}{{{{v:{name}; 1:a}}}}" * placeholders
     expected = "aa" if name == "eq" else str(width) * 2
+    # The defaults' layer, once, for the parser; the registry, of plain
+    # names each holding a callable, is copied whole.
+    assert sum(enumerated) == width
     enumerated.clear()
     assert parser.resolve(message, payload, props={name: dict(wide)}) == expected * placeholders
-    # The registry's one entry, then each of the three layers once: the
-    # wrapper's props are laid over what the other two compose.
-    assert sum(enumerated) == 1 + 3 * width
-    # The record is the resolution's: the next one reads the layers again.
+    # The call's layer and the wrapper's once: the wrapper's props are laid
+    # over what the defaults and the call's props compose.
+    assert sum(enumerated) == 2 * width
+    # The record is the resolution's: the next one reads those two again.
     enumerated.clear()
     parser.resolve(message, payload, props={name: dict(wide)})
-    assert sum(enumerated) == 1 + 3 * width
+    assert sum(enumerated) == 2 * width
 
 
 def test_each_wrapper_and_each_name_composes_its_own_props(enumerated: list[int]) -> None:
@@ -429,10 +520,10 @@ def test_each_wrapper_and_each_name_composes_its_own_props(enumerated: list[int]
     message = "{{a:show}}|{{b:show}}|{{c:show}}|{{a:also}}|{{b:also}}|{{a:show}}"
     enumerated.clear()
     assert parser.resolve(message, payload) == "d=0,p=a|d=0,p=b|d=0|q=a||d=0,p=a"
-    # `a:show` is composed once for its two placeholders: the registry, then
-    # the one entry of the defaults, read once for all three, one entry of
-    # each of the two wrappers under `show`, and `also`.
-    assert sum(enumerated) == 2 + 1 + 2 + 1
+    # `a:show` is composed once for its two placeholders: one entry of each
+    # of the two wrappers under `show`, and `also`; the registry and the
+    # defaults were read when the parser was created.
+    assert sum(enumerated) == 2 + 1
 
 
 @pytest.mark.parametrize("name", ["eq", "host"])
@@ -467,9 +558,9 @@ def test_wrappers_that_each_configure_a_modifier_copy_nothing_beneath_them(
 
     expected = "a" if name == "eq" else f"{width + 1},"
     output, entries, one = resolved(1)
-    assert (output, entries) == (expected * 2, 1 + width + 2)
+    assert (output, entries) == (expected * 2, 2)
     output, entries, many = resolved(200)
-    assert (output, entries) == (expected * 400, 1 + width + 2 * 200)
+    assert (output, entries) == (expected * 400, 2 * 200)
     assert many - one < 10 * sys.getsizeof(wide)
 
 
