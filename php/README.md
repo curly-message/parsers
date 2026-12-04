@@ -603,11 +603,12 @@ of [what is kept](#what-is-kept), a megabyte at most, which a host that sizes
 `modifierDefaults` composed as [Limits](#limits) says, and what each Intl
 modifier asked of them in each locale, as [Intl](#intl) says. Beside what
 they hold, that is about 3 KB for each modifier they configure that a
-placeholder has formatted through them in one locale, and about 165 bytes
-for each further locale, up to 64: about 13.5 KB for one modifier in 64
-locales, and about 86 KB for defaults that configure all six Intl modifiers,
-each formatted in 64. It grows with the parsers a host keeps alive, not with
-what they resolve, and goes with each parser.
+placeholder has formatted through them in one locale, and about 200 bytes
+for each further locale, up to 64, more where they set many properties: about
+15 KB for one modifier in 64 locales, and about 90 KB for defaults that
+configure all six Intl modifiers, each formatted in 64. It grows with the
+parsers a host keeps alive, not with what they resolve, and goes with each
+parser.
 Within those bounds, these end a process
 at PHP's default `memory_limit` of 128M, measured on PHP 8.3 by
 [`tools/memory.php`](tools/memory.php) in the shape each row names, which it

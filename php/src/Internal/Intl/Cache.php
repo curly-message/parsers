@@ -15,8 +15,8 @@ use CurlyMessage\Props;
  * Beside them, the key each request was kept under is recorded by the props
  * it was made with, for as long as those props live; props kept beside a
  * parser live as long as it does, so that record is bounded by the parsers
- * the host keeps alive: about 1.3 KB for the first locale a modifier asks
- * in, and 165 bytes for each of up to 63 more.
+ * the host keeps alive: about 1 KB for the first locale a modifier asks
+ * in, and about 200 bytes for each of up to 63 more.
  *
  * @internal
  */
