@@ -62,6 +62,17 @@ crowded = create_parser(
     custom_modifiers={f"m{index}": lambda given: given.value for index in range(1000)}
 )
 
+DEFAULTS: dict[str, dict[str, object]] = {
+    "number": {"minimumFractionDigits": 1, "maximumFractionDigits": 1},
+    "date": {"timeZone": "UTC", "dateStyle": "medium", "timeStyle": "short"},
+}
+"""The defaults a host configures: the digits of a number and a plural, a date's styles."""
+
+configured = create_parser(modifier_defaults=DEFAULTS)
+
+DEFAULTED = "{{n:number}} {{n:plural; one:file; other:files}} on {{d:date}}"
+"""A number, a plural and a date, each configured by the parser's defaults alone."""
+
 
 def nested(depth: int) -> str:
     return "{{v; a:" * depth + "x" + "}}" * depth
@@ -486,6 +497,26 @@ TIMES: dict[str, tuple[int, Callable[[], Callable[[], object]]]] = {
     "resolve: a date named in its zone": (
         50,
         lambda: resolving("{{d:date}}", {"d": ZONED_DATE}),
+    ),
+    "resolve: a number, a plural and a date over the parser's defaults": (
+        50,
+        lambda: (
+            lambda: configured.resolve(
+                DEFAULTED, {"n": 1.25, "d": datetime(2026, 1, 31, tzinfo=UTC)}, locale="en"
+            )
+        ),
+    ),
+    "create_parser: defaults for a number and a date": (
+        200,
+        lambda: lambda: create_parser(modifier_defaults=DEFAULTS),
+    ),
+    "create_parser: defaults for a number and a date, then a number": (
+        50,
+        lambda: (
+            lambda: create_parser(modifier_defaults=DEFAULTS).resolve(
+                "{{n:number}}", {"n": 1.25}, locale="en"
+            )
+        ),
     ),
     "cst: five catalogue messages": (20, lambda: trees),
     "cst: 5 000 placeholders": (1, lambda: describing(flat(5000))),

@@ -5,6 +5,8 @@ from __future__ import annotations
 import collections
 import dataclasses
 import enum
+import gc
+import pickle
 import subprocess
 import sys
 import threading
@@ -29,6 +31,7 @@ from curly_message_parser import (
     Report,
     _modifiers,
     _reads,
+    _resolve,
     create_parser,
     levels,
 )
@@ -939,20 +942,254 @@ def test_a_class_member_is_no_registered_modifier(name: str) -> None:
     assert (output, codes(reports)) == ("D", ["unknown-modifier"])
 
 
-def test_the_registry_and_the_defaults_are_read_again_on_each_resolution() -> None:
-    registry: dict[str, Modifier] = {}
-    defaults: dict[str, dict[str, Any]] = {}
+def test_the_registry_and_the_defaults_are_read_once_when_the_parser_is_created() -> None:
+    registry: dict[str, Modifier] = {"show": props_of}
+    defaults: dict[str, dict[str, Any]] = {"show": {"k": 1, "j": 2}}
     parser = create_parser(custom_modifiers=registry, modifier_defaults=defaults)
-    message = "{{v:show; default:D}}"
-    assert parser.resolve(message, {"v": "x"}) == "D"
-    registry["show"] = props_of
-    defaults["show"] = {"k": 1}
-    assert parser.resolve(message, {"v": "x"}) == "k=1"
+    message = "{{v:show; default:D}} {{v:also; default:D}}"
+    assert parser.resolve(message, {"v": "x"}) == "j=2,k=1 D"
+    # An entry registered, replaced or deleted afterwards, in either table or
+    # under an entry of the defaults, reaches no resolution.
+    registry["also"] = props_of
+    defaults["also"] = {"a": 1}
+    defaults["show"]["k"] = 3
+    del defaults["show"]["j"]
+    assert parser.resolve(message, {"v": "x"}) == "j=2,k=1 D"
+    defaults["show"] = {"k": 4}
+    del registry["show"]
+    assert parser.resolve(message, {"v": "x"}) == "j=2,k=1 D"
+    # Near miss: a parser created now reads what the tables hold now.
+    fresh = create_parser(custom_modifiers=registry, modifier_defaults=defaults)
+    assert fresh.resolve(message, {"v": "x"}) == "D a=1"
 
 
-def test_the_registry_is_read_before_the_walk() -> None:
-    # What host code registers while the walk runs, before the first
-    # placeholder that names a modifier, waits for the next resolution.
+class _Compared(str):
+    """A key whose hash collides with ``name``, and that counts and refuses every comparison."""
+
+    __slots__ = ("name",)
+    name: str
+    compared = 0
+
+    def __new__(cls, text: str, name: str) -> _Compared:
+        key = super().__new__(cls, text)
+        key.name = name
+        return key
+
+    def __hash__(self) -> int:
+        return hash(self.name)
+
+    def __eq__(self, other: object) -> bool:
+        # Raising ends the lookup, which probing could otherwise compare
+        # with this key more than once.
+        _Compared.compared += 1
+        raise RuntimeError("compared")
+
+
+@pytest.mark.parametrize(("name", "reads"), [("host", 1), ("eq", 1), ("number", 2), ("else", 0)])
+def test_a_lookup_into_the_defaults_runs_when_the_parser_is_created_and_never_after(
+    name: str, reads: int
+) -> None:
+    # A lookup runs host code only where a stored key collides with the name
+    # looked up: under each name a modifier answers to, once, and under
+    # `number` once more for the digits the format's `plural` reads; a name
+    # nothing answers to is never looked up.
+    class Overriding(dict[Any, Any]):
+        def __getitem__(self, key: object) -> Any:
+            raise AssertionError("read through an override")
+
+    defaults = Overriding({_Compared("other", name): {"a": 9}, "show": {"a": 1}})
+    _Compared.compared = 0
+    parser = create_parser(
+        custom_modifiers={"show": props_of, "host": props_of}, modifier_defaults=defaults
+    )
+    assert _Compared.compared == reads
+    message = "{{v:show}} {{v; x:y; default:D}} {{v:else; default:E}}"
+    for _ in range(3):
+        assert parser.resolve(message, {"v": "z"}) == "a=1 D E"
+    assert _Compared.compared == reads
+
+
+@pytest.mark.parametrize("filler", [0, 40])
+def test_defaults_read_the_same_whether_their_storage_is_walked_or_looked_up(
+    filler: int,
+) -> None:
+    # A table narrower than the names a modifier answers to is walked, a
+    # wider one looked up by name: either way only `dict`'s storage answers,
+    # never a method of the subclass, and only under a name a modifier
+    # answers to. The registry, a table of plain names each holding a
+    # callable, is copied from its storage as well.
+    class Overriding(dict[Any, Any]):
+        def __getitem__(self, key: object) -> Any:
+            raise AssertionError("read through an override")
+
+        def __iter__(self) -> Any:
+            raise AssertionError("read through an override")
+
+        def __len__(self) -> int:
+            raise AssertionError("read through an override")
+
+        def __contains__(self, key: object) -> bool:
+            raise AssertionError("read through an override")
+
+        def get(self, *args: object) -> Any:
+            raise AssertionError("read through an override")
+
+        def items(self) -> Any:
+            raise AssertionError("read through an override")
+
+    defaults = Overriding({f"filler{index}": {"a": 0} for index in range(filler)})
+    dict.update(defaults, {"show": {"a": 1, "u": UNDEFINED}, "else": {"a": 2}, 3: {"a": 3}})
+    registry = Overriding({"show": props_of})
+    parser = create_parser(custom_modifiers=registry, modifier_defaults=defaults)
+    message = "{{v:show}} {{v:else; default:E}}"
+    assert parser.resolve(message, {"v": "z"}) == "a=1 E"
+
+
+class _Unhashable(type):
+    """A metaclass whose classes cannot be hashed, as defining ``__eq__`` makes them."""
+
+    def __eq__(cls, other: object) -> bool:
+        return cls is other
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+class _OfUnhashableType(metaclass=_Unhashable):
+    def __str__(self) -> str:
+        return "v"
+
+
+def test_a_default_of_an_unhashable_type_composes_as_any_other() -> None:
+    # A value's type is compared by identity, never hashed, so neither the
+    # composition kept for the format's modifiers nor the walk of the table
+    # meets the metaclass.
+    reports: list[Report] = []
+    parser = create_parser(
+        modifier_defaults={"eq": {"note": _OfUnhashableType()}}, on_report=reports.append
+    )
+    for _ in range(2):
+        assert parser.resolve("{{x; a:A; default:D}}", {"x": "a"}) == "A"
+    assert reports == []
+
+
+def test_a_default_under_a_key_of_an_unhashable_type_is_never_read() -> None:
+    reports: list[Report] = []
+    defaults: dict[Any, Any] = {_OfUnhashableType(): {"a": 0}, "show": {"a": 1}}
+    parser = create_parser(
+        custom_modifiers={"show": props_of}, modifier_defaults=defaults, on_report=reports.append
+    )
+    assert parser.resolve("{{v:show}}", {"v": "x"}) == "a=1"
+    assert reports == []
+
+
+def test_a_default_that_refused_is_reported_by_each_placeholder_that_reads_its_name() -> None:
+    class Refusing(str):
+        __slots__ = ()
+
+        def __hash__(self) -> int:
+            return hash("show")
+
+        def __eq__(self, other: object) -> bool:
+            raise RuntimeError("compared")
+
+    reports: list[Report] = []
+    parser = create_parser(
+        custom_modifiers={"show": props_of, "also": props_of},
+        modifier_defaults={Refusing("other"): {"b": 2}, "also": {"a": 1}},
+        on_report=reports.append,
+    )
+    # Nothing is reported where the parser read it.
+    assert reports == []
+    message = "{{v:show}}|{{v:also}}|{{v:show}}|{{w}}"
+    for message_id in ("first", "second"):
+        reports.clear()
+        assert parser.resolve(message, {"v": "x", "w": "W"}, message_id=message_id) == "|a=1||W"
+        assert [(report.code, report.text, report.message_id) for report in reports] == [
+            ("unserializable-value", "{{v:show}}", message_id),
+            ("unserializable-value", "{{v:show}}", message_id),
+        ]
+    # A call's own props laid over it are read, and the refusal is still the
+    # placeholder's one report.
+    reports.clear()
+    assert parser.resolve("{{v:show}}", {"v": "x"}, props={"show": {"c": 3}}) == "c=3"
+    assert codes(reports) == ["unserializable-value"]
+
+
+def test_a_host_modifier_is_handed_props_of_its_own_resolution() -> None:
+    # Whatever a host modifier does with the mapping it was handed, even
+    # writing beneath it, reaches neither the parser's defaults nor the next
+    # resolution.
+    handed: list[object] = []
+
+    def scribble(config: ModifierInput) -> str:
+        handed.append(config.props)
+        shown = props_of(config)
+        for beneath in gc.get_referents(config.props):
+            if type(beneath) is dict:
+                beneath["a"] = "written"
+        return shown
+
+    parser = create_parser(
+        custom_modifiers={"scribble": scribble}, modifier_defaults={"scribble": {"a": 1}}
+    )
+    assert parser.resolve("{{v:scribble}}", {"v": "x"}) == "a=1"
+    assert parser.resolve("{{v:scribble}}", {"v": "x"}) == "a=1"
+    assert handed[0] is not handed[1]
+
+
+def test_a_parser_pickled_by_1_x_reads_its_tables_as_it_is_unpickled() -> None:
+    # 1.x pickled the host's tables themselves, under their own names.
+    defaults = {"show": {"k": 1}}
+    state = (
+        None,
+        {
+            "_custom_modifiers": {"show": props_of, "no": 1},
+            "_modifier_defaults": defaults,
+            "_on_report": None,
+            "_recognize": False,
+        },
+    )
+    parser = _resolve._Parser.__new__(_resolve._Parser)
+    parser.__setstate__(state)
+    defaults["show"]["k"] = 2
+    assert parser.resolve("{{v:show}} {{v:no; default:D}}", {"v": "x"}) == "k=1 D"
+    assert parser.resolve("{{v}}", {"v": {"value": "x"}}) == """{"value":"x"}"""
+
+
+# A parser 1.0.0 pickled, at protocol 4: a registry of `operator.attrgetter("value")`
+# under `show`, defaults under `show` and `eq`, and `recognize_wrappers=False`.
+_PICKLED_BY_1_0_0 = (
+    b"\x80\x04\x95\xca\x00\x00\x00\x00\x00\x00\x00\x8c\x1dcurly_message_parser._resolve"
+    b"\x94\x8c\x07_Parser\x94\x93\x94)\x81\x94N}\x94(\x8c\x11_custom_modifiers\x94}"
+    b"\x94\x8c\x04show\x94\x8c\x08operator\x94\x8c\nattrgetter\x94\x93\x94\x8c\x05value"
+    b"\x94\x85\x94R\x94s\x8c\x12_modifier_defaults\x94}\x94(h\x07}\x94\x8c\x01k\x94K\x01s"
+    b"\x8c\x02eq\x94}\x94\x8c\x01x\x94K\x01su\x8c\n_on_report\x94N\x8c\n_recognize\x94\x89u"
+    b"\x86\x94b."
+)
+
+
+def test_a_parser_pickled_by_1_0_0_resolves_as_it_did() -> None:
+    parser = pickle.loads(_PICKLED_BY_1_0_0)  # noqa: S301 - the package's own pickle
+    message = "{{v:show}} {{v; z:Z; default:D}} {{w}}"
+    assert parser.resolve(message, {"v": "z", "w": {"value": "x"}}) == """z Z {"value":"x"}"""
+
+
+def test_a_parser_s_pickle_holds_its_defaults_as_plain_tables() -> None:
+    # The pickle names the parser's class and nothing else private to it, so
+    # a later version reads it whatever its own classes are.
+    parser = create_parser(
+        custom_modifiers={"show": props_of},
+        modifier_defaults={"show": {"a": 1, "u": UNDEFINED}, "else": {"a": 2}},
+    )
+    pickled = pickle.dumps(parser)
+    assert b"_Defaults" not in pickled
+    twin = pickle.loads(pickled)  # noqa: S301 - its own pickle
+    message = "{{v:show}} {{v:else; default:E}}"
+    assert twin.resolve(message, {"v": "z"}) == parser.resolve(message, {"v": "z"}) == "a=1 E"
+    assert pickle.loads(pickle.dumps(create_parser())).resolve("{{v}}", {"v": "x"}) == "x"  # noqa: S301
+
+
+def test_what_host_code_registers_while_the_walk_runs_reaches_no_resolution() -> None:
     registry: dict[str, Modifier] = {}
 
     class Registering:
@@ -960,9 +1197,13 @@ def test_the_registry_is_read_before_the_walk() -> None:
             registry["up"] = lambda config: config.value.upper()
             return "x"
 
+    reports: list[Report] = []
+    parser = create_parser(custom_modifiers=registry, on_report=reports.append)
     message = "{{a}} {{b:up; default:D}}"
-    output, reports = with_modifiers(message, {"a": Registering(), "b": "y"}, registry)
-    assert (output, codes(reports)) == ("x D", ["unknown-modifier"])
+    assert parser.resolve(message, {"a": Registering(), "b": "y"}) == "x D"
+    assert parser.resolve(message, {"a": "x", "b": "y"}) == "x D"
+    assert codes(reports) == ["unknown-modifier", "unknown-modifier"]
+    # Near miss: a parser created after it registered reads it.
     assert with_modifiers(message, {"a": "x", "b": "y"}, registry) == ("x Y", [])
 
 

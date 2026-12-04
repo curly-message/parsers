@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+### Breaking
+
+* **`create_parser` reads `custom_modifiers` and `modifier_defaults` once,
+  when it is called, and never again.** A resolution no longer reads either
+  table: a modifier registered, or a default entry or one of its properties
+  added, changed or removed, once the parser is created reaches none of its
+  resolutions. A value a property holds is the host's, read as it stands
+  when a resolution reads it: a list changed in place is read changed. A
+  host that changed a table in place creates a parser over the table as it
+  now stands. What a parser resolves a message to over tables nobody changes
+  does not change. In detail:
+  * `custom_modifiers` is read whole: every own entry that can be called.
+  * `modifier_defaults` is read under each name a modifier answers to, the
+    twelve the format defines and each registered one: the entry with every
+    property it holds, and, where the format's `plural` is not replaced, the
+    digit properties under `number`. A table holding fewer entries than
+    there are such names, each under a plain `str` key or one no name equals
+    (an `int`, `float`, `bool` or `None`), is walked through `dict`'s own
+    storage, which runs no host code; any other table is looked up name by
+    name. A name no modifier answers to is never read, and no defaults, or
+    an empty table, cost nothing to read.
+    A lookup that runs host code, a stored key's `__eq__` that collides with
+    one of those names, runs here, once, and no longer on each resolution;
+    one that raises is still reported, as `unserializable-value`, by each
+    placeholder that reads that name, on every call. A `RecursionError` or
+    `MemoryError` raised by one leaves `create_parser`.
+  * A host modifier is handed a `props` mapping made for that resolution,
+    as before; a modifier of the format, where the call passes no `props`
+    and every value composed for it is exactly a `str`, `int`, `float`,
+    `bool` or `None`, reads one composition, and its request, kept by the
+    parser.
+  * A copy or a pickle of a parser holds the tables as it read them; a
+    parser pickled by an earlier version reads its tables as it is unpickled.
+  * Creating a parser costs what it reads: about 0.4 µs given nothing,
+    about 4 µs given three defaults, about 38 µs given 1 000 modifiers. Each
+    resolution of a message that the defaults configure is about a fifth
+    cheaper (`{{n:number}}` with a `number` default: about 16 µs to 12 µs).
+
+### Performance
+
 * **The plural category of a number as a request shows it is kept for the
   process**, at most 1 024, keyed by the locale, the kind of rules and the
   digits shown, of at most 24 characters; a number shown with more is asked
