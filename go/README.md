@@ -228,8 +228,8 @@ A modifier receives an `Input`:
   `Context.Props`, then the `props` member of the wrapper the value came in.
   A layer's entry is read where it is a map keyed by a string type; a
   property holding `curly.Undefined{}` names nothing, and one holding `nil`
-  names null. The map is nil where no layer holds anything under the name,
-  and reads as an empty one. The layers every placeholder shares, the
+  names null. The map is nil where no layer holds a property under the
+  name, and reads as an empty one. The layers every placeholder shares, the
   defaults and `Context.Props`, are composed once in a resolution. A
   wrapper's layer is composed with them once for each run of the modifier's
   placeholders whose wrappers hold that one layer, and a resolution keeps

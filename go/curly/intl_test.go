@@ -242,6 +242,74 @@ func TestIntlDate(t *testing.T) {
 	runIntl(t, nil, &supplier{}, ptr("en"), named)
 }
 
+// nilOptions is an Intl that records, for each date request, whether it was
+// asked with no map of options.
+type nilOptions struct {
+	supplier
+	none []bool
+}
+
+func (s *nilOptions) DateTimeFormat(locale string, options map[string]any, input float64) (string, error) {
+	s.none = append(s.none, options == nil)
+
+	return s.supplier.DateTimeFormat(locale, options, input)
+}
+
+// A date is asked with no map of options where no layer holds a property
+// under date, as the doc of Intl says: whatever the wrapper, the caller or
+// the defaults hold there that is no layer, a nil map, an empty layer, or
+// one whose properties are all Undefined, with a plain date beside it
+// before and after. Near misses: a layer that holds a property, null
+// included, asks with a map, from the wrapper, from the caller and from the
+// defaults.
+func TestIntlDateWithNoPropertyAsksWithNone(t *testing.T) {
+	const message = "{{p:date}}{{v:date}}{{p:date}}"
+
+	for _, c := range []struct {
+		name     string
+		defaults map[string]any
+		props    map[string]any
+		wrapped  any
+		plain    bool
+	}{
+		{"a number in the wrapper", nil, nil, 5, true},
+		{"a string in the wrapper", nil, nil, "x", true},
+		{"a nil map in the wrapper", nil, nil, map[string]any(nil), true},
+		{"a map keyed otherwise in the wrapper", nil, nil, map[int]any{1: 1}, true},
+		{"an empty layer in the wrapper", nil, nil, map[string]any{}, true},
+		{"a layer of Undefined in the wrapper", nil, nil, map[string]any{"timeZone": curly.Undefined{}}, true},
+		{"a number of the caller's", nil, map[string]any{"date": 5}, nil, true},
+		{"a string of the caller's", nil, map[string]any{"date": "x"}, nil, true},
+		{"a nil map of the caller's", nil, map[string]any{"date": map[string]any(nil)}, nil, true},
+		{"a map keyed otherwise of the caller's", nil, map[string]any{"date": map[int]any{1: 1}}, nil, true},
+		{"an empty layer of the caller's", nil, map[string]any{"date": map[string]any{}}, nil, true},
+		{"a layer of Undefined of the caller's", nil, map[string]any{"date": map[string]any{"timeZone": curly.Undefined{}}}, nil, true},
+		{"a number in the defaults", map[string]any{"date": 5}, nil, nil, true},
+		{"a string in the defaults", map[string]any{"date": "x"}, nil, nil, true},
+		{"a nil map in the defaults", map[string]any{"date": map[string]any(nil)}, nil, nil, true},
+		{"a map keyed otherwise in the defaults", map[string]any{"date": map[int]any{1: 1}}, nil, nil, true},
+		{"an empty layer of the defaults", map[string]any{"date": map[string]any{}}, nil, nil, true},
+		{"a layer of Undefined in the defaults", map[string]any{"date": map[string]any{"timeZone": curly.Undefined{}}}, nil, nil, true},
+		{"near miss: a property in the wrapper", nil, nil, map[string]any{"timeZone": "UTC"}, true},
+		{"near miss: null in the wrapper", nil, nil, map[string]any{"timeZone": nil}, true},
+		{"near miss: a property of the caller's", nil, map[string]any{"date": map[string]any{"timeZone": "UTC"}}, nil, false},
+		{"near miss: a property of the defaults", map[string]any{"date": map[string]any{"timeZone": "UTC"}}, nil, nil, false},
+		{"near miss: a property of the defaults beside an empty layer in the wrapper", map[string]any{"date": map[string]any{"timeZone": "UTC"}}, nil, map[string]any{}, false},
+		{"near miss: a property of the defaults beside a layer of Undefined in the wrapper", map[string]any{"date": map[string]any{"timeZone": "UTC"}}, nil, map[string]any{"timeZone": curly.Undefined{}}, false},
+	} {
+		s := &nilOptions{}
+		p := curly.New(curly.Options{Intl: s, ModifierDefaults: c.defaults})
+		v := map[string]any{"value": 0.0, "props": map[string]any{"date": c.wrapped}}
+		p.Resolve(message, curly.Context{Payload: map[string]any{"p": 0.0, "v": v}, Props: c.props, Locale: ptr("en")})
+
+		wrapped := c.plain && !strings.HasPrefix(c.name, "near miss: ")
+
+		if want := []bool{c.plain, wrapped, c.plain}; fmt.Sprint(s.none) != fmt.Sprint(want) {
+			t.Errorf("%s: asked with no map %v, want %v", c.name, s.none, want)
+		}
+	}
+}
+
 // A time.Time's text names its offset, and the instant it names is the same
 // whatever zone the host runs in, one with offsets of its own included.
 func TestIntlDateInTheHostsZone(t *testing.T) {
@@ -799,8 +867,8 @@ func (c askedText) CurlyText(curly.Resolver) string { *c.calls++; return c.text 
 // from, holds none; the host is asked as often, with the same properties.
 // Near misses: a wrapper whose layer holds an entry asks with its own map,
 // and where no layer beneath an empty one holds anything and the modifier
-// pins nothing, the empty layer is what makes its properties an empty map
-// rather than none.
+// pins nothing, the empty layer adds nothing either, and a host's modifier
+// is handed no props.
 func TestEmptyWrapperLayerAddsNothing(t *testing.T) {
 	texts := 0
 	value := askedText{"1.5", &texts}
@@ -853,7 +921,7 @@ func TestEmptyWrapperLayerAddsNothing(t *testing.T) {
 	}})
 	p.Resolve("{{a:m}}{{b:m}}", curly.Context{Payload: map[string]any{"a": empty("m"), "b": 1.0}})
 
-	if len(props) != 2 || props[0] == nil || len(props[0]) != 0 || props[1] != nil {
+	if len(props) != 2 || props[0] != nil || props[1] != nil {
 		t.Errorf("props %#v", props)
 	}
 }
