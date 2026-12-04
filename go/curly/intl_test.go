@@ -553,6 +553,115 @@ func TestIntlDefaultsAreComposedOncePerParser(t *testing.T) {
 	}
 }
 
+// Once the parser keeps its composition of a modifier's defaults, a
+// placeholder with no wrapper, in a resolution with no props of the
+// caller's, or an empty map of them, asks with it, as one whose wrapper's
+// layers add nothing does, between
+// placeholders that ask with their own. Near misses: a wrapper's layer under
+// the modifier's name, or under number for plural, and the caller's props
+// under number, each ask with a map of the resolution's; and a host's
+// modifier named number is handed props of its own, never the composition
+// the parser keeps for the format's; and a date with no defaults, after a
+// wrapper whose entry under date is no layer, is still asked with none.
+func TestIntlDefaultsHandedWithNothingAdded(t *testing.T) {
+	const message = "{{n:number}}{{w:number}}{{e:number}}{{n:number}}" +
+		"{{n:plural; other:o}}{{d:plural; other:o}}{{q:plural; other:o}}{{n:plural; other:o}}"
+
+	wrapper := func(name string, layer any) map[string]any {
+		return map[string]any{"value": 2.0, "props": map[string]any{name: layer}}
+	}
+	payload := map[string]any{
+		"n": 2.0,
+		"w": wrapper("number", map[string]any{"x": 1}),
+		"e": wrapper("select", map[string]any{}),
+		"d": wrapper("number", map[string]any{"minimumFractionDigits": 1.0}),
+		"q": wrapper("plural", map[string]any{"x": 1}),
+	}
+	defaults := map[string]any{
+		"number": map[string]any{"maximumFractionDigits": 1.0},
+		"plural": map[string]any{"type": "cardinal"},
+	}
+
+	var first []string
+
+	for _, c := range []struct {
+		name  string
+		props map[string]any
+		kept  []bool
+	}{
+		{"no props of the caller's", nil, []bool{true, false, true, true, true, false, false, true}},
+		{"an empty map of the caller's props", map[string]any{}, []bool{true, false, true, true, true, false, false, true}},
+		{"near miss: the caller's props under number", map[string]any{"number": map[string]any{}}, []bool{false, false, false, false, false, false, false, false}},
+	} {
+		s := &supplier{category: curly.CategoryOther}
+		p := curly.New(curly.Options{Intl: s, ModifierDefaults: defaults})
+		context := curly.Context{Payload: payload, Locale: ptr("en"), Props: c.props}
+
+		p.Resolve(message, curly.Context{Payload: payload, Locale: ptr("en")})
+		s.requests, s.options = nil, nil
+
+		for range 2 {
+			p.Resolve(message, context)
+		}
+
+		n := len(c.kept)
+
+		if len(s.requests) != 2*n {
+			t.Fatalf("%s: requests\n%s", c.name, strings.Join(s.requests, "\n"))
+		}
+
+		if first == nil {
+			first = s.requests[:n]
+		}
+
+		for i := range n {
+			if s.requests[i] != first[i] || s.requests[n+i] != first[i] {
+				t.Errorf("%s: request %d is %q then %q, want %q", c.name, i, s.requests[i], s.requests[n+i], first[i])
+			}
+
+			if kept := s.options[i] == s.options[n+i]; kept != c.kept[i] {
+				t.Errorf("%s: request %d asked with the same map in both resolutions: %v", c.name, i, kept)
+			}
+		}
+	}
+
+	var handed []map[string]any
+
+	p := curly.New(curly.Options{
+		Intl:             &supplier{},
+		ModifierDefaults: defaults,
+		CustomModifiers: map[string]curly.Modifier{
+			"number": func(in curly.Input) (any, error) {
+				handed = append(handed, in.Props)
+
+				return "", nil
+			},
+		},
+	})
+
+	for range 2 {
+		p.Resolve("{{v:number}}", curly.Context{Payload: map[string]any{"v": 1.0}, Locale: ptr("en")})
+	}
+
+	if len(handed) != 2 || reflect.ValueOf(handed[0]).Pointer() == reflect.ValueOf(handed[1]).Pointer() || len(handed[1]) != 1 {
+		t.Errorf("a host's modifier named number handed props %v", handed)
+	}
+
+	for _, layer := range []any{5.0, "x", map[string]any(nil)} {
+		s := &supplier{}
+		p := curly.New(curly.Options{Intl: s})
+		plain := curly.Context{Payload: map[string]any{"v": 0.0}, Locale: ptr("en")}
+
+		p.Resolve("{{v:date}}", plain)
+		p.Resolve("{{v:date}}", curly.Context{Payload: map[string]any{"v": wrapper("date", layer)}, Locale: ptr("en")})
+		p.Resolve("{{v:date}}", plain)
+
+		if len(s.options) != 3 || s.options[0] != 0 || s.options[2] != 0 {
+			t.Errorf("date with no defaults, after a wrapper's %#v under date: options %v", layer, s.options)
+		}
+	}
+}
+
 // Resolutions on many goroutines at once each ask with the composition of
 // the parser's defaults, however many of them compose it first, and resolve
 // as one resolution alone does.

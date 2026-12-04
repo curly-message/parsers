@@ -69,6 +69,11 @@
   they are for a wrapper's empty layer only where neither the defaults nor
   what the modifier pins hold anything. What a message resolves to does not
   change.
+- A placeholder of the Intl level with no wrapper, in a resolution where
+  `Context.Props` is nil or empty, is handed the map the parser keeps of its
+  defaults without its layers being read again once the parser keeps it. It
+  allocates as before and is handed the same map; what a message resolves
+  to does not change.
 - A supplier may now be handed the same options map by requests of several
   resolutions, on several goroutines, so one that writes to it, which the
   `Intl` docs have always forbidden, changes what other resolutions ask.
