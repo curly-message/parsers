@@ -434,4 +434,28 @@ func TestIntlDefaultsAllocateNothing(t *testing.T) {
 			t.Errorf("%s: %v allocations with no defaults, %v with defaults alone, %v with the caller's props", message, none, alone, caller)
 		}
 	}
+
+	// A date with no defaults, whose wrapper holds under date what is no
+	// layer, composes once per resolution, not once per placeholder: what
+	// 64 of them allocate beyond one is what 64 plain ones do beyond one.
+	count := func(v any, n int) float64 {
+		p := curly.New(curly.Options{Intl: constant{}})
+		context := curly.Context{Payload: map[string]any{"v": v}, Locale: ptr("en")}
+		message := strings.Repeat("{{v:date}}", n)
+
+		for range 1 << 10 {
+			p.Resolve(message, context)
+		}
+
+		return testing.AllocsPerRun(100, func() { p.Resolve(message, context) })
+	}
+	plain := count(0.0, 64) - count(0.0, 1)
+
+	for _, layer := range []any{5.0, "x", map[string]any(nil)} {
+		v := map[string]any{"value": 0.0, "props": map[string]any{"date": layer}}
+
+		if one, many := count(v, 1), count(v, 64); many-one > plain {
+			t.Errorf("date after a wrapper's %#v: %v allocations for one, %v for 64; plain ones grow by %v", layer, one, many, plain)
+		}
+	}
 }

@@ -320,6 +320,13 @@ var dateDefaults = curly.Options{Intl: standIn{}, ModifierDefaults: map[string]a
 	"date": map[string]any{"dateStyle": "short", "timeZone": "UTC"},
 }}
 
+// pluralDefaults configures how a plural's number is read once, as a host
+// does for every number it formats.
+var pluralDefaults = curly.Options{Intl: standIn{}, ModifierDefaults: map[string]any{
+	"number": map[string]any{"maximumFractionDigits": 1.0},
+	"plural": map[string]any{"type": "cardinal"},
+}}
+
 func valued(v any) curly.Context {
 	return curly.Context{Payload: map[string]any{"v": v}}
 }
@@ -456,6 +463,7 @@ var rows = []row{
 	{name: "resolve: a short plain message", batch: 10000, setup: resolving(messages[0], curly.Options{}, curly.Context{Payload: payload})},
 	{name: "resolve: a plural among category keys with a stand-in Intl", batch: 10000, setup: resolving(plural, curly.Options{Intl: standIn{}}, curly.Context{Payload: map[string]any{"v": 3.0}, Locale: &english})},
 	{name: "resolve: a formatted number with a stand-in Intl", batch: 10000, setup: resolving(formatted, curly.Options{Intl: standIn{}}, curly.Context{Payload: map[string]any{"v": 1234.5}, Locale: &english})},
+	{name: "resolve: a plural with the parser's defaults with a stand-in Intl", batch: 10000, setup: resolving(plural, pluralDefaults, curly.Context{Payload: map[string]any{"v": 3.0}, Locale: &english})},
 	{name: "resolve: a date with the parser's defaults with a stand-in Intl", batch: 10000, setup: resolving(dated, dateDefaults, curly.Context{Payload: map[string]any{"v": 1769817600000.0}, Locale: &english})},
 	{name: "resolve: a number between words", batch: 10000, setup: resolving(between, curly.Options{}, valued(1234.5))},
 	{name: "resolve: a whole number between words", batch: 10000, setup: resolving(between, curly.Options{}, valued(1234.0))},

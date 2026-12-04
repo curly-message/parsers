@@ -81,7 +81,8 @@ const (
 // set: what the parser's defaults compose and the modifier pins is the same
 // in every such resolution, so each is handed the one map. It holds at most
 // one composition for each of the format's modifiers, each composed from
-// the defaults the parser was configured with, never from a payload.
+// the defaults the parser was configured with, never from a payload. The
+// slot of asked is never written, so a host's modifier is handed none.
 type keptDefaults [formattedCount]atomic.Pointer[composition]
 
 // composition is the properties composed under name for a value that came
@@ -95,8 +96,16 @@ type keptDefaults [formattedCount]atomic.Pointer[composition]
 //
 // For a modifier of the Intl level, where neither the caller's props nor
 // the wrapper add to what the parser's defaults compose, it is the
-// composition the parser keeps of those alone, composed once.
+// composition the parser keeps of those alone, composed once. Where there
+// is neither a wrapper nor a prop of the caller's, nothing can add to them,
+// so the kept one is handed out before any layer is read.
 func (w *walk) composition(name string, of formatted, wrapper any, digits bool, finish func(*composition)) *composition {
+	if wrapper == nil && len(w.props) == 0 && w.p.defaulted != nil {
+		if c := w.p.defaulted[of].Load(); c != nil {
+			return c
+		}
+	}
+
 	own := w.entries(name, wrapper)
 
 	var shown [3]any
@@ -120,7 +129,10 @@ func (w *walk) composition(name string, of formatted, wrapper any, digits bool, 
 		key = composed{layer: unlessEmpty(own[2]), digits: unlessEmpty(shown[2])}
 	}
 
-	if of != asked && key == (composed{}) && own[1] == nil && shown[1] == nil && w.p.defaulted != nil {
+	// Where neither the defaults nor finish hold anything, there is nothing
+	// of the parser's to keep: a placeholder with no layer at all composes no
+	// map, and the resolution's shared composition serves this one.
+	if of != asked && key == (composed{}) && own[1] == nil && shown[1] == nil && (finish != nil || own[0] != nil) && w.p.defaulted != nil {
 		return w.defaultsAlone(of, own, shown, digits, finish)
 	}
 
