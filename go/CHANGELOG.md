@@ -39,7 +39,7 @@
   so a message with a placeholder allocates its text once. Each level of
   nesting stands up to about 240 bytes more on the goroutine's stack with
   this and the changes beside it, so the lineage `MaxReentry` bounds takes
-  about 14.3 MB of it on a 64-bit platform where it took 12.7 MB, in the
+  about 14.6 MB of it on a 64-bit platform where it took 13.0 MB, in the
   costliest shape measured, as the README's Limits now say. What a message
   resolves to does not change.
 - The default of two fraction digits that `number` and `plural` hand the

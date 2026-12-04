@@ -438,8 +438,8 @@ it refuses spends none of the read budget. `MaxReentry`, 1000, is the bound
 section 13 lets the parser set in place of the host's limit, which in Go
 ends the process: a lineage of 1000 resolutions, each asked for from a
 placeholder at `MaxNesting` in options that modifiers the host defines read,
-takes about 14.3 MB of the goroutine's stack on a 64-bit platform, 8.4 MB on
-a 32-bit one and 24.0 MB under the race detector, and where each is asked
+takes about 14.6 MB of the goroutine's stack on a 64-bit platform, 8.5 MB on
+a 32-bit one and 24.7 MB under the race detector, and where each is asked
 for from a method `encoding/json` calls 64 levels into a value, about 39 MB,
 21 MB and 55 MB with Go 1.26 and 61 MB, 38 MB and 83 MB with Go 1.27, where
 those levels are typed maps, the costliest shapes measured. A goroutine's
