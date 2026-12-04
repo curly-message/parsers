@@ -192,9 +192,10 @@ its `CHANGELOG.md` and the doc comments in `src/types.ts`.
 - `js/tests/specs/`: `index.spec.ts` for resolution, `extract.spec.ts` for
   the parameters a message names, `cst.spec.ts` for the tree a message is
   described by, `types.spec.ts` for the type surface, `checker.spec.ts` for
-  what the types cost a consumer's checker, and `conformance.spec.ts` for the
-  specification's conformance set, driven through
-  `tests/conformance/adapter.ts` — with fixtures in `tests/data/`.
+  what the types cost a consumer's checker, `length.spec.ts` for the text
+  length, and `conformance.spec.ts` for the specification's conformance
+  set, driven through `tests/conformance/adapter.ts` — with fixtures in
+  `tests/data/`.
 - `js/tests/types/`: `types.spec.ts` compiled a second time, as a consumer
   compiles it — against the shipped declarations, at `skipLibCheck: false` —
   with `surface.ts` asserting those declarations are the source's.
@@ -510,7 +511,8 @@ The rules of `js/` above hold here, in their Rust form:
   for the reads of an input a modifier lends, through a scoped thread-local,
   counted and refused, `cost.rs`
   and `allocations.rs` for cost by count, `cst.rs` for the tree, `value.rs`
-  for the value model, `fuzz.rs` for messages written at random, `intl.rs`
+  for the value model, `fuzz.rs` for messages written at random, `kept.rs`
+  for what a parser keeps of the messages it resolves, `intl.rs`
   (with the facility's worst cases of `MAX_REENTRY`), `intl_supplier.rs`
   and `intl_parity.rs` for the Intl level, `intl_stack.rs` (its own binary,
   so no zone is used before it) for its worst case in a zone name, and
@@ -714,6 +716,7 @@ Map of `php/`:
 | `src/Internal/Layers.php` | reads of the payload, wrappers and props layers, by own entries only |
 | `src/Internal/Scanner.php`, `src/Internal/Text.php` | the placeholder scanner, `LINE_TERM` and the pure text helpers |
 | `src/Internal/Records.php`, `src/Internal/Record.php` | what the process keeps of the messages it resolves often: what the placeholders declare, the walk of each span and, where that is kept in part, the scan's verdicts, admitted at random, within a budget of 1 MiB |
+| `src/Internal/Defaults.php` | a parser's `modifierDefaults` composed once for the parser and kept beside it |
 | `src/Internal/Guard.php`, `src/Internal/Contained.php` | the re-entry bound, and the containment of host code |
 | `src/Internal/Comparisons.php`, `src/Internal/Intl/` | the format's comparisons, and its Intl modifiers over ext-intl |
 | `src/Internal/Excerpt.php` | the escaped text a report carries |
