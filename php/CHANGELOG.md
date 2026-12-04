@@ -36,8 +36,8 @@
   where they are a parser's `modifierDefaults` alone, which are kept beside
   the parser: what each modifier asked for in a locale is recorded by the
   key its formatter is kept under, for 64 locales, the oldest making room,
-  and nothing more is kept: about 1.3 KB for a modifier's first locale and
-  165 bytes for each further one, beside the parser for as long as it
+  and nothing more is kept: about 1 KB for a modifier's first locale and
+  about 200 bytes for each further one, beside the parser for as long as it
   lives, as the README's Memory section counts. A formatter the cache let
   go is built again.
 * **`plural` keeps a formatter of its own for the digits it selects by**,
