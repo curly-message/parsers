@@ -21,18 +21,18 @@ format, which the specification states is stable.
 It resolves over the format's own inputs and depends on no host library.
 
 The Go implementation, `github.com/curly-message/parsers/go`, implements the
-same version and is released as `v1.0.0`.
+same version and is released on its `v1` line.
 
 The Rust implementation, `curly-message-parser`, implements the same version
-and is on crates.io as `1.0.0`.
+and is on crates.io, on its `1.x` line.
 
 The Python implementation, `curly-message-parser` on PyPI, implements the
-same version and is released as `1.0.0`. Its first two versions were also
+same version and is released on PyPI. Its first two versions were also
 published under the name `curly-message`, a PyPI project now archived.
 
 The PHP implementation, `curly-message/parser` for Composer, implements the
-same version and is released as `1.0.0`. It is developed in `php/` and served
-to Composer from
+same version and is released on its `1.x` line. It is developed in `php/`
+and served to Composer from
 [`curly-message/parser-php`](https://github.com/curly-message/parser-php),
 which only its publish workflow writes to (see *Releasing*).
 
@@ -41,10 +41,10 @@ which only its publish workflow writes to (see *Releasing*).
 | Path | Package | State |
 | --- | --- | --- |
 | [`js/`](./js) | `@curly-message/parser` | Stable, `latest` |
-| [`go/`](./go) | `github.com/curly-message/parsers/go` | Stable, `v1.0.0` |
-| [`rust/`](./rust) | `curly-message-parser` (crates.io) | Stable, `1.0.0` |
-| [`python/`](./python) | `curly-message-parser` (PyPI) | Stable, `1.0.0` |
-| [`php/`](./php) | `curly-message/parser` (Packagist) | Stable, `1.0.0` |
+| [`go/`](./go) | `github.com/curly-message/parsers/go` | Stable, `v1` |
+| [`rust/`](./rust) | `curly-message-parser` (crates.io) | Stable, `1.x` |
+| [`python/`](./python) | `curly-message-parser` (PyPI) | Stable |
+| [`php/`](./php) | `curly-message/parser` (Packagist) | Stable, `1.x` |
 
 One directory per language, each a standalone package with its own build,
 tests and version line. Release tags are namespaced by directory: `js-v1.0.0`,

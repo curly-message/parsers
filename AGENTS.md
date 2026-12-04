@@ -216,7 +216,7 @@ Tech stack of `go/` — **ground truth, do not assume otherwise**:
 
 | | |
 |---|---|
-| Module | `github.com/curly-message/parsers/go`, package `curly`, released, `v1.0.0`; tags `go/vX.Y.Z` |
+| Module | `github.com/curly-message/parsers/go`, package `curly`, released, on its `v1` line; tags `go/vX.Y.Z` |
 | Language | Go 1.26+ |
 | Build | the go command; no build step ships |
 | Tests | `go test`, examples included; the conformance set vendored and checked by its sha256 (`internal/conformance/set/`) |
@@ -330,7 +330,7 @@ Tech stack of `rust/` — **ground truth, do not assume otherwise**:
 
 | | |
 |---|---|
-| Crate | `curly-message-parser`, library `curly_message_parser`, released, `1.0.0`; the first version, the prerelease `1.0.0-next.0`, was published by hand |
+| Crate | `curly-message-parser`, library `curly_message_parser`, released, on its `1.x` line; the first version, the prerelease `1.0.0-next.0`, was published by hand |
 | Language | Rust, edition 2024, MSRV 1.88 |
 | Package manager | cargo, one workspace rooted at `rust/` (the parser, `conformance/`, `bench/`), `Cargo.lock` committed and every command `--locked` |
 | Build | `cargo build`; `cargo package` builds the `.crate` from the files it ships |
@@ -533,7 +533,7 @@ Tech stack of `python/` — **ground truth, do not assume otherwise**:
 
 | | |
 |---|---|
-| Package | `curly-message-parser` on PyPI, imported as `curly_message_parser`, released, `1.0.0`; `1.0.0rc0` and `1.0.0` were first published as `curly-message`, imported as `curly_message`, a project now archived; `curly-message-parser` was created empty with its trusted publisher registered, and the workflow published its first version, `1.0.0` again, the tag `python-v1.0.0` of the former name's release having been removed |
+| Package | `curly-message-parser` on PyPI, imported as `curly_message_parser`, released; `1.0.0rc0` and `1.0.0` were first published as `curly-message`, imported as `curly_message`, a project now archived; `curly-message-parser` was created empty with its trusted publisher registered, and the workflow published its first version, `1.0.0` again, the tag `python-v1.0.0` of the former name's release having been removed |
 | Language | Python, typed (`py.typed`) |
 | Package manager | uv, one lockfile (`uv.lock`); the commands are `tasks.py`'s |
 | Build | hatchling, pinned by hash in `build-constraints.txt`: an sdist and a pure wheel |
@@ -676,7 +676,7 @@ Tech stack of `php/` — **ground truth, do not assume otherwise**:
 
 | | |
 |---|---|
-| Package | `curly-message/parser` for Composer, released, `1.0.0`; served from `curly-message/parser-php`, which only `publish-php.yml` writes to |
+| Package | `curly-message/parser` for Composer, released, on its `1.x` line; served from `curly-message/parser-php`, which only `publish-php.yml` writes to |
 | Language | PHP with `declare(strict_types=1)`, namespace `CurlyMessage\` (PSR-4 over `src/`) |
 | Package manager | Composer: `composer.lock` for the package and its suite, and `tools/qa/composer.lock` for php-cs-fixer and PHPStan |
 | Build | none: what a release ships is `git archive` of `php/` under its `.gitattributes`, which `composer test:dist` installs by copy and tests |
