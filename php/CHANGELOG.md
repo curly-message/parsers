@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.0.2 (Unreleased)
+## 1.0.2
 
 * **`plural`, `number` and `currency` round by significant digits whatever
   was asked before them.** The formatter that shows the digits a selection
