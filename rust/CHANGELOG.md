@@ -18,9 +18,9 @@
   answer left the frame every level of a walk stands: 1 456 bytes a level
   of a modifier reading an option, from 2 640, in the benchmark's build. A
   level an Intl facility holds in progress, by resolving from inside a
-  request, stands more than it did, about 450 bytes in that build, which
-  the benchmark counts as the stack of a resolution an option of an Intl
-  request starts.
+  request, which the benchmark counts as the stack of a resolution an
+  option of an Intl request starts, stands 4 736 bytes in that build, from
+  5 088, with the reading of a parser's own defaults below.
 * **`IcuIntl` formats the double the string conversion writes.** Where two
   shortest digit strings read back as a double, `IcuIntl` took the upper
   one, as Rust's `{:e}` writes it, while the string conversion takes the
