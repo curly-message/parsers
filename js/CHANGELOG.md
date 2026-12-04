@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+### 4.0.0 (Unreleased)
 
 * **Breaking: `createParser` reads its options once, when it is called.**
   `onReport`, `customModifiers`, `modifierDefaults`, `onSuspectValue` and
