@@ -1,0 +1,25 @@
+{
+  "description": "The messages that size what a parser keeps between calls (AGENTS.md, section 11). Typical message i is typical[i % typical.length] with every occurrence of index replaced by i in decimal, for i from 0 to count - 1. A message i of a heaviest shape is index, replaced by i, followed by that shape repeated as long as the package keeps a record of the message, whole or in part: the shapes that cost the most to keep for their length.",
+  "count": 10000,
+  "index": "@",
+  "typical": [
+    "Hello, {{name}}! You are visitor number @ today.",
+    "{{user}} shared @ files with {{other}} in the team folder.",
+    "You have {{count:number;}} {{count:plural; one:message; other:messages;}} in inbox @.",
+    "Status @: {{state:eq; draft:Draft saved; live:Published; default:Unknown;}}",
+    "Total @: {{amount:number; maximumFractionDigits:2;}} items in your basket.",
+    "Last login @ was on {{when:date; dateStyle:medium;}} from {{city}}.",
+    "{{n:plural; one:{{n}} new item; other:{{n}} new items; 0:No new items;}} in folder @ since your last visit to {{place}}.",
+    "Welcome back @, {{name}}."
+  ],
+  "heaviest": [
+    "\\{",
+    "{{a:eq;b:{{a:eq;b:{{a}};}};}}",
+    "{{",
+    "{{a}}",
+    "{{a; b:{{a}}}}",
+    "{{}}",
+    "{{a;b}}",
+    "{{a;b:{{}}}}"
+  ]
+}

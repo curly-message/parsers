@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import copy
 import gc
+import hashlib
 import itertools
+import json
 import pickle
 import subprocess
 import sys
@@ -12,6 +14,7 @@ import threading
 import tracemalloc
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from types import FrameType
 from typing import Any
 
@@ -1117,6 +1120,110 @@ def test_what_a_record_is_charged_bounds_what_it_holds(admitting: None) -> None:
                 tracemalloc.stop()
             assert len(kept.records) == count
             assert 0 < held <= kept.spent <= _kept.KEPT_BYTES
+
+
+_SET = Path(__file__).resolve().parents[1] / "kept.json"
+"""The family's set of the messages that size what a parser keeps, a copy of ``spec``'s."""
+
+_SET_SHA256 = "61a44c6587c7c484f1d332e609fb63d3cde97a56bb2989312b0f17c5d78ee15d"
+
+_TYPICAL_CHARGE = 16_520_140
+"""What the set's typical messages are charged on the CPython that charges them most, 3.11."""
+
+
+def _kept_set() -> dict[str, Any]:
+    found: dict[str, Any] = json.loads(_SET.read_bytes())
+    return found
+
+
+def _retained(fill: Callable[[], object]) -> int:
+    """What ``fill`` allocates and leaves held, as tracemalloc counts it."""
+    gc.collect()
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        fill()
+        gc.collect()
+        return tracemalloc.get_traced_memory()[0] - before
+    finally:
+        tracemalloc.stop()
+
+
+def test_the_set_of_kept_messages_is_the_family_s() -> None:
+    assert hashlib.sha256(_SET.read_bytes()).hexdigest() == _SET_SHA256
+
+
+def test_a_parser_keeps_the_typical_messages_within_a_fifth_more_than_they_cost(
+    admitting: None,
+) -> None:
+    held = _kept_set()
+    typical: list[str] = held["typical"]
+    kept = _kept.Kept()
+    kept.early = _kept.KEPT_EVERY
+
+    def fill() -> None:
+        for index in range(held["count"]):
+            message = typical[index % len(typical)].replace(held["index"], str(index))
+            assert kept.of(message) is not None
+
+    retained = _retained(fill)
+    assert len(kept.records) == held["count"] == 10_000
+    assert not kept.full
+    # What they cost on this CPython is no more than the pin, and the charge
+    # no less than what CPython holds for them, their text included.
+    assert retained <= kept.spent <= _TYPICAL_CHARGE
+    assert 1.1 <= _kept.KEPT_BYTES / _TYPICAL_CHARGE <= 1.3
+
+
+def _repeated(shape: str) -> int:
+    """How many times ``shape`` follows the widest index a fill reaches and is kept as a record."""
+
+    def kept(times: int) -> bool:
+        message = "99999" + shape * times
+        return len(message) <= _kept.KEPT_LENGTH and (
+            _kept.compile_(message)[1] <= _kept.KEPT_RECORD
+        )
+
+    low, high = 0, _kept.KEPT_LENGTH // len(shape)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if kept(middle):
+            low = middle
+        else:
+            high = middle - 1
+    return low
+
+
+@pytest.mark.parametrize("shape", _kept_set()["heaviest"])
+def test_messages_of_a_heaviest_shape_fill_the_bound_and_stay_within_it(
+    admitting: None, shape: str
+) -> None:
+    times = _repeated(shape)
+    if "{{" not in "0" + shape * 2:
+        # No message of the shape holds an opening pair, so none asks for a
+        # record (as test_text_with_no_placeholder_asks_for_no_record holds).
+        parser = create_parser()
+        parser.resolve("0" + shape * times, {})
+        assert getattr(parser, "_kept") is None  # noqa: B009
+        return
+    assert times > 0
+    parser = create_parser()
+    kept = _kept_of(parser)
+    kept.early = _kept.KEPT_EVERY
+
+    def fill() -> None:
+        index = 0
+        while not kept.full:
+            parser.resolve(str(index) + shape * times, {})
+            index += 1
+
+    retained = _retained(fill)
+    assert len(kept.records) > 0
+    assert not kept.too_large
+    assert retained <= kept.spent <= _kept.KEPT_BYTES
+    # Near miss: one more repetition and the record is too large to keep.
+    longer = "99999" + shape * (times + 1)
+    assert len(longer) > _kept.KEPT_LENGTH or _kept.compile_(longer)[1] > _kept.KEPT_RECORD
 
 
 def test_a_full_parser_keeps_no_more_and_lets_nothing_go(
