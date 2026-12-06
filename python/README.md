@@ -403,15 +403,28 @@ a message resolved twice counted twice and any other resolution never
 counted, and after them one in 16, drawn at random, keeps what it reads of
 its message, so a parser made for a few resolutions pays for no record and
 a message resolved once rarely gets one. What one parser
-keeps is charged at most 4 MiB. The first record, or message kept as too
-large, that does not fit stops it keeping: nothing it kept is let go, and a
-message it holds no record of is read as before. Neither the payload
+keeps is charged at most 19 MiB, its table's entries included. A record is
+charged an estimate of the bytes it holds, no less than what CPython holds
+for it, which the suite measures with `tracemalloc`; 19 MiB is room for the
+10 000 typical messages of the family's set (`tests/kept.json`, a copy of
+`spec`'s `conformance/bench/kept.json`), which CPython 3.11 to 3.15 charge
+at most 16 520 140 bytes, with a fifth more. The first record, or message
+kept as too large, that does not fit stops it keeping: nothing it kept is
+let go, and a message it holds no record of is read as before. Neither the payload
 nor any option is kept, so a kept message resolves as a parser that keeps
 nothing resolves it. Nothing waits for a record: a resolution drawn while
 the parser reads another, on any thread or from a finalizer or a signal
 handler on the same one, keeps nothing of its message. What a parser keeps
 is no part of its configuration: a copy of it, or one unpickled (as a
 process pool hands a parser to its workers), keeps its own, from nothing.
+What the Intl modifiers keep for the process is no part of that charge:
+each of their caches is bounded by a fixed count, or by the data it reads.
+The requests above, at most 256, and the plural category of a number as a
+request shows it, at most 1 024, keyed by the locale, the kind of rules and
+the digits shown, at most 24 characters, are two of those of a fixed count,
+in entries of bounded size; the locale data merged from Babel's files is
+kept once for each file read, and what names a time zone once for each zone
+of the time zone database.
 
 ## Values
 

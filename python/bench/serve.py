@@ -24,7 +24,7 @@ from types import FrameType
 from typing import Any
 
 import curly_message_parser
-from curly_message_parser import _resolve, _utils, create_parser
+from curly_message_parser import _kept, _resolve, _utils, create_parser
 
 MESSAGES = (
     "Hello, {{name}}!",
@@ -303,6 +303,66 @@ def distinct_messages(count: int) -> Callable[[], object]:
     return run
 
 
+def typical_messages() -> list[str]:
+    """The 10 000 typical messages of the family's set, which size what a parser keeps."""
+    held = json.loads((Path(__file__).resolve().parents[1] / "tests" / "kept.json").read_bytes())
+    typical: list[str] = held["typical"]
+    return [
+        typical[index % len(typical)].replace(held["index"], str(index))
+        for index in range(held["count"])
+    ]
+
+
+TYPICAL_PAYLOAD: dict[str, object] = {
+    "name": "Ada",
+    "user": "Ada",
+    "other": "Bob",
+    "count": 3,
+    "state": "live",
+    "amount": 1234.5,
+    "when": datetime(2026, 1, 31, tzinfo=UTC),
+    "city": "Oslo",
+    "n": 2,
+    "place": "home",
+}
+
+
+def typical_unkept() -> int:
+    """The typical messages a parser holds no record of once each is admitted, past the draw."""
+    messages = typical_messages()
+    kept = _kept.Kept()
+    kept.early = _kept.KEPT_EVERY
+    draw = _kept._draw
+    _kept._draw = lambda bits: 0
+    try:
+        for message in messages:
+            kept.of(message)
+    finally:
+        _kept._draw = draw
+    return len(messages) - len(kept.records)
+
+
+def typical_round() -> Callable[[], object]:
+    """One round over the typical messages, on a parser that kept what it could of them."""
+    messages = typical_messages()
+    keeping = create_parser()
+    draw = _kept._draw
+    _kept._draw = lambda bits: 0
+    try:
+        for _ in range(2):
+            for message in messages:
+                keeping.resolve(message, TYPICAL_PAYLOAD, locale="en")
+    finally:
+        _kept._draw = draw
+
+    def run() -> object:
+        for message in messages:
+            keeping.resolve(message, TYPICAL_PAYLOAD, locale="en")
+        return None
+
+    return run
+
+
 def installed_bytes() -> int:
     package = Path(curly_message_parser.__file__).parent
     return sum(
@@ -369,6 +429,7 @@ VALUES: dict[str, tuple[str, Callable[[], int]]] = {
         "count",
         props_texts_converted,
     ),
+    "typical messages of the set left unkept, each admitted": ("count", typical_unkept),
 }
 
 # Each time row: the runs of its batch, and what builds the one run it times.
@@ -518,6 +579,7 @@ TIMES: dict[str, tuple[int, Callable[[], Callable[[], object]]]] = {
             )
         ),
     ),
+    "resolve: the 10 000 typical messages of the set, once each, kept": (1, typical_round),
     "cst: five catalogue messages": (20, lambda: trees),
     "cst: 5 000 placeholders": (1, lambda: describing(flat(5000))),
     "cst: nested 250 levels": (1, lambda: describing(nested(250))),

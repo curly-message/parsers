@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+* **A parser keeps the records of 10 000 typical messages**: what it keeps
+  is charged at most 19 MiB, up from 4 MiB, which held about 2 600 of them.
+  That is the charge of the 10 000 typical messages of the family's set on
+  the CPython that charges them most, 16 520 140 bytes on 3.11, with a fifth
+  more. A record is still charged at most 16 KiB, now a bound of its own. A
+  parser that resolves those 10 000 again and again reads each whole once
+  (round-robin at the Core level: about 16 µs to 6 µs a resolution), and
+  holds about 11 MB for them, up from about 2.9 MB. What a message resolves
+  to and what it reports do not change.
+
 ## 2.0.0
 
 ### Breaking

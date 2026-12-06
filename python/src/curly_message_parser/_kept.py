@@ -3,7 +3,8 @@
 A record is what a message's text settles for every resolution of it: each
 verdict of the scan and each declaration, read once and whole, and never
 written again. Nothing of a payload, props, a locale or the parser enters it.
-A record is paid for out of ``KEPT_BYTES`` by the bytes it holds; once one
+A record is paid for out of ``KEPT_BYTES`` by an estimate of the bytes it
+holds, no less than CPython holds for it, which the suite measures; once one
 does not fit, nothing more is kept and nothing is let go. A message whose
 record would hold more than ``KEPT_RECORD`` is kept as too large, by the hash
 of its text and paid for as a table entry, so that it is read whole once.
@@ -19,10 +20,15 @@ from typing import Final
 
 from ._utils import Parsed, Scanner, parse_placeholder
 
-KEPT_BYTES: Final = 1 << 22
-"""The most a parser's records hold, in bytes, its table's entries included."""
+KEPT_BYTES: Final = 19 << 20
+"""The most a parser's records are charged, in bytes, its table's entries included.
 
-KEPT_RECORD: Final = KEPT_BYTES >> 8
+It holds the 10 000 typical messages of the family's set, with a fifth more:
+their charge on the CPython that charges them most, and the bound, are pinned
+by the suite.
+"""
+
+KEPT_RECORD: Final = 1 << 14
 """The most one record holds: a message that needs more is read each time it resolves."""
 
 KEPT_LENGTH: Final = 1 << 13
