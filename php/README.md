@@ -568,17 +568,23 @@ as it did.
   catalogue what it took. A process that turns to resolving messages again
   takes a few thousand resolutions to keep them, more for a few hundred
   messages.
-- The records are counted as holding 1 MiB at most, each by more than PHP
-  holds for it, and the oldest make room. A message longer than 8 KiB is not
-  kept. Of one whose record would be counted past 16 KiB, which about 20
-  bare placeholders come to, or one placeholder of 16 options, the text
-  alone is kept, so that it is not read for a record again. A megabyte
-  holds the records of some 350 to 470 lines of a catalogue that declare no
-  option, such as `Hello, {{name}}!`, about 150 of lines with a selection or
-  a plural of two or three options, and 100 to 130 of lines that nest
+- The records are counted as holding 55 MiB at most, each by no less than
+  PHP holds for it, and the oldest make room. That holds the records of the
+  10 000 typical messages of the family's set
+  ([`kept.json`](tests/Unit/Internal/kept.json)), which are counted as
+  holding about 45.7 MiB and for which PHP holds about 24 MiB, with about a
+  fifth more to spare. A message longer than 8 KiB is not kept. Of one
+  whose record would be counted past 16 KiB, which about 20 bare
+  placeholders come to, or one placeholder of 16 options, the text alone is
+  kept, so that it is not read for a record again. The bound holds the
+  records of some 24 000 lines of a catalogue that declare no option, such
+  as `Hello, {{name}}!`, about 10 000 of lines with a selection or a plural
+  of two or three options, and 7 000 to 8 000 of lines that nest
   placeholders in their options, such as a plural of three options each
-  writing `{{count}}`. A resolution in progress holds its record until it
-  returns, kept or not.
+  writing `{{count}}`. Records filled to the bound with the messages PHP
+  holds the most for of what they are counted as, a run of `\{` as long as
+  a record is kept of, hold about 50 MiB. A resolution in progress holds
+  its record until it returns, kept or not.
 - A message is found by a hash of its text under a secret drawn once for the
   process, so no author of messages chooses texts that are found slowly.
   Where the system gives no random bytes, nothing is kept.
@@ -598,8 +604,9 @@ ending the process, as it would for any code, and a host sizes `memory_limit`
 for what it resolves. What a resolution holds is bounded by its message, by
 `MAX_NESTING`, by `MAX_TEXT_LENGTH` and by the re-entry bound, and none of it
 grows with anything outside the call; beside it the process holds the records
-of [what is kept](#what-is-kept), a megabyte at most, which a host that sizes
-`memory_limit` closely counts in; and beside each parser that lives, its
+of [what is kept](#what-is-kept), about 50 MiB at most and about 24 MiB for
+the typical messages of the family's set, which a host that sizes
+`memory_limit` counts in; and beside each parser that lives, its
 `modifierDefaults` composed as [Limits](#limits) says, and what each Intl
 modifier asked of them in each locale, as [Intl](#intl) says. Beside what
 they hold, that is about 3 KB for each modifier they configure that a
@@ -612,8 +619,10 @@ parser.
 Within those bounds, these end a process
 at PHP's default `memory_limit` of 128M, measured on PHP 8.3 by
 [`tools/memory.php`](tools/memory.php) in the shape each row names, which it
-runs at another limit too. Another shape holds what its row says it holds, and
-ends the process where that comes to 128M:
+runs at another limit too, in a process that has kept few records: one whose
+records are full has as much less for each row as they hold. Another shape
+holds what its row says it holds, and ends the process where that comes to
+128M:
 
 | What | Ends the process at 128M from about |
 | --- | --- |
@@ -625,10 +634,14 @@ ends the process where that comes to 128M:
 | host code that reads options it kept one inside another, each in a fiber of its own, while the resolution is in progress, which no bound the parser keeps reaches and the host bounds, as it does the fibers: about 24 KB for each | about 5 300 options, a message of about 74 KB |
 | fibers the host keeps, which the parser does not count | about 7 600 fibers, at about 17 KB each, the host's alone |
 | a list an Intl modifier's props hold, which it reads as text, as ECMAScript's `String()` joins one, up to `MAX_TEXT_LENGTH` | 124 MiB of text, as one string of 1 MiB shared 124 times |
+| the records of [what is kept](#what-is-kept), filled past their bound with the messages PHP holds the most for of what they are counted as | never: 10 000 such messages, each a run of `\{` of 8 KiB, leave about 50 MiB held |
 | a refusal's trace, which refers to the arguments of every frame beneath it unless `zend.exception_ignore_args` is on, as production configurations set it | what the host's frames pass, kept until the refusal is let go |
 
-A thread-safe (ZTS) build keeps each thread's counts apart, as a fiber's are;
-it is not tested.
+A thread-safe (ZTS) build keeps each thread's counts apart, as a fiber's are,
+and each thread's records of [what is kept](#what-is-kept), as it does every
+static property: the 55 MiB they are counted as holding, and the about 50 MiB
+they hold at most, are each thread's there, not the process's. It is not
+tested.
 
 ### Re-entry
 

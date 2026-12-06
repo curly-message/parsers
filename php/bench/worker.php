@@ -18,6 +18,7 @@ declare(strict_types=1);
 use CurlyMessage\Cst;
 use CurlyMessage\Internal\Intl\Cache;
 use CurlyMessage\Internal\Intl\Request;
+use CurlyMessage\Internal\Records;
 use CurlyMessage\Internal\Requests;
 use CurlyMessage\ModifierInput;
 use CurlyMessage\Parser;
@@ -38,6 +39,20 @@ const MESSAGES = [
 function payload(): array
 {
     return ['name' => 'Ada', 'count' => 3, 'gender' => 'female', 'thread' => 'Plans', 'folder' => 'docs', 'amount' => 1234.5, 'due' => '2026-01-31'];
+}
+
+/**
+ * The 10 000 typical messages of the family's set, which size what the
+ * process keeps.
+ *
+ * @return list<string>
+ */
+function typical(): array
+{
+    /** @var array{count: int, index: string, typical: list<string>} $set */
+    $set = json_decode((string) file_get_contents(dirname(__DIR__) . '/tests/Unit/Internal/kept.json'), true, flags: JSON_THROW_ON_ERROR);
+
+    return array_map(static fn(int $at): string => str_replace($set['index'], (string) $at, $set['typical'][$at % count($set['typical'])]), range(0, $set['count'] - 1));
 }
 
 function nested(int $depth): string
@@ -71,6 +86,22 @@ function operation(string $row): Closure
                 foreach (MESSAGES as $message) {
                     $met += 1;
                     $parser->resolve("{$met} {$message}", $payload, locale: 'en');
+                }
+            };
+        })(),
+        // A worker that resolves the typical messages by turns, once what it
+        // keeps of them has settled: each is read for its record first.
+        'typical' => (static function () use ($parser): Closure {
+            $messages = typical();
+            $payload = ['name' => 'Ada', 'user' => 'Ada', 'other' => 'Grace', 'count' => 3, 'state' => 'live', 'amount' => 1234.5, 'when' => '2026-01-31', 'city' => 'Prague', 'n' => 2, 'place' => 'docs'];
+
+            foreach ($messages as $message) {
+                Records::admit($message);
+            }
+
+            return static function () use ($parser, $messages, $payload): void {
+                foreach ($messages as $message) {
+                    $parser->resolve($message, $payload, locale: 'en');
                 }
             };
         })(),
@@ -433,6 +464,17 @@ final class Serialized implements JsonSerializable
     }
 }
 
+// The bytes the records of the typical messages are counted as holding,
+// each read for its record.
+function typical_counted(): int
+{
+    foreach (typical() as $message) {
+        Records::admit($message);
+    }
+
+    return Records::kept()[1];
+}
+
 // The host code a resolution of the catalogue runs: each value's `__toString`
 // or `jsonSerialize`.
 function host_calls(): int
@@ -494,6 +536,7 @@ if (($arguments[0] ?? null) === '--count') {
     $count = match ($arguments[1] ?? '') {
         'host-calls' => host_calls(),
         'modifier-calls' => modifier_calls(),
+        'typical-counted' => typical_counted(),
         default => throw new InvalidArgumentException('No count row is named `' . ($arguments[1] ?? '') . '`.'),
     };
     fwrite(STDOUT, "{$count}\n");

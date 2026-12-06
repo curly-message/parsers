@@ -10,6 +10,7 @@ declare(strict_types=1);
 // shape. A run at one size is `php tools/memory.php <limit> <shape> <size>
 // run`, which exits 0 where the resolution returned.
 
+use CurlyMessage\Internal\Records;
 use CurlyMessage\ModifierInput;
 use CurlyMessage\Option;
 use CurlyMessage\Parser;
@@ -37,7 +38,14 @@ const SHAPES = [
     'kept-fibers' => ['options a host modifier kept, each read in a fiber of its own from inside the one before, while the resolution is in progress', 'options', 1_000, false],
     'fibers' => ['fibers the host keeps suspended, outside any resolution', 'fibers', 1_000, false],
     'props-list' => ['a props list an Intl modifier reads as text, one string of 1 MiB written many times', 'MiB of list', 8, true],
+    'kept' => ['the records of what is kept, filled past their bound with messages of `\\{` repeated, which PHP holds the most for of what a record is counted as', 'messages', 10_000, false],
 ];
+
+/**
+ * The shapes held within a bound, and the size past it each is run at: one
+ * that resolves there does not end the process at any size.
+ */
+const BOUNDED = ['kept' => 10_000];
 
 /** Resolves the shape at the size, in this process. */
 function run(string $shape, int $size): string
@@ -130,6 +138,13 @@ function run(string $shape, int $size): string
 
             return (string) count($fibers);
         })(),
+        'kept' => (static function () use ($parser, $size): string {
+            for ($at = 0; $at < $size; $at += 1) {
+                Records::admit("{$at}" . str_repeat('\\{', 4_019));
+            }
+
+            return $parser->resolve('{{a}}', ['a' => Records::kept()[0]]);
+        })(),
         'props-list' => $parser->resolve('{{n:number}}', ['n' => ['value' => 5, 'props' => ['number' => ['style' => array_fill(0, $size, $shared)]]]], locale: 'en'),
         default => throw new ValueError("No shape is named {$shape}."),
     };
@@ -191,7 +206,7 @@ function resolves(string $limit, string $shape, int $size): ?bool
     throw new RuntimeException("{$shape} at {$size} ended otherwise than at the limit: {$errors}");
 }
 
-/** The least size the limit ends, within a fiftieth of it; null where the shape cannot run here. */
+/** The least size the limit ends, within a fiftieth of it; 0 where it ends none, and null where the shape cannot run here. */
 function least(string $limit, string $shape): ?int
 {
     $low = 0;
@@ -206,6 +221,10 @@ function least(string $limit, string $shape): ?int
 
         if (!$resolved) {
             break;
+        }
+
+        if ($high >= (BOUNDED[$shape] ?? PHP_INT_MAX)) {
+            return 0;
         }
 
         $low = $high;
@@ -247,5 +266,9 @@ foreach (SHAPES as $shape => [$what, $unit]) {
     }
 
     $size = least($limit, $shape);
-    fwrite(STDOUT, $size === null ? "{$shape}: {$what}: needs ext-intl\n" : "{$shape}: {$what}: ends at {$limit} from about {$size} {$unit}\n");
+    fwrite(STDOUT, match ($size) {
+        null => "{$shape}: {$what}: needs ext-intl\n",
+        0 => "{$shape}: {$what}: does not end at {$limit}, past its bound at " . (BOUNDED[$shape] ?? 0) . " {$unit}\n",
+        default => "{$shape}: {$what}: ends at {$limit} from about {$size} {$unit}\n",
+    });
 }
