@@ -384,9 +384,8 @@ export module Parser {
   export type T<C extends Parser.Context = Parser.Context> = {
     /**
      * Interpolates the message against the given context and returns the result.
-     * What the parser read off a message's text is kept once it has resolved
-     * that text twice, within bounds the README states; nothing read from the
-     * context is.
+     * What the parser read off a message's text is kept, within a bound in
+     * bytes the README states; nothing read from the context is.
      */
     resolve: Resolve<C>;
   };
@@ -428,9 +427,8 @@ export module Parser {
   export type Full<C extends Parser.Context = Parser.Context> = {
     /**
      * Interpolates the message against the given context and returns the result.
-     * What the parser read off a message's text is kept once it has resolved
-     * that text twice, within bounds the README states; nothing read from the
-     * context is.
+     * What the parser read off a message's text is kept, within a bound in
+     * bytes the README states; nothing read from the context is.
      */
     resolve: Resolve<C>;
     /**

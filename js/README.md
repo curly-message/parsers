@@ -123,18 +123,29 @@ takes the four inputs resolution is defined over, plus the message's own id:
 
 A parser keeps what it read off a message's text — where its placeholders are,
 and what each spells — once it has resolved that text twice, so a catalogue
-resolved over and over reads each message on its first two resolutions and not
-after. What it keeps depends on the text alone: every resolution reads the
-payload, the props and the locale afresh, lays the props over the defaults the
-parser read when it was created, and reports as the first one did.
-Each parser keeps at most 1 024 messages and 131 072 characters of them, the
-oldest making room, and none longer than 8 192 characters, which
-are read on every call, and none holding neither `{{` nor a backslash, which is
-its own text and so is never read; the bounds count characters, and a kept
-message takes more memory the more placeholders it holds. A text seen once is
-only remembered, as many again and as long, so a stream of messages that never
-come back pushes out nothing a parser keeps. It keeps a copy of each text, so a
-message cut out of a longer string holds nothing of that string alive.
+resolved over and over reads each message on its first two resolutions and
+not after. What it keeps depends on the text alone: every
+resolution reads the payload, the props and the locale afresh, lays the props
+over the defaults the parser read when it was created, and reports as the
+first one did.
+Each parser keeps at most 22 MiB, counted in bytes: for each message its own
+copy of the text, what it has read off it so far, which grows as later
+resolutions read an option another payload selects, and the message's place
+in the parser's table. The count is the package's own, of what a 64-bit V8
+holds at most for each piece, so it is the same on every runtime; the tests
+hold it to no less than the engine holds on Node and on Bun, where they can
+have it collect first. It has room for a catalogue of 10 000 typical
+messages, which count about 19.0 MB and which Node holds in about 15 MB.
+Past that the oldest messages make room, whether or not they were resolved
+since. A text seen once is only remembered, as a number in a table of at most
+128 KiB, which the 22 MiB include, until it is seen again or another text
+takes its place there, which costs it one more resolution before it is kept:
+a stream of messages that never come back pushes out nothing a parser keeps,
+but for the rare one whose number is that of a text seen before. None longer
+than 8 192 characters is kept, which is read on every call, and none holding
+neither `{{` nor a backslash, which is its own text and so is never read. A
+parser keeps a copy of each text, so a message cut out of a longer string
+holds nothing of that string alive.
 
 A caller that holds its messages can hold what is read off them as well.
 `compile(message)` returns a compiled message, whose `resolve(context?)` returns

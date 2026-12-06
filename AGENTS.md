@@ -179,6 +179,21 @@ exponential. Reaching for a regular expression here, or dropping the memo,
 needs an explicit check that neither reintroduces backtracking or re-reading;
 if you touch the scan and can't establish that, flag it.
 
+**What a parser keeps is counted in bytes, all of it.** `KEPT_BYTES`
+(`src/index.ts`) bounds what a parser keeps between calls: each kept
+message's copy of its text, what was read off it, its place in the table,
+and the table of the texts seen once. A record's `charge` is counted by the
+`held*` functions of `src/utils.ts`, at no less than a 64-bit V8 holds, and
+grows as a later resolution reads more of the message; whatever a record
+comes to hold joins its charge where it is built, through the record's
+`keeper`, so a walk is handed the message alone and a kept message resolved
+again does no more than it did before the count. The bound is sized by
+`tests/data/kept.json`, the family's copy: its 10 000 typical messages fit
+with a fifth to spare, and `kept.spec.ts` pins what they count, holds the
+count to the engine's heap on Node and Bun and fills the bound with each of
+the heaviest shapes.
+`KEPT_BYTES`, `SEEN` and `KEPT_LENGTH` are load-bearing.
+
 **Resolving a message must not throw.** A missing payload key yields the
 declared default, and so does a modifier the parser does not know — that one
 reports as well, because naming a modifier nobody registered is a defect in
@@ -193,9 +208,10 @@ its `CHANGELOG.md` and the doc comments in `src/types.ts`.
   the parameters a message names, `cst.spec.ts` for the tree a message is
   described by, `types.spec.ts` for the type surface, `checker.spec.ts` for
   what the types cost a consumer's checker, `length.spec.ts` for the text
-  length, and `conformance.spec.ts` for the specification's conformance
-  set, driven through `tests/conformance/adapter.ts` — with fixtures in
-  `tests/data/`.
+  length, `cache.spec.ts` and `kept.spec.ts` for what a parser keeps of a
+  message and its bound, and `conformance.spec.ts` for the specification's
+  conformance set, driven through `tests/conformance/adapter.ts` — with
+  fixtures in `tests/data/`.
 - `js/tests/types/`: `types.spec.ts` compiled a second time, as a consumer
   compiles it — against the shipped declarations, at `skipLibCheck: false` —
   with `surface.ts` asserting those declarations are the source's.

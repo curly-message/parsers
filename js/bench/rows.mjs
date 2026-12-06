@@ -71,8 +71,41 @@ const PLAIN = [
 
 const PAYLOAD = { name: 'Ada', count: 3, gender: 'female', thread: 'Plans', folder: 'docs', amount: 1234.5, due: new Date(Date.UTC(2026, 0, 31)) };
 
-// A catalogue of 2 000 distinct messages, more than a parser keeps.
+// A catalogue of 2 000 distinct messages.
 const CATALOGUE = Array.from({ length: 2000 }, (_, index) => `${MESSAGES[index % MESSAGES.length]} (${index})`);
+
+// The messages that size what a parser keeps: `count` of the typical ones,
+// each a text of its own, and a payload that names what they read.
+const KEPT = JSON.parse(readFileSync(new URL('../tests/data/kept.json', import.meta.url), 'utf8'));
+const typical = (count = KEPT.count) => Array.from({ length: count }, (_, index) => KEPT.typical[index % KEPT.typical.length].split(KEPT.index).join(`${index}`));
+const TYPICAL = { name: 'Ada', user: 'Ada', other: 'Grace', count: 3, state: 'live', amount: 12.5, when: new Date(Date.UTC(2026, 0, 31)), city: 'Brno', n: 3, place: 'here' };
+
+// What a parser keeps of the typical messages once it has resolved each in
+// turn often enough that none is only remembered, its table of the texts seen
+// once included: a
+// parser puts each message it keeps into a `Map`, counted in bytes under
+// `charge`, which is zero once the message made room for another.
+const kept = () => {
+  const put = Map.prototype.set;
+  const records = [];
+  const parser = createParser();
+
+  Map.prototype.set = function set(key, value) {
+    if (typeof value?.charge === 'number' && 'source' in value) records.push(value);
+
+    return put.call(this, key, value);
+  };
+
+  try {
+    for (let turn = 0; turn < 8; turn += 1) {
+      for (const message of typical()) parser.resolve(message, { payload: TYPICAL, locale: 'en' });
+    }
+  } finally {
+    Map.prototype.set = put;
+  }
+
+  return { missing: KEPT.count - records.filter(({ charge }) => charge > 0).length, bytes: records.reduce((bytes, { charge }) => bytes + charge, 4 * (1 << 15) + 128) };
+};
 
 // A message the parser keeps, resolved again with the same context: what a
 // resolution costs once nothing of the message is left to read.
@@ -205,7 +238,17 @@ export default [
   { name: 'resolve: an ordinal selection, parser defaults, again', kind: 'time', run: again('{{count:ordinal; one:st; two:nd; few:rd; other:th}}', resolveDefaults) },
   { name: 'createParser: defaults for a number and a date', kind: 'time', run: () => () => createParser(CREATED) },
   { name: 'createParser: defaults for a number and a date, then one formatted number', kind: 'time', run: () => () => createParser(CREATED).resolve('{{amount:number}}', { payload: PAYLOAD, locale: 'en' }) },
-  { name: 'resolve: 2 000 catalogue messages, more than a parser keeps', kind: 'time', run: () => {
+  { name: 'kept: typical messages of 10 000 a parser does not keep', kind: 'count', run: () => kept().missing },
+  { name: 'kept: bytes a parser counts for 10 000 typical messages', kind: 'count', run: () => kept().bytes },
+  { name: 'resolve: 8 000 typical messages in turn, each kept', kind: 'time', run: () => {
+    const parser = createParser();
+    const messages = typical(8000);
+
+    return () => {
+      for (const message of messages) parser.resolve(message, { payload: TYPICAL, locale: 'en' });
+    };
+  } },
+  { name: 'resolve: 2 000 catalogue messages', kind: 'time', run: () => {
     const parser = createParser();
 
     return () => {
