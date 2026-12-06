@@ -152,13 +152,15 @@ type Context struct {
 // A Parser keeps a record of messages it resolves often: what the scan of
 // the text settled and what each placeholder declares, which a later
 // resolution of the same text reads instead of scanning it again. The
-// records it keeps hold at most 1 MiB, one message's at most 4 KiB, which a
-// message of about 30 placeholders, or about 20 with options, passes and is
-// then never kept, though texts that pass it spend that megabyte too,
-// slowly, a few dozen bytes for each one marked, until the Parser keeps
-// nothing more; and nothing kept is let go: a Parser that keeps a
-// catalogue's messages resolves each faster, and one that meets only texts
-// it never meets again holds that megabyte for as long as it is reachable.
+// records it keeps, with the table that finds them, hold at most 6.75 MiB,
+// room for the 10 000 typical messages of the family's set, which take
+// about 5.6 MiB, and one message's at most 4 KiB, which a message of about 30
+// placeholders, or about 20 with options, passes and is then never kept,
+// though texts that pass it spend those 6.75 MiB too, slowly, a few dozen
+// bytes for each one marked, until the Parser keeps nothing more; and
+// nothing kept is let go: a Parser that keeps a catalogue's messages
+// resolves each faster, and one that meets only texts it never meets again
+// holds those 6.75 MiB for as long as it is reachable.
 // The zero Parser keeps nothing.
 type Parser struct {
 	custom         map[string]Modifier

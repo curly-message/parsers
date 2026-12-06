@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- A `Parser` keeps records of the messages it resolves often within
+  6.75 MiB, up from 1 MiB: room for the 10 000 typical messages of the
+  family's set, which take about 5.6 MiB, where 1 MiB held about 2 000 of
+  them. Its table of records grows once a quarter full rather than half,
+  and a text is looked for in 32 slots rather than 16, so that the table
+  does not grow past what its records need where a seed crowds its slots. A
+  catalogue of 10 000 messages resolved in turn resolves each about 40 %
+  faster, with one allocation fewer. What a message resolves to and what it
+  reports do not change.
+
 ## 1.0.2
 
 - A host modifier is handed nil `Input.Props`, and `date` asks

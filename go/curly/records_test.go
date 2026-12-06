@@ -190,11 +190,19 @@ func TestRecordsStayWithinTheBudget(t *testing.T) {
 		p := New(Options{})
 		before := heldBytes()
 
-		for i := range 200000 / times {
+		// As many messages again once the budget is spent as it took to
+		// spend it.
+		spentAt := 0
+
+		for i := 0; i < keptBudget/times && (spentAt == 0 || i < 2*spentAt); i++ {
 			m := "{{a; b:c}} " + strconv.Itoa(i)
 
 			for range times {
 				p.Resolve(m, Context{})
+			}
+
+			if spentAt == 0 && p.records.full.Load() {
+				spentAt = i + 1
 			}
 		}
 

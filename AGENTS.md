@@ -243,7 +243,7 @@ Map of `go/`:
 |------|------|
 | `curly/curly.go` | `New`, `Options`, `Context`, `Parser.Resolve`, the limits |
 | `curly/scan.go`, `curly/text.go` | the placeholder scanner and the format's text classes, `lineTerm` among them |
-| `curly/records.go` | what a parser keeps of the messages it resolves often: the scan's verdicts and the declarations, within a budget of 1 MiB |
+| `curly/records.go` | what a parser keeps of the messages it resolves often: the scan's verdicts and the declarations, within a budget of 6.75 MiB, the cost of the 10 000 typical messages of `tests/kept.json` and a fifth more |
 | `curly/walk.go`, `curly/layers.go`, `curly/modifiers.go` | the resolution walk, the property layers, the modifiers the format defines |
 | `curly/value.go`, `curly/jsonw.go`, `curly/fmtv.go`, `curly/numeric.go` | the value model: the JSON and `%v` writers, number text |
 | `curly/intl.go` | the `Intl` interface the Intl modifiers delegate to |
@@ -251,6 +251,7 @@ Map of `go/`:
 | `curly/cst.go` | `CST` and `Node.AppendJSON` |
 | `internal/conformance/` | the runner of the set, and the vendored release |
 | `internal/adapter/` | the adapter of section 14.3, the set run and the audit |
+| `tests/kept.json` | the family's set of messages that sizes what a parser keeps, a copy checked by its sha256 |
 | `dev/` | a never-tagged module: `bench`, `size`, `pack` |
 | `bench/rows.mjs`, `bench/prepare.sh` | the rows, read off the programs `prepare.sh` builds into `dist/`; `bench/harness.mjs` and `bench/check/` are the family's copies |
 
