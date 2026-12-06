@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -272,6 +273,58 @@ func distinct(count int) []string {
 	return out
 }
 
+// typical is the 10 000 typical messages of tests/kept.json, the family's
+// set that sizes what a parser keeps, read beside the dist/ this program is
+// built into.
+func typical() []string {
+	exe, err := os.Executable()
+	if err != nil {
+		panic(err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "..", "tests", "kept.json"))
+	if err != nil {
+		panic(err)
+	}
+
+	var set struct {
+		Count   int
+		Index   string
+		Typical []string
+	}
+
+	if err := json.Unmarshal(raw, &set); err != nil {
+		panic(err)
+	}
+
+	out := make([]string, set.Count)
+
+	for i := range out {
+		out[i] = strings.ReplaceAll(set.Typical[i%len(set.Typical)], set.Index, strconv.Itoa(i))
+	}
+
+	return out
+}
+
+// typicalPayload holds every name the typical messages read.
+var typicalPayload = map[string]any{
+	"name": "Ada", "user": "Ada", "other": "Grace", "count": 3.0, "state": "live",
+	"amount": 1234.5, "when": time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), "city": "Paris", "n": 2.0, "place": "the shop",
+}
+
+// keeping is a parser with a stand-in Intl that has resolved each of
+// messages often enough to keep it, but for one in about 40 000 runs.
+func keeping(messages []string) (*curly.Parser, func(int)) {
+	p, context := curly.New(curly.Options{Intl: standIn{}}), curly.Context{Payload: typicalPayload, Locale: &english}
+	resolve := func(i int) { p.Resolve(messages[i%len(messages)], context) }
+
+	for i := range 300 * len(messages) {
+		resolve(i)
+	}
+
+	return p, resolve
+}
+
 // warm resolves message often enough that the parser keeps it.
 func warm(p *curly.Parser, message string, context curly.Context) *curly.Parser {
 	for range 1 << 10 {
@@ -398,6 +451,16 @@ var rows = []row{
 
 		return math.Round((allocs(1100) - allocs(100)) / 1000)
 	}},
+	{name: "allocations: resolving each of the 10 000 typical messages of tests/kept.json once, each kept, with a stand-in Intl", count: func() float64 {
+		messages := typical()
+		_, resolve := keeping(messages)
+
+		return testing.AllocsPerRun(1, func() {
+			for i := range messages {
+				resolve(i)
+			}
+		})
+	}},
 	{name: "allocations: resolving a message with no placeholder", count: func() float64 {
 		p, context := curly.New(curly.Options{}), curly.Context{Payload: payload}
 
@@ -473,6 +536,15 @@ var rows = []row{
 	{name: "resolve: 10 placeholders whose wrapper holds empty props", batch: 1000, setup: resolving(emptyLayer(10))},
 	{name: "resolve: 100 catalogue messages in turn", batch: 10000, setup: cycling(distinct(100))},
 	{name: "resolve: 100 000 catalogue messages in turn, each its own text", batch: 10000, setup: cycling(distinct(100000))},
+	{name: "resolve: the 10 000 typical messages of tests/kept.json in turn, each kept, with a stand-in Intl", batch: 10000, setup: func() func() {
+		_, resolve := keeping(typical())
+		i := 0
+
+		return func() {
+			resolve(i)
+			i++
+		}
+	}},
 	{name: "resolve: a host modifier reading its option", batch: 10000, setup: resolving("{{name:test; a:Dear {{name}}}}", curly.Options{
 		CustomModifiers: map[string]curly.Modifier{"test": func(in curly.Input) (any, error) { return in.Options[0].Value(), nil }},
 	}, curly.Context{Payload: payload})},

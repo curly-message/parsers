@@ -19,10 +19,10 @@ import (
 // would hold more than keptRecord is marked instead, by the hash of its text
 // alone, so that it is never read whole again.
 const (
-	keptBudget = 1 << 20 // bytes a parser's records hold, at most
-	keptRecord = 1 << 12 // bytes one record holds, at most
-	keptLength = 1 << 13 // the longest message looked up
-	keptEvery  = 16      // a parser reads one record for this many messages it does not keep
+	keptBudget = 27 << 18 // bytes a parser's records hold, at most: the typical messages' cost and a fifth more
+	keptRecord = 1 << 12  // bytes one record holds, at most
+	keptLength = 1 << 13  // the longest message looked up
+	keptEvery  = 16       // a parser reads one record for this many messages it does not keep
 )
 
 // allocated bounds from above what the runtime sets aside for n bytes: no
@@ -157,7 +157,7 @@ func compile(src string) (*record, int, *scanner) {
 // table is the records a parser keeps, by a hash of their text a message's
 // author cannot predict. It is only ever added to, by one writer at a time,
 // and read without a lock: a slot is written once, and a table is replaced
-// by one twice its size where it would fill past half, or where a text to
+// by one twice its size where it would fill past a quarter, or where a text to
 // add finds none of its slots free. A text is looked for in keptProbe slots
 // and no further, so no set of texts makes a lookup long, and what growing
 // costs is charged to the budget like a record. marks is the same for the
@@ -174,7 +174,7 @@ type table struct {
 }
 
 const (
-	keptProbe = 16
+	keptProbe = 32
 	keptSlots = 64 // of a parser's first table
 )
 
@@ -346,9 +346,9 @@ func (k *records) admit(src string) (*record, *scanner) {
 
 // keep adds r, which holds size bytes, to t where the budget holds it.
 func (k *records) keep(t *table, r *record, size int) {
-	// A table half full, or with no slot free where the record would go, is
+	// A table a quarter full, or with no slot free where the record would go, is
 	// replaced by one twice its size, which the record pays for.
-	grow := 2*(t.count+1) > len(t.slots) || t.vacant(r.src) == nil
+	grow := 4*(t.count+1) > len(t.slots) || t.vacant(r.src) == nil
 
 	if grow {
 		size += allocated(int(unsafe.Sizeof(*t))) + allocated(2*len(t.slots)*8)

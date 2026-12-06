@@ -28,12 +28,14 @@ p.Resolve("Hello, {{name; default:Guest;}}!", curly.Context{
 A `Parser`'s configuration is fixed once `New` returns it, and it is safe for
 concurrent use. It keeps a record of messages it resolves often, so that a
 later resolution of the same text reads what each placeholder declares
-instead of scanning the text again: at most 1 MiB of records and 4 KiB for
-one message, which a message of about 30 placeholders, or about 20 with
-options, passes and is then never kept, though texts that pass it spend that
-megabyte too, slowly, a few dozen bytes for each one marked, until the
-`Parser` keeps nothing more; and nothing it keeps is let go while the
-`Parser` is reachable. A program that resolves a catalogue makes one `Parser`
+instead of scanning the text again: at most 6.75 MiB of records, with the table
+that finds them, and 4 KiB for one message. That holds the 10 000 typical
+messages of the family's set (`tests/kept.json`), which take about 5.6 MiB, a
+charge no less than the bytes the Go runtime holds for them. A message of
+about 30 placeholders, or about 20 with options, passes the 4 KiB and is then
+never kept, though texts that pass it spend those 6.75 MiB too, slowly, a few
+dozen bytes for each one marked, until the `Parser` keeps nothing more; and
+nothing it keeps is let go while the `Parser` is reachable. A program that resolves a catalogue makes one `Parser`
 and keeps it; one that would hold no memory between resolutions makes a
 `Parser` for each.
 `Resolve` never panics on a message or a payload: a defect resolves the
@@ -541,6 +543,12 @@ out the cases that hand over a value refusing to be read: a Go host has none,
 since payload and props are read as maps, which run no host code.
 `internal/adapter/testdata/failing.txt` lists the cases of the vendored set
 the parser is known to fail, and why.
+
+`tests/kept.json` is a copy of the family's set of messages that sizes what a
+`Parser` keeps, checked against the sha256 the suite pins: the suite keeps
+each of its 10 000 typical messages, holds what that charges to the cost it
+pins, and fills the budget with each of its heaviest shapes, holding what the
+heap retains to the charge and the charge to the budget.
 
 ## Benchmarks
 
