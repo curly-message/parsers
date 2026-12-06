@@ -307,6 +307,26 @@ final class RecordsTest extends TestCase
         self::assertSame(array_sum(array_map(static fn(Record $record): int => $record->charge, self::table())), Records::kept()[1]);
     }
 
+    public function testKeepsTheOrderOfItsRecordsAsTheyAreLetGo(): void
+    {
+        for ($at = 0; $at < 8; $at += 1) {
+            for ($each = 0; $each < 2_500; $each += 1) {
+                Records::admit("{$at} {$each} " . str_repeat('{{a; b:{{c}}}} ', 6));
+            }
+
+            $order = (new \ReflectionClass(Records::class))->getStaticPropertyValue('order');
+            $table = (new \ReflectionClass(Records::class))->getStaticPropertyValue('table');
+
+            self::assertIsArray($order);
+            self::assertIsArray($table);
+            $last = array_key_last($order);
+
+            self::assertIsInt($last);
+            self::assertSame(array_keys($table), array_values($order));
+            self::assertLessThanOrEqual(2 * count($table) + 1, $last + 1);
+        }
+    }
+
     /** @return iterable<string, array{\Closure(int): string}> */
     public static function shapes(): iterable
     {
