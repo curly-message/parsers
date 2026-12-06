@@ -126,6 +126,13 @@ pub fn plain(json: &Json) -> Value {
     }
 }
 
+/// The value a JSON text stands for, with no tag read.
+pub fn read(text: &str) -> Result<Value, RunError> {
+    serde_json::from_str::<Json>(text)
+        .map(|json| plain(&json))
+        .map_err(|error| RunError::new(format!("The text is not JSON: {error}")))
+}
+
 /// The value a case's input stands for: every tagged object replaced by what
 /// its tag names, at every depth, and everything else as JSON describes it.
 /// An unknown tag, or a `nodes` tag without a numeric count, is the set's

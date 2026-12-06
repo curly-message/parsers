@@ -188,14 +188,6 @@ impl Name {
             Self::Unescaped(name) => name,
         }
     }
-
-    /// The bytes the name holds beside itself.
-    pub(crate) fn capacity(&self) -> usize {
-        match self {
-            Self::Span(..) => 0,
-            Self::Unescaped(name) => name.capacity(),
-        }
-    }
 }
 
 /// An option a placeholder declares, its value left as a span to render: a

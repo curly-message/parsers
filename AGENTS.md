@@ -369,8 +369,8 @@ Map of `rust/`:
 | `src/intl.rs`, `src/formatting.rs` | the `Intl` interface the Intl modifiers delegate to, and the modifiers' requests |
 | `src/ecma.rs`, `src/icu.rs` | with `intl`: ECMA-402's reading of a request's options, and `IcuIntl`, with `UNEXPRESSIBLE` |
 | `src/report.rs` | `Report`, `Code`, `Origin` and the escaped excerpt |
-| `src/records.rs` | what a parser keeps of the messages it resolves often: the scan's verdicts and the declarations, within a budget of 1 MiB |
-| `tests/` | the suite, linked against the crate as a consumer links it; `tests/conformance/adapter.rs` is the adapter of section 14.3 |
+| `src/records.rs` | what a parser keeps of the messages it resolves often: the scan's verdicts and the declarations, within a budget of 4 MiB, the cost of the 10 000 typical messages of `tests/kept.json` and a fifth more |
+| `tests/` | the suite, linked against the crate as a consumer links it; `tests/conformance/adapter.rs` is the adapter of section 14.3, and `tests/kept.json` the family's set of messages that sizes what a parser keeps, a copy checked by its sha256 |
 | `conformance/` | `curly-message-conformance`, `publish = false`: the runner of the set, the vendored release and Node's answers to its requests |
 | `bench/` | `curly-message-bench`, `publish = false`: the programs the rows run; `bench/rows.mjs`, `bench/prepare.sh`; `bench/harness.mjs` and `bench/check/` are the family's copies |
 
@@ -453,13 +453,18 @@ The rules of `js/` above hold here, in their Rust form:
   budget is spent, takes the parser's one lock where it is free and writes a
   mark or a record; the one that finds the budget spent writes a
   flag, and nothing shared is written after it. A record is paid for out of
-  1 MiB by no less than an allocator sets aside for it, and holds what the
+  4 MiB by no less than an allocator sets aside for it, as the table and
+  the marks are, and holds what the
   message's text settles alone, never a payload, an option's rendering or a
-  result. The frame of `Walker::render` is what each level of a resolution in
-  progress stands on the stack, and the benchmark's stack rows gate it: the
-  request of an Intl modifier (`Walker::intl`) and a lookup of the records
-  (`Records::paced`) stand in frames of their own, and are not inlined into
-  it.
+  result: the text, and one run of 16-bit numbers for its openings, what
+  each placeholder declares and its options, so that a resolution reads a
+  record from two allocations. The frame of `Walker::render` is what each
+  level of a resolution in progress stands on the stack, and the benchmark's
+  stack rows gate it: the request of an Intl modifier (`Walker::intl`), a
+  lookup of the records (`Records::paced`), the reading of what a
+  placeholder declares off its text (`Walker::spelled`) and a comparison
+  (`Builtin::select`) stand in frames of their own, and are not inlined
+  into it.
 - **What a parser reads of its own defaults is read once, as it is built.**
   With `intl`, a builder handed an Intl facility reads, in `build`, the
   ECMA-402 options of `number`, `currency`, `plural` and `date` off the props

@@ -12,6 +12,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
+use curly_message_conformance as conformance;
 use curly_message_parser::{
     Category, Context, Intl, MAX_SERIALIZED_LENGTH, ModifierError, ModifierInput, Object, Parser,
     ParserBuilder, Refusal, Request, Value, cst,
@@ -25,12 +26,29 @@ thread_local! {
     static LARGE: Cell<(usize, usize)> = const { Cell::new((usize::MAX, 0)) };
     static LARGEST: Cell<usize> = const { Cell::new(0) };
     static LIVE: Cell<isize> = const { Cell::new(0) };
+    static COUNTED: Cell<isize> = const { Cell::new(0) };
 }
 
-// The bytes the allocator holds for this thread, a size at most `isize::MAX`
-// as a `Layout` keeps it.
-fn live(change: isize) {
-    let _ = LIVE.try_with(|live| live.set(live.get() + change));
+// What a parser counts an allocation of `bytes` as holding, when it counts
+// what it keeps: a quarter above its size, or 32 bytes above where that is
+// more.
+fn counted(bytes: usize) -> isize {
+    match bytes {
+        0 => 0,
+        bytes => (bytes + (bytes / 4).max(32)).cast_signed(),
+    }
+}
+
+// The bytes the allocator holds for this thread, each a size at most
+// `isize::MAX` as a `Layout` keeps it, and what a parser would count them
+// as.
+fn live(before: usize, after: usize) {
+    let _ = LIVE.try_with(|live| live.set(live.get() + after.cast_signed() - before.cast_signed()));
+    let _ = COUNTED.try_with(|held| held.set(held.get() + counted(after) - counted(before)));
+}
+
+fn held() -> (isize, isize) {
+    (LIVE.with(Cell::get), COUNTED.with(Cell::get))
 }
 
 fn count(bytes: usize) {
@@ -44,7 +62,7 @@ fn count(bytes: usize) {
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         count(layout.size());
-        live(layout.size().cast_signed());
+        live(0, layout.size());
         let _ = LARGE.try_with(|large| {
             let (from, count) = large.get();
 
@@ -57,14 +75,14 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        live(-layout.size().cast_signed());
+        live(layout.size(), 0);
         // SAFETY: the caller's contract is passed on as it is.
         unsafe { System.dealloc(ptr, layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         count(new_size);
-        live(new_size.cast_signed() - layout.size().cast_signed());
+        live(layout.size(), new_size);
         // SAFETY: the caller's contract is passed on as it is.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -554,37 +572,269 @@ fn a_parser_keeps_nothing_of_the_first_messages_it_resolves() {
     });
 }
 
-#[test]
-fn what_a_parser_keeps_stays_within_its_budget() {
-    alone(|| {
-        let parser = Parser::new();
-        let payload = Object::new().with("gender", "female").with("name", "Ada");
-        let context = Context::new().payload(&payload);
-        // Each message often enough for a parser to keep it.
-        let stream = |range: std::ops::Range<usize>| {
-            for index in range {
-                let message = format!("{SELECTION} Message {index} of a catalogue.");
+// The messages that size what a parser keeps, the family's, which every
+// implementation holds a copy of.
+const KEPT: &str = include_str!("kept.json");
+const KEPT_DIGEST: &str = "61a44c6587c7c484f1d332e609fb63d3cde97a56bb2989312b0f17c5d78ee15d";
 
-                for _ in 0..64 {
-                    parser.resolve(message.as_str(), &context);
-                }
-            }
+// What a parser counts everything it keeps as holding, at most: its records,
+// the table that finds them and the marks.
+const KEPT_BUDGET: isize = 4 << 20;
+
+// What the typical messages are counted as, with the table and the marks:
+// the most of the 64-bit toolchains and systems the suite runs on.
+const KEPT_TYPICAL: isize = 3_429_210;
+
+// The bound is what the typical messages cost, with a fifth more.
+const _: () =
+    assert!(10 * KEPT_BUDGET >= 11 * KEPT_TYPICAL && 10 * KEPT_BUDGET <= 13 * KEPT_TYPICAL);
+
+// The most a record is counted as holding.
+const KEPT_RECORD: isize = 1 << 12;
+
+// The most resolutions of one message in a row, on any thread, before a
+// parser that kept another reads it from a record or never does: the thread
+// passes over fewer than 31 after another parser's, a sight marks it, the
+// next reads it, one more does where the marks were forgotten in between,
+// and the sights and the lookup after them stand at most 31 apart.
+const SIGHTED_FOR_SURE: usize = 4 * 31 + 3;
+
+struct Set {
+    count: usize,
+    index: String,
+    typical: Vec<String>,
+    heaviest: Vec<String>,
+}
+
+impl Set {
+    fn read() -> Self {
+        assert_eq!(conformance::sha256(KEPT.as_bytes()), KEPT_DIGEST);
+
+        let set = conformance::read(KEPT).unwrap();
+        let texts = |key: &str| match set.get(key) {
+            Some(conformance::Value::Array(texts)) => texts
+                .iter()
+                .map(|text| text.as_str().unwrap().to_owned())
+                .collect::<Vec<_>>(),
+            other => panic!("{key}: {other:?}"),
         };
 
-        parser.resolve(SELECTION, &context);
+        Self {
+            count: match set.get("count") {
+                Some(conformance::Value::Number(count)) => *count as usize,
+                other => panic!("count: {other:?}"),
+            },
+            index: set.get("index").unwrap().as_str().unwrap().to_owned(),
+            typical: texts("typical"),
+            heaviest: texts("heaviest"),
+        }
+    }
 
-        let before = LIVE.with(Cell::get);
+    fn typical(&self, index: usize) -> String {
+        self.typical[index % self.typical.len()].replace(&self.index, &index.to_string())
+    }
+}
 
-        stream(0..5_000);
+fn kept_payload() -> Object {
+    Object::new()
+        .with("name", "Ada")
+        .with("user", "Ada")
+        .with("other", "Grace")
+        .with("count", 3)
+        .with("state", "live")
+        .with("amount", 1234.5)
+        .with("when", 1_769_817_600_000_i64)
+        .with("city", "Paris")
+        .with("n", 2)
+        .with("place", "docs")
+        .with("a", "b")
+}
 
-        let kept = LIVE.with(Cell::get) - before;
+// The allocations a resolution of `message` makes where nothing is kept of
+// it: a parser keeps nothing of the first messages it resolves.
+fn scanned(message: &str, context: &Context<'_>) -> usize {
+    let parser = Parser::new();
 
-        assert!(kept <= 1 << 20, "{kept}");
-        assert!(kept > 1 << 18, "{kept}");
+    allocations(|| parser.resolve(message, context)).0
+}
 
-        stream(5_000..6_000);
+// Whether `parser` reads `message` from a record within `resolutions` of it:
+// a resolution that does neither scans nor parses it, and allocates less
+// than one that does.
+fn kept(parser: &Parser, message: &str, context: &Context<'_>, resolutions: usize) -> bool {
+    let scanned = scanned(message, context);
 
-        assert_eq!(LIVE.with(Cell::get) - before, kept);
+    (0..resolutions).any(|_| allocations(|| parser.resolve(message, context)).0 < scanned)
+}
+
+// Resolves `message(0)`, `message(1)` and so on, each until `parser`, new to
+// the thread's caller, keeps it, and returns how many it kept before the
+// first it did not, or `most`.
+fn keep(
+    parser: &Parser,
+    context: &Context<'_>,
+    most: usize,
+    message: impl Fn(usize) -> String,
+) -> usize {
+    (0..most)
+        .find(|&index| {
+            // The 16 sights a parser keeps nothing of come before the first.
+            let resolutions = if index == 0 {
+                KEPT_FOR_SURE + SIGHTED_FOR_SURE
+            } else {
+                SIGHTED_FOR_SURE
+            };
+
+            !kept(parser, &message(index), context, resolutions)
+        })
+        .unwrap_or(most)
+}
+
+#[test]
+fn a_parser_has_room_for_the_typical_messages_within_what_they_are_pinned_to_cost() {
+    alone(|| {
+        let set = Set::read();
+        let payload = kept_payload();
+        let context = Context::new().payload(&payload);
+        let parser = Parser::new();
+
+        // A resolution by another parser changes the thread's pace, so
+        // what each message costs one that keeps nothing is counted first.
+        let scanned: Vec<usize> = (0..set.count)
+            .map(|index| scanned(&set.typical(index), &context))
+            .collect();
+        let before = held();
+
+        assert_eq!(set.count, 10_000);
+        assert_eq!(
+            keep(&parser, &context, set.count, |index| set.typical(index)),
+            set.count
+        );
+
+        let (live, cost) = held();
+        let (live, cost) = (live - before.0, cost - before.1);
+
+        // The thread passes over fewer than 32 lookups after a sight, and
+        // looks every message up while it finds them.
+        for _ in 0..SIGHTED_FOR_SURE {
+            parser.resolve(&set.typical(0), &context);
+        }
+
+        for (index, &scanned) in scanned.iter().enumerate() {
+            let message = set.typical(index);
+            let (again, _) = allocations(|| parser.resolve(&message, &context));
+
+            assert!(again < scanned, "{index}: {again} {scanned}");
+        }
+
+        assert_eq!(held(), (before.0 + live, before.1 + cost));
+        // The parser counts what it keeps at no less than the allocator
+        // holds for it.
+        assert!(live <= cost, "{live} {cost}");
+        assert_eq!(cost, KEPT_TYPICAL);
+    });
+}
+
+// The messages a thread resolves before what a parser keeps is counted on
+// it: more than the typical messages have shapes.
+const WARMED: usize = 256;
+
+// Fills a parser with `message(0)`, `message(1)` and so on until it keeps
+// no more, and returns how many it kept.
+fn fill(context: &Context<'_>, message: impl Fn(usize) -> String) -> usize {
+    let parser = Parser::new();
+
+    // What the thread keeps for its walks is no part of what a parser
+    // keeps, so it is there before either is counted.
+    for index in 0..WARMED {
+        Parser::new().resolve(&message(index), context);
+    }
+
+    let before = held();
+    let kept = keep(&parser, context, usize::MAX, &message);
+    let (live, cost) = held();
+    let (live, cost) = (live - before.0, cost - before.1);
+
+    assert!(live <= cost, "{live} {cost}");
+    assert!(cost <= KEPT_BUDGET, "{cost}");
+    // The near miss: the budget is what ended it, one record short at most.
+    assert!(cost > KEPT_BUDGET - KEPT_RECORD, "{cost} after {kept}");
+
+    // Nothing more is kept, of messages new to the parser resolved as often.
+    for index in kept..kept + 100 {
+        for _ in 0..SIGHTED_FOR_SURE {
+            parser.resolve(&message(index), context);
+        }
+    }
+
+    assert_eq!(held(), (before.0 + live, before.1 + cost));
+
+    kept
+}
+
+#[test]
+fn what_a_parser_keeps_of_the_typical_messages_stays_within_its_budget() {
+    alone(|| {
+        let set = Set::read();
+        let payload = kept_payload();
+        let context = Context::new().payload(&payload);
+        let kept = fill(&context, |index| set.typical(index));
+
+        assert!(kept > set.count, "{kept}");
+    });
+}
+
+// A message of each heaviest shape, the shape written as often as a parser
+// keeps a record of the message.
+#[test]
+fn what_a_parser_keeps_of_the_heaviest_messages_stays_within_its_budget() {
+    alone(|| {
+        let set = Set::read();
+        let payload = kept_payload();
+        let context = Context::new().payload(&payload);
+        let mut records = 0;
+
+        for shape in &set.heaviest {
+            let message = |index: usize, times: usize| format!("{index}{}", shape.repeat(times));
+            // Whether a parser keeps a record of the shape written `times`,
+            // after an index as long as any the budget has room for.
+            let keeps = |times: usize| {
+                kept(
+                    &Parser::new(),
+                    &message(9_999, times),
+                    &context,
+                    KEPT_FOR_SURE + SIGHTED_FOR_SURE,
+                )
+            };
+
+            // A mark alone is no record.
+            if !keeps(1) {
+                continue;
+            }
+
+            let (mut times, mut past) = (1, (1 << 13) / shape.len() + 1);
+
+            assert!(!keeps(past), "{shape}");
+
+            while past - times > 1 {
+                let middle = times + (past - times) / 2;
+
+                if keeps(middle) {
+                    times = middle;
+                } else {
+                    past = middle;
+                }
+            }
+
+            let kept = fill(&context, |index| message(index, times));
+
+            assert!(kept < 9_999, "{shape}: {kept}");
+            records += 1;
+        }
+
+        // Every shape but the one that holds no opening pair, which a parser
+        // does not look up.
+        assert_eq!(records, set.heaviest.len() - 1);
     });
 }
 

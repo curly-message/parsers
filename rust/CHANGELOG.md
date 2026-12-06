@@ -1,5 +1,19 @@
 # Changelog
 
+### 1.1.0 (Unreleased)
+
+* **A parser has room for a catalogue of 10 000 messages.** What a parser
+  keeps of the messages it resolves often is bounded at 4 MiB, up from
+  1 MiB, and the bound now counts the table that finds the records and the
+  marks with them: the 10 000 typical messages the implementations of the
+  format share are counted 3 429 210 bytes, where 1 MiB held about 1 700 of
+  them. A record is the message's text and one run of numbers, in place of
+  a list for each placeholder, and is counted about half what it was. The
+  table holds a text by a count, at most 16 to a slot, in place of a run of
+  16 slots, so how many messages it has room for no longer turns on their
+  hashes. What a message resolves to and what it reports do
+  not change. The README's *What a parser keeps* states the bounds.
+
 ## 1.0.2
 
 * **A parser keeps a record of the messages it resolves often.** Where

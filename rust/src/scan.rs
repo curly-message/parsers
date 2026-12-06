@@ -1,7 +1,6 @@
 use std::cell::Cell;
 
-use crate::records::Record;
-use crate::syntax::Placeholder;
+use crate::records::{Declared, Record};
 
 /// The format's `line-term` production (section 6, note 1): the four code
 /// points a placeholder holds in no position. Every rule that reads the set
@@ -182,14 +181,19 @@ struct Opening {
 const UNREAD: usize = 0;
 const REFUSED: usize = 1;
 
-/// An opening as a parser keeps it (`records`): where it stands, where the
-/// placeholder opening there ends, 0 where none derives, and which of the
-/// record's declarations is that placeholder's. A record is of a message at
-/// most `records::KEPT_LENGTH` long, which each of the three is within.
-pub(crate) struct Settled {
-    pub(crate) at: u32,
-    pub(crate) close: u32,
-    pub(crate) declared: u32,
+/// A cell of what a parser keeps of a message (`records`), four numbers
+/// each within the store of a record, which is of a message at most
+/// `records::KEPT_LENGTH` long and holds its names once more at most. An
+/// opening is one: where it stands, where the placeholder opening there
+/// ends, 0 where none derives, and two more the record reads its
+/// declaration by.
+#[derive(Clone, Copy)]
+pub(crate) struct Settled(pub(crate) [u16; 4]);
+
+impl Settled {
+    fn close(self) -> usize {
+        usize::from(self.0[1])
+    }
 }
 
 // The openings a scan reads its verdicts from: its own, settled as they are
@@ -212,7 +216,7 @@ impl Standing for Opening {
 
 impl Standing for Settled {
     fn at(&self) -> usize {
-        self.at as usize
+        usize::from(self.0[0])
     }
 }
 
@@ -308,14 +312,14 @@ impl<'m> Scanner<'m> {
 
     /// What the placeholder opening at `open` declares, where the scan reads
     /// a record and one derives there.
-    pub(crate) fn declared(&self, open: usize) -> Option<&'m Placeholder> {
+    pub(crate) fn declared(&self, open: usize) -> Option<Declared<'m>> {
         let Openings::Kept(record) = self.openings else {
             return None;
         };
         let settled = record.openings();
         let opening = settled.get(self.slot(settled, open)?)?;
 
-        record.declared().get(opening.declared as usize)
+        record.declared(*opening)
     }
 
     /// Every opening the message holds, each settled: where it stands, and
@@ -413,7 +417,7 @@ impl<'m> Scanner<'m> {
                 let settled = record.openings();
                 let opening = settled.get(self.slot(settled, open)?)?;
 
-                return (opening.close != 0).then_some(opening.close as usize);
+                return (opening.close() != 0).then_some(opening.close());
             }
         };
         let slot = self.slot(openings, open)?;

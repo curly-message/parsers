@@ -1,8 +1,8 @@
 // The rows `bench/harness.mjs` measures, each on the build in `bench/dist/`
 // that `bench/prepare.sh` writes: `hello` and `hello-intl`, whose stripped
-// binaries the size rows weigh; the `.crate` a release ships; and
-// `curly-message-bench`, the release build that names the other rows, counts
-// the counts and runs the times.
+// binaries the size rows weigh; the `.crate` a release ships; `weigh`, which
+// weighs a parser; and `curly-message-bench`, the release build that names
+// the other rows, counts the counts and runs the times.
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -77,6 +77,7 @@ export default [
   { name: 'hello-intl, gzipped', kind: 'size', run: () => gzipSync(readFileSync(dist('hello-intl')), { level: 9 }).length },
   { name: 'crates: the parser\'s dependency tree', kind: 'count', run: () => crates() },
   { name: 'crates: the parser\'s dependency tree with intl', kind: 'count', run: () => crates('--features', 'intl') },
+  { name: 'bytes: what a parser holds having kept the 10 000 typical messages', kind: 'count', run: () => Number(execFileSync(fileURLToPath(dist('weigh')), { encoding: 'utf8' })) },
   ...listed.map(({ name: row, kind }) => (kind === 'count'
     ? { name: row, kind, run: () => Number(execFileSync(program, ['count', row], { encoding: 'utf8' })) }
     : { name: row, kind, run: async () => {

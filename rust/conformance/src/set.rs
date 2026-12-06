@@ -721,7 +721,9 @@ fn read_catalogue(text: &str) -> Result<Vec<DefectEntry>, RunError> {
     Ok(catalogue.defects)
 }
 
-fn sha256(bytes: &[u8]) -> String {
+/// The sha256 of `bytes`, in lowercase hexadecimal: what a file a suite pins
+/// is checked against before it is read.
+pub fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))

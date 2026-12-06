@@ -88,7 +88,7 @@ impl<'w> ModifierInput<'w> {
     /// How many options the placeholder declares, in source order, a key
     /// written twice counted twice. The inline default is none of them.
     pub fn options(&self) -> usize {
-        self.placeholder.options().len()
+        self.placeholder.options()
     }
 
     /// The key of the option at `at`, escapes removed.

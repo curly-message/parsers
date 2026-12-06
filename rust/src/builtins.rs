@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 
 use crate::number::to_number;
-use crate::syntax::Segment;
+use crate::walk::Options;
 
 /// The comparisons of section 11.1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,8 +47,11 @@ impl Builtin {
 
     // A comparison reads keys alone, each from `text`, the message. The
     // option it selects is message text, which the walk renders after it, so
-    // no comparison reaches the walk again.
-    pub(crate) fn select(self, text: &str, value: &str, options: &[Segment]) -> Selected {
+    // no comparison reaches the walk again. It stands in a frame of its own:
+    // what a comparison lowercases is no part of what a level of the walk
+    // keeps standing.
+    #[inline(never)]
+    pub(crate) fn select(self, text: &str, value: &str, options: &Options<'_>) -> Selected {
         let found = match self {
             Self::Eq => equal(text, value, options),
             Self::Ne => unequal(text, value, options),
@@ -69,20 +72,16 @@ impl Builtin {
 // multiplying the two. Text in ASCII lowercases in place, so neither it nor a
 // key in ASCII is copied; a key outside it is lowercased as a string, which
 // can bring a character outside ASCII inside it (the Kelvin sign to `k`).
-fn equal(text: &str, value: &str, options: &[Segment]) -> Option<usize> {
+fn equal(text: &str, value: &str, options: &Options<'_>) -> Option<usize> {
     let needle = lowered(value);
 
-    options
-        .iter()
-        .position(|option| same(option.key.read(text), &needle))
+    options.position(text, |key| same(key, &needle))
 }
 
-fn unequal(text: &str, value: &str, options: &[Segment]) -> Option<usize> {
+fn unequal(text: &str, value: &str, options: &Options<'_>) -> Option<usize> {
     let needle = lowered(value);
 
-    options
-        .iter()
-        .position(|option| !same(option.key.read(text), &needle))
+    options.position(text, |key| !same(key, &needle))
 }
 
 fn lowered(value: &str) -> Cow<'_, str> {
@@ -110,12 +109,12 @@ fn same(key: &str, needle: &str) -> bool {
 // stably, so ties keep source order and the options themselves stay as
 // written. `Less` asks for the first key greater than the value, scanning
 // upward; `Greater` for the first key less than it, scanning downward.
-fn ordered(text: &str, value: &str, options: &[Segment], direction: Ordering) -> Option<usize> {
+fn ordered(text: &str, value: &str, options: &Options<'_>, direction: Ordering) -> Option<usize> {
     let input = to_number(value);
     let mut keys: Vec<(usize, f64)> = options
-        .iter()
+        .keys(text)
         .enumerate()
-        .map(|(at, option)| (at, to_number(option.key.read(text))))
+        .map(|(at, key)| (at, to_number(key)))
         .filter(|(_, key)| !key.is_nan())
         .collect();
 

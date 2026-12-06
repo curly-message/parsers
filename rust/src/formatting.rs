@@ -7,10 +7,10 @@ use crate::ecma::{self, Kept, Read};
 use crate::intl::{Api, Input, Request, Unit};
 use crate::number::{date_input, modifier_input, to_number_value};
 use crate::props::{Layers, Props};
-use crate::syntax::Segment;
 #[cfg(feature = "intl")]
 use crate::value::Object;
 use crate::value::Value;
+use crate::walk::Options;
 
 /// The formatting modifiers of section 11.2 and the plural selections of
 /// section 11.5, which delegate to the configured [`Intl`](crate::Intl).
@@ -209,7 +209,12 @@ impl Formatting {
     /// The input a value is, tested before any property is read, or what the
     /// placeholder settles without one. The options' keys are read from
     /// `text`, the message.
-    pub(crate) fn input(self, text: &str, value: &str, options: &[Segment]) -> Result<f64, Asked> {
+    pub(crate) fn input(
+        self,
+        text: &str,
+        value: &str,
+        options: &Options<'_>,
+    ) -> Result<f64, Asked> {
         let input = match self {
             Self::Date => modifier_input(value).or_else(|| date_input(value)),
             _ => modifier_input(value),
@@ -224,10 +229,7 @@ impl Formatting {
 
             // A key that is a number selects for the value it equals,
             // wherever it is written, before any category is asked for.
-            if let Some(at) = options
-                .iter()
-                .position(|option| modifier_input(option.key.read(text)) == Some(input))
-            {
+            if let Some(at) = options.position(text, |key| modifier_input(key) == Some(input)) {
                 return Err(Asked::Option(at));
             }
         }

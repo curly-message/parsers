@@ -2,8 +2,9 @@
 # Builds, from rust/, what bench/rows.mjs reads, into bench/dist/: `hello`, a
 # program resolving one message without `intl`, and `hello-intl`, one going
 # through every Intl modifier, whose stripped binaries the size rows weigh;
-# `curly-message-bench`, the program that runs every other row; and the
-# `.crate` a release ships.
+# `curly-message-bench`, the program that runs every other row but one;
+# `weigh`, which weighs a parser apart from it; and the `.crate` a release
+# ships.
 set -e
 
 metadata=$(cargo metadata --format-version 1 --no-deps --locked)
@@ -27,8 +28,8 @@ cp "$target/release/hello-intl" bench/dist/
 
 # The stack rows count the bytes a frame takes, which moves with how rustc
 # splits a crate into codegen units; at one unit, it does not.
-CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 cargo build --release --locked -p curly-message-bench --features intl --bin curly-message-bench
-cp "$target/release/curly-message-bench" bench/dist/
+CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 cargo build --release --locked -p curly-message-bench --features intl --bin curly-message-bench --bin weigh
+cp "$target/release/curly-message-bench" "$target/release/weigh" bench/dist/
 
 # The tests verify the package; this weighs it. A local tree may be dirty.
 cargo package --locked --no-verify --allow-dirty -p curly-message-parser

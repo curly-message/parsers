@@ -50,9 +50,9 @@ pub use set::{
     Api, Behaviour, CATEGORIES, Case, Categories, Code, ConcreteCase, DIGEST, DefectEntry,
     Expected, ExpectedFormat, ExpectedNode, ExpectedReport, FORMAT, Fixture, FixtureFile,
     GeneratedCase, Keeping, Level, Origin, Set, TreeCase, VERSION, Verdict, load, read_fixture,
-    vendored,
+    sha256, vendored,
 };
-pub use value::{Value, decode, nodes, plain};
+pub use value::{Value, decode, nodes, plain, read};
 
 /// Why a run was refused: a claim outside the format's vocabulary, a set that
 /// is not the one released, or a case that is the set's defect rather than the

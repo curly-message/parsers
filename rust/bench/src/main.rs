@@ -33,6 +33,10 @@ use std::sync::{Arc, Mutex};
 
 use curly_message_parser::{Context, IcuIntl, ModifierInput, Object, Parser, Value, cst};
 
+mod typical;
+
+use typical::{DUE, keep, typical, typical_payload};
+
 struct Counting;
 
 static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
@@ -70,9 +74,6 @@ const MESSAGES: [&str; 5] = [
     "{{count:plural; one:{{count}} file; few:{{count}} files; other:{{count}} files}} in {{folder; :the root; default:{{folder}}}}.",
     "Total: {{amount:number}}, due {{due:date}}.",
 ];
-
-// 2026-01-31T00:00:00Z.
-const DUE: i64 = 1_769_817_600_000;
 
 fn catalogue_payload() -> Object {
     Object::new()
@@ -214,6 +215,25 @@ fn fresh(parser: Parser, messages: &'static [&'static str]) -> Box<dyn FnMut()> 
                 &Context::new().payload(&payload).locale("en"),
             ));
         }
+    })
+}
+
+// One iteration of a time row: resolving the next of the typical messages,
+// in turn, each of which the parser keeps.
+fn kept() -> Box<dyn FnMut()> {
+    let parser = intl_parser();
+    let messages = typical();
+    let payload = typical_payload();
+    let mut next = 0;
+
+    keep(&parser, &messages, &payload);
+
+    Box::new(move || {
+        black_box(parser.resolve(
+            messages[next].as_str(),
+            &Context::new().payload(&payload).locale("en"),
+        ));
+        next = (next + 1) % messages.len();
     })
 }
 
@@ -641,6 +661,13 @@ const ROWS: &[Row] = &[
         measure: Measure::Time {
             batch: 1_000,
             setup: || fresh(intl_parser(), &MESSAGES),
+        },
+    },
+    Row {
+        name: "resolve: the 10 000 typical messages in turn, a parser keeping each",
+        measure: Measure::Time {
+            batch: 10_000,
+            setup: kept,
         },
     },
     Row {

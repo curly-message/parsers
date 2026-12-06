@@ -20,7 +20,8 @@
 //! that has no marks yet.
 //!
 //! A record is paid for out of [`KEPT_BUDGET`] by the bytes it is counted as
-//! holding, and once the budget is spent the parser keeps nothing more:
+//! holding, as the marks and each level of the table are, and once the
+//! budget is spent the parser keeps nothing more:
 //! nothing is ever let go, so a resolution borrows a record for as long as
 //! it borrows the parser and takes no lock and no count to do it. A message
 //! whose record would hold more than [`KEPT_RECORD`] is marked instead, by
@@ -41,10 +42,12 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::scan::{Scanner, Settled};
-use crate::syntax::{self, Name, Placeholder, Segment};
+use crate::syntax::{self, Name};
 
-/// The bytes a parser's records are counted as holding, at most.
-pub(crate) const KEPT_BUDGET: usize = 1 << 20;
+/// The bytes a parser's records, the table that finds them and the marks
+/// are counted as holding, at most: what the 10 000 typical messages a
+/// parser has room for are counted as, with a fifth more.
+pub(crate) const KEPT_BUDGET: usize = 4 << 20;
 
 /// The bytes one record is counted as holding, at most.
 pub(crate) const KEPT_RECORD: usize = 1 << 12;
@@ -72,7 +75,7 @@ pub(crate) const FOUND: u32 = 8;
 // The places of the marks, 16 bits each, and the sights marked before all
 // are forgotten: few enough that a sight seldom takes the place of another
 // before its message is sighted again.
-const PLACES: usize = 1 << 15;
+const PLACES: usize = 1 << 16;
 const SEEN_MOST: usize = PLACES / 16;
 // The bits of a place that name the levels holding a text of it, in every
 // place of a word: the bits above them are the tag of the text last sighted
@@ -80,14 +83,15 @@ const SEEN_MOST: usize = PLACES / 16;
 const HELD: u64 = 0x001f_001f_001f_001f;
 const TAG: u32 = 5;
 
-// A text is looked for in this many slots of a level and no further, so no
-// set of texts makes a lookup long.
-const PROBE: usize = 16;
+// A slot of a level holds a chain of this many texts and no more, so no set
+// of texts makes a lookup long.
+const CHAIN: usize = 16;
 
 // The table is levels of slots, each four times the one before, and a record
-// stays in the level it was added to: a level is added where the newest is
-// half full or holds no free slot for a text, and none is ever replaced, so
-// a reader holds no table another thread lets go of.
+// stays in the level it was added to: a level is added where the newest
+// holds half as many texts as slots, the last holds every text after that,
+// and none is ever replaced, so a reader holds no table another thread lets
+// go of. What a level holds is a count, whatever the hashes are.
 const LEVELS: usize = 5;
 const FIRST: usize = 64;
 
@@ -105,22 +109,123 @@ fn allocated(bytes: usize) -> usize {
 }
 
 /// What a message's text settles for every resolution of it, read once,
-/// whole, and never written again.
+/// whole, and never written again: the text, and in one run of cells its
+/// openings, what each placeholder declares and the options of each, so that
+/// a resolution reads a record from two allocations, each from its start.
 pub(crate) struct Record {
-    text: Box<str>,
-    openings: Box<[Settled]>,
-    declared: Box<[Placeholder]>,
+    // The message's text, and after it each name an escape sequence makes
+    // differ from the span that spells it.
+    store: Box<str>,
+    // An opening is a cell: where it stands, where the placeholder opening
+    // there ends, the cell its declaration starts at, and whether it names a
+    // key and states a default. A declaration is two: the spans of its key
+    // and of its modifier, then where its options start, how many they are,
+    // and the span of its default. An option is one: the spans of its key
+    // and of its value. A name's span is the store's, every other the
+    // message's.
+    cells: Box<[Settled]>,
+    text: u16,
+    openings: u16,
+}
+
+const NAMES_KEY: u16 = 1;
+const STATES_DEFAULT: u16 = 2;
+
+/// What a placeholder declares, as a record holds it.
+pub(crate) struct Declared<'r> {
+    pub(crate) key: Option<&'r str>,
+    pub(crate) modifier: &'r str,
+    pub(crate) options: Options<'r>,
+    pub(crate) inline_default: Option<(usize, usize)>,
+}
+
+/// The options of a placeholder, as a record holds them.
+#[derive(Clone, Copy)]
+pub(crate) struct Options<'r> {
+    record: &'r Record,
+    from: u16,
+    count: u16,
+}
+
+impl<'r> Options<'r> {
+    pub(crate) fn len(self) -> usize {
+        usize::from(self.count)
+    }
+
+    fn cells(self) -> &'r [Settled] {
+        let from = usize::from(self.from);
+
+        self.record
+            .cells
+            .get(from..from.saturating_add(self.len()))
+            .unwrap_or_default()
+    }
+
+    /// The keys of the options, escapes removed, in source order.
+    pub(crate) fn keys(self) -> impl Iterator<Item = &'r str> {
+        let record = self.record;
+
+        self.cells()
+            .iter()
+            .map(|Settled([start, end, ..])| record.name(*start, *end))
+    }
+
+    /// The key of the option at `at`, escapes removed.
+    pub(crate) fn key(self, at: usize) -> Option<&'r str> {
+        let Settled([start, end, ..]) = self.cells().get(at)?;
+
+        Some(self.record.name(*start, *end))
+    }
+
+    /// The span of the message that is the value of the option at `at`.
+    pub(crate) fn value(self, at: usize) -> Option<(usize, usize)> {
+        let Settled([.., start, end]) = self.cells().get(at)?;
+
+        Some((usize::from(*start), usize::from(*end)))
+    }
 }
 
 impl Record {
-    /// Every opening pair of the message, in the order they stand.
-    pub(crate) fn openings(&self) -> &[Settled] {
-        &self.openings
+    fn is(&self, text: &str) -> bool {
+        self.store.as_bytes().get(..usize::from(self.text)) == Some(text.as_bytes())
     }
 
-    /// What each placeholder the message derives declares.
-    pub(crate) fn declared(&self) -> &[Placeholder] {
-        &self.declared
+    fn name(&self, start: u16, end: u16) -> &str {
+        self.store
+            .get(usize::from(start)..usize::from(end))
+            .unwrap_or_default()
+    }
+
+    /// Every opening pair of the message, in the order they stand.
+    pub(crate) fn openings(&self) -> &[Settled] {
+        self.cells
+            .get(..usize::from(self.openings))
+            .unwrap_or_default()
+    }
+
+    /// What the placeholder at `opening`, one of the record's, declares.
+    pub(crate) fn declared(&self, opening: Settled) -> Option<Declared<'_>> {
+        let [_, close, head, flags] = opening.0;
+
+        if close == 0 {
+            return None;
+        }
+
+        let head = usize::from(head);
+        let [key_start, key_end, modifier_start, modifier_end] = self.cells.get(head)?.0;
+        let [from, count, default_start, default_end] = self.cells.get(head.checked_add(1)?)?.0;
+
+        Some(Declared {
+            key: (flags & NAMES_KEY != 0).then(|| self.name(key_start, key_end)),
+            modifier: self.name(modifier_start, modifier_end),
+            options: Options {
+                record: self,
+                from,
+                count,
+            },
+            inline_default: (flags & STATES_DEFAULT != 0)
+                .then_some((usize::from(default_start), usize::from(default_end))),
+        })
     }
 }
 
@@ -129,81 +234,121 @@ impl Record {
 // more than one record may. What the scan settled is weighed before any
 // placeholder is read, so a text of many openings is not read for a record
 // it cannot have.
-fn read(text: &str) -> Option<(Box<Record>, usize)> {
+fn read(text: &str) -> Option<(Record, usize)> {
     let scan = Scanner::new(text);
     let settled = scan.settled();
     let derived = settled.iter().filter(|(_, close)| close.is_some()).count();
-    let mut size = allocated(size_of::<Record>())
-        .saturating_add(allocated(text.len()))
-        .saturating_add(allocated(
-            settled.len().saturating_mul(size_of::<Settled>()),
-        ))
-        .saturating_add(allocated(derived.saturating_mul(size_of::<Placeholder>())));
+    let size = |store: usize, cells: usize| {
+        allocated(size_of::<Entry>())
+            .saturating_add(allocated(store))
+            .saturating_add(allocated(cells.saturating_mul(size_of::<Settled>())))
+    };
+    let heads = settled.len();
+    let options = heads.saturating_add(derived.saturating_mul(2));
 
-    if size > KEPT_RECORD {
+    if size(text.len(), options) > KEPT_RECORD {
         return None;
     }
 
-    let mut openings = Vec::with_capacity(settled.len());
-    let mut declared = Vec::with_capacity(derived);
+    let mut store = String::from(text);
+    // A name as the store spells it: its span of the message, or its text
+    // written after the message.
+    let name = |store: &mut String, name: &Name| -> Option<(u16, u16)> {
+        let (start, end) = match name {
+            Name::Span(start, end) => (*start, *end),
+            Name::Unescaped(name) => {
+                let start = store.len();
+
+                store.push_str(name);
+
+                (start, store.len())
+            }
+        };
+
+        Some((u16::try_from(start).ok()?, u16::try_from(end).ok()?))
+    };
+    let span = |(start, end): (usize, usize)| -> Option<(u16, u16)> {
+        Some((u16::try_from(start).ok()?, u16::try_from(end).ok()?))
+    };
+    let mut openings = Vec::with_capacity(heads);
+    let mut declarations = Vec::with_capacity(derived.saturating_mul(2));
+    let mut segments = Vec::new();
 
     for (at, close) in settled {
-        openings.push(Settled {
-            at: u32::try_from(at).ok()?,
-            close: u32::try_from(close.unwrap_or(0)).ok()?,
-            declared: u32::try_from(declared.len()).ok()?,
-        });
-
+        let at = u16::try_from(at).ok()?;
         let Some(close) = close else {
+            openings.push(Settled([at, 0, 0, 0]));
+
             continue;
         };
-        let mut placeholder = syntax::placeholder(&scan, at, close, Name::of);
+        let placeholder = syntax::placeholder(&scan, usize::from(at), close, Name::of);
+        let head = u16::try_from(heads.checked_add(declarations.len())?).ok()?;
+        let mut flags = 0;
+        let (key_start, key_end) = match &placeholder.key {
+            Some(key) => {
+                flags |= NAMES_KEY;
 
-        placeholder.options.shrink_to_fit();
+                name(&mut store, key)?
+            }
+            None => (0, 0),
+        };
+        let (modifier_start, modifier_end) = name(&mut store, &placeholder.modifier)?;
+        let (default_start, default_end) = match placeholder.inline_default {
+            Some(default) => {
+                flags |= STATES_DEFAULT;
 
-        let options = placeholder
-            .options
-            .capacity()
-            .saturating_mul(size_of::<Segment>());
-        let names = placeholder
-            .options
-            .iter()
-            .map(|option| &option.key)
-            .chain(&placeholder.key)
-            .chain([&placeholder.modifier])
-            .map(|name| allocated(name.capacity()))
-            .fold(0, usize::saturating_add);
+                span(default)?
+            }
+            None => (0, 0),
+        };
+        let from = u16::try_from(options.checked_add(segments.len())?).ok()?;
+        let count = u16::try_from(placeholder.options.len()).ok()?;
 
-        size = size
-            .saturating_add(allocated(options))
-            .saturating_add(names);
+        for option in &placeholder.options {
+            let (key_start, key_end) = name(&mut store, &option.key)?;
+            let (value_start, value_end) = span(option.value)?;
 
-        if size > KEPT_RECORD {
+            segments.push(Settled([key_start, key_end, value_start, value_end]));
+        }
+
+        if size(store.len(), options.saturating_add(segments.len())) > KEPT_RECORD {
             return None;
         }
 
-        declared.push(placeholder);
+        openings.push(Settled([at, u16::try_from(close).ok()?, head, flags]));
+        declarations.push(Settled([key_start, key_end, modifier_start, modifier_end]));
+        declarations.push(Settled([from, count, default_start, default_end]));
     }
 
-    let record = Record {
-        text: Box::from(text),
-        openings: openings.into_boxed_slice(),
-        declared: declared.into_boxed_slice(),
-    };
+    let mut cells = Vec::with_capacity(options.saturating_add(segments.len()));
 
-    Some((Box::new(record), size))
+    cells.extend(openings);
+    cells.extend(declarations);
+    cells.extend(segments);
+
+    let record = Record {
+        text: u16::try_from(text.len()).ok()?,
+        openings: u16::try_from(heads).ok()?,
+        store: store.into_boxed_str(),
+        cells: cells.into_boxed_slice(),
+    };
+    let size = size(record.store.len(), record.cells.len());
+
+    Some((record, size))
 }
 
-// A slot holds the hash of a text and its record, or the hash alone of a
+// An entry holds the hash of a text and its record, or the hash alone of a
 // text that is marked: one whose hash is a mark's is looked up and read no
 // more, which a collision does to a text that is not over the cap, and
-// nothing else.
+// nothing else. After it stands the next text of its slot, each entry
+// written once and never let go.
 struct Entry {
     hash: u64,
-    record: Option<Box<Record>>,
+    record: Option<Record>,
+    next: Slot,
 }
 
-type Slot = OnceLock<Entry>;
+type Slot = OnceLock<Box<Entry>>;
 
 enum Found<'r> {
     Kept(&'r Record),
@@ -220,7 +365,7 @@ enum Found<'r> {
 // nothing else.
 struct Marks {
     // A text is hashed under keys its author cannot predict, so none chooses
-    // texts that land together; the table's probe bounds a lookup whatever
+    // texts that land together; the table's chains bound a lookup whatever
     // they are, so the hash is a short one.
     keys: (u64, u64),
     words: Box<[AtomicU64]>,
@@ -575,19 +720,17 @@ impl Records {
         self.sight(hash, text)
     }
 
-    fn slot(slots: &[Slot], hash: u64, probe: usize) -> Option<&Slot> {
+    fn slot(slots: &[Slot], hash: u64) -> Option<&Slot> {
         // A level holds a power of two of slots, so the low bits of the hash
         // place a text in it, and those are within a `usize` wherever one is
         // narrower than the hash.
-        let at = (hash as usize).wrapping_add(probe) & slots.len().wrapping_sub(1);
-
-        slots.get(at)
+        slots.get(hash as usize & slots.len().wrapping_sub(1))
     }
 
     // The levels `named` has a bit for, the newest first: it holds more
-    // records than all those before it. A slot is written once and never
-    // emptied, so the first free one of a text's slots ends its search of a
-    // level.
+    // records than all those before it. An entry is written once and never
+    // let go, so the first free place of a text's chain ends its search of
+    // a level.
     fn find(&self, named: u64, hash: u64, text: &str) -> Found<'_> {
         if named == 0 {
             return Found::Nothing;
@@ -602,33 +745,44 @@ impl Records {
                 continue;
             };
 
-            for probe in 0..PROBE {
+            let mut slot = Self::slot(slots, hash);
+
+            for _ in 0..CHAIN {
                 #[cfg(test)]
                 self.probes.fetch_add(1, Ordering::Relaxed);
 
-                let Some(entry) = Self::slot(slots, hash, probe).and_then(OnceLock::get) else {
+                let Some(entry) = slot.and_then(OnceLock::get) else {
                     break;
                 };
 
-                if entry.hash != hash {
-                    continue;
+                if entry.hash == hash {
+                    match &entry.record {
+                        None => return Found::Marked,
+                        Some(record) if record.is(text) => return Found::Kept(record),
+                        Some(_) => {}
+                    }
                 }
 
-                match &entry.record {
-                    None => return Found::Marked,
-                    Some(record) if *record.text == *text => return Found::Kept(record),
-                    Some(_) => {}
-                }
+                slot = Some(&entry.next);
             }
         }
 
         Found::Nothing
     }
 
+    // The free place at the end of the chain of the text's slot, or nothing
+    // where the chain holds all it may.
     fn vacant(slots: &[Slot], hash: u64) -> Option<&Slot> {
-        (0..PROBE)
-            .filter_map(|probe| Self::slot(slots, hash, probe))
-            .find(|slot| slot.get().is_none())
+        let mut slot = Self::slot(slots, hash)?;
+
+        for _ in 0..CHAIN {
+            match slot.get() {
+                Some(entry) => slot = &entry.next,
+                None => return Some(slot),
+            }
+        }
+
+        None
     }
 
     // Marks `text` as sighted, or, sighted before, reads it and keeps what it
@@ -675,63 +829,67 @@ impl Records {
             return None;
         }
 
-        let (record, size) = match read(text) {
-            Some((record, size)) => (Some(record), size),
-            None => (None, 0),
-        };
         let newest = admitting
             .levels
             .checked_sub(1)
             .and_then(|level| self.levels.get(level))
             .and_then(OnceLock::get);
-        let free = newest
-            .filter(|slots| admitting.held.saturating_add(1).saturating_mul(2) <= slots.len())
-            .and_then(|slots| Self::vacant(slots, hash));
-        let slot = match free {
-            Some(slot) => {
-                if admitting.spent.saturating_add(size) > KEPT_BUDGET {
-                    self.full.store(true, Ordering::Relaxed);
+        // The level the text adds, where the newest holds half as many
+        // texts as slots and is not the last.
+        let added = self.levels.get(admitting.levels).filter(|_| {
+            newest.is_none_or(|slots| {
+                admitting.held.saturating_add(1).saturating_mul(2) > slots.len()
+            })
+        });
+        // A text whose chain holds all it may is neither read nor kept, and
+        // costs the texts after it nothing.
+        let free = match added {
+            Some(_) => None,
+            None => Some(Self::vacant(newest?, hash)?),
+        };
+        // A mark is paid for as the entry it is.
+        let (record, size) = match read(text) {
+            Some((record, size)) => (Some(record), size),
+            None => (None, allocated(size_of::<Entry>())),
+        };
+        let length = FIRST.checked_shl(u32::try_from(admitting.levels).ok()?.saturating_mul(2))?;
+        // The level a record adds is paid for with it.
+        let cost = match added {
+            Some(_) => allocated(length.saturating_mul(size_of::<Slot>())),
+            None => 0,
+        };
 
-                    return None;
-                }
+        if admitting.spent.saturating_add(cost).saturating_add(size) > KEPT_BUDGET {
+            self.full.store(true, Ordering::Relaxed);
 
-                slot
-            }
-            // The level a record adds is paid for with it.
-            None => {
-                let Some(level) = self.levels.get(admitting.levels) else {
-                    self.full.store(true, Ordering::Relaxed);
+            return None;
+        }
 
-                    return None;
-                };
-                let length =
-                    FIRST.checked_shl(u32::try_from(admitting.levels).ok()?.saturating_mul(2))?;
-                let cost = allocated(length.saturating_mul(size_of::<Slot>()));
-
-                if admitting.spent.saturating_add(cost).saturating_add(size) > KEPT_BUDGET {
-                    self.full.store(true, Ordering::Relaxed);
-
-                    return None;
-                }
-
+        let slot = match (added, free) {
+            (Some(level), _) => {
                 let slots = level.get_or_init(|| (0..length).map(|_| Slot::new()).collect());
 
                 admitting.spent = admitting.spent.saturating_add(cost);
                 admitting.levels = admitting.levels.saturating_add(1);
                 admitting.held = 0;
 
-                Self::vacant(slots, hash)?
+                Self::slot(slots, hash)?
             }
+            (None, free) => free?,
         };
-
         let level = u32::try_from(admitting.levels.saturating_sub(1)).ok()?;
+        let entry = Box::new(Entry {
+            hash,
+            record,
+            next: Slot::new(),
+        });
 
-        slot.set(Entry { hash, record }).ok()?;
+        slot.set(entry).ok()?;
         marks.hold(hash, level);
         admitting.spent = admitting.spent.saturating_add(size);
         admitting.held = admitting.held.saturating_add(1);
 
-        slot.get().and_then(|entry| entry.record.as_deref())
+        slot.get().and_then(|entry| entry.record.as_ref())
     }
 }
 
@@ -743,13 +901,14 @@ mod tests {
         clippy::arithmetic_side_effects
     )]
 
-    use std::collections::hash_map::Entry;
+    use std::collections::hash_map::Entry as Placed;
     use std::collections::{HashMap, HashSet};
     use std::sync::atomic::Ordering;
 
+    use super::Declared;
     use super::{
-        FIRST, FOUND, KEPT_AFTER, KEPT_BUDGET, KEPT_EVERY, KEPT_LENGTH, MISSED, Marks, PACE,
-        PLACES, Records, SEEN_MOST, Slot, allocated, read,
+        CHAIN, Entry, FIRST, FOUND, KEPT_AFTER, KEPT_BUDGET, KEPT_EVERY, KEPT_LENGTH, LEVELS,
+        MISSED, Marks, PACE, PLACES, Records, SEEN_MOST, Slot, allocated, read,
     };
     use crate::scan::Scanner;
     use crate::syntax::{self, Name, Placeholder};
@@ -856,9 +1015,9 @@ mod tests {
                 assert!(std::ptr::eq(record, records.of(HOT).unwrap()));
             }
 
-            assert_eq!(&*record.text, HOT);
+            assert!(record.is(HOT));
             assert_eq!(record.openings().len(), 1);
-            assert_eq!(record.declared().len(), 1);
+            assert_eq!(record.cells.len(), 5);
             assert_eq!(state(&records).1, 1);
         });
     }
@@ -901,11 +1060,13 @@ mod tests {
                 assert!(records.of(&text).is_none());
             }
 
-            // The mark is paid for by its slot, which the level counted.
+            // The mark is paid for as an entry of the level it added.
             assert_eq!(
                 state(&records),
                 (
-                    allocated(2 * PLACES) + allocated(FIRST * size_of::<Slot>()),
+                    allocated(2 * PLACES)
+                        + allocated(FIRST * size_of::<Slot>())
+                        + allocated(size_of::<Entry>()),
                     1,
                     1
                 )
@@ -959,6 +1120,84 @@ mod tests {
             assert!(records.of(HOT).is_some());
             assert_eq!(state(&records), before);
         });
+    }
+
+    // Sights `text` until the parser keeps it, as a thread that drew every
+    // gap at one would: the sight that marks it, the one that reads it, and
+    // one more where the marks were forgotten between the two.
+    fn admit(records: &Records, text: &str) -> bool {
+        (0..3).any(|_| records.sight(None, text).is_some())
+    }
+
+    #[test]
+    fn what_the_table_holds_is_a_count_whatever_the_hashes_are() {
+        let records = Records::new();
+
+        for _ in 0..KEPT_AFTER {
+            assert!(records.sight(None, HOT).is_none());
+        }
+
+        let mut counted = allocated(2 * PLACES);
+        let mut levels = 0;
+        let mut held = 0;
+
+        for index in 0..12_000 {
+            let text = numbered(index);
+
+            assert!(admit(&records, &text), "{index}");
+
+            // A level is added where the newest holds half as many texts
+            // as slots, and the last holds every text after that.
+            if levels < LEVELS && (levels == 0 || 2 * (held + 1) > FIRST << (2 * (levels - 1))) {
+                counted += allocated((FIRST << (2 * levels)) * size_of::<Slot>());
+                levels += 1;
+                held = 0;
+            }
+
+            held += 1;
+            counted += read(&text).unwrap().1;
+
+            assert_eq!(state(&records), (counted, held, levels), "{index}");
+        }
+
+        assert_eq!(levels, LEVELS);
+        assert!(!records.full.load(Ordering::Relaxed));
+        assert!((0..12_000).all(|index| records.sight(None, &numbered(index)).is_some()));
+    }
+
+    #[test]
+    fn a_text_whose_chain_is_full_is_not_kept_and_costs_the_others_nothing() {
+        let records = Records::new();
+
+        for _ in 0..=KEPT_AFTER {
+            records.sight(None, HOT);
+        }
+
+        // Hashes that share a slot of every level and no place of the marks.
+        let hash = |index: usize| (index as u64 + 1) << 32 | 5;
+        let sight = |index: usize| {
+            let text = numbered(index);
+
+            (0..2).any(|_| records.sight(Some(hash(index)), &text).is_some())
+        };
+
+        for index in 0..CHAIN {
+            assert!(sight(index), "{index}");
+        }
+
+        let before = state(&records);
+
+        assert_eq!((before.1, before.2), (CHAIN, 1));
+        assert!(!sight(CHAIN));
+        assert_eq!(state(&records), before);
+        assert!(!records.full.load(Ordering::Relaxed));
+
+        // A text of another slot is kept as before.
+        let other = numbered(CHAIN + 1);
+        let elsewhere = (CHAIN as u64 + 2) << 32 | 6;
+
+        assert!((0..2).any(|_| records.sight(Some(elsewhere), &other).is_some()));
+        assert!((0..CHAIN).all(sight));
     }
 
     #[test]
@@ -1045,7 +1284,7 @@ mod tests {
                     for _ in 0..2_000 {
                         for text in &texts {
                             if let Some(record) = records.of(text) {
-                                assert_eq!(&*record.text, text.as_str());
+                                assert!(record.is(text.as_str()));
                             }
                         }
                     }
@@ -1081,12 +1320,12 @@ mod tests {
         let (first, second) = (0..)
             .map(numbered)
             .find_map(|text| match placed.entry(place(&text)) {
-                Entry::Occupied(other) => {
+                Placed::Occupied(other) => {
                     let tags = [other.get(), &text].map(|text| Marks::tag(marks.hash(text)));
 
                     (tags[0] != tags[1]).then(|| (other.get().clone(), text))
                 }
-                Entry::Vacant(vacant) => {
+                Placed::Vacant(vacant) => {
                     vacant.insert(text);
                     None
                 }
@@ -1199,6 +1438,21 @@ mod tests {
         )
     }
 
+    fn held(declared: &Declared<'_>) -> String {
+        let options = declared.options;
+        let options: Vec<_> = (0..options.len())
+            .map(|at| (options.key(at).unwrap(), options.value(at).unwrap()))
+            .collect();
+
+        assert!(declared.options.key(options.len()).is_none());
+        assert!(declared.options.value(options.len()).is_none());
+
+        format!(
+            "{:?} {:?} {options:?} {:?}",
+            declared.key, declared.modifier, declared.inline_default,
+        )
+    }
+
     // Every placeholder a walk can ask `scan` about: those of the message,
     // then those of each span one of them holds.
     fn placeholders(scan: &Scanner<'_>, from: usize, to: usize, found: &mut Vec<(usize, usize)>) {
@@ -1236,7 +1490,7 @@ mod tests {
 
             for (open, close) in expected {
                 assert_eq!(
-                    describe(&text, kept.declared(open).unwrap()),
+                    held(&kept.declared(open).unwrap()),
                     describe(&text, &syntax::placeholder(&fresh, open, close, Name::of)),
                     "{text:?} at {open}"
                 );

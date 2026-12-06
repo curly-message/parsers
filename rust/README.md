@@ -494,33 +494,38 @@ record instead of scanning and parsing the text again. Neither a payload,
 nor what an option renders to, nor a result is kept, so a message resolves
 to the same text, with the same reports, with a record as without.
 
-* The records of one parser are counted as holding 1 MiB at most
-  (1 048 576 bytes), each allocation counted a quarter above its size, or
-  32 bytes above where that is more, and the table that finds them and
-  the marks of the messages sighted, 64 KiB, counted with them.
-  `Hello, {{name}}!` is counted 300 bytes.
+* What one parser keeps is counted as holding 4 MiB at most (4 194 304
+  bytes): its records, the table that finds them and the marks of the
+  messages sighted, 128 KiB, each allocation counted a quarter above its
+  size, or 32 bytes above where that is more. A record is the message's
+  text and one run of numbers, two allocations beside its entry in the
+  table: `Hello, {{name}}!` is counted 200 bytes.
+* That is room for a catalogue of 10 000 messages: the 10 000 typical
+  messages the implementations of the format share (`tests/kept.json`),
+  from a greeting to a plural and a selection, are counted 3 429 210 bytes
+  with the table and the marks, and the bound is that and a fifth more.
 * One record is counted as holding 4 KiB at most, which `{{name}}` written
-  28 times passes, and so does `{{gender; male:He; female:She}}` written 15
+  101 times passes, and so does `{{gender; male:He; female:She}}` written 46
   times. Such a message is read afresh each time it resolves, and the parser
   marks it, by the hash of its text and for a table entry, so that it is not
   read for a record twice. A message longer than 8 KiB is not looked up at
   all, and neither is one that holds no `{{`.
 * Nothing kept is let go while the parser, or a clone of it, which shares
-  its records, is reachable. Once the megabyte is spent the parser keeps
+  its records, is reachable. Once the 4 MiB are spent the parser keeps
   nothing more, and a message it holds no record of resolves as before. A
   program that resolves a catalogue makes one `Parser` and keeps it; one
   that would hold no memory between resolutions makes a `Parser` for each.
 * One lookup in 16 a thread makes, at gaps it draws at random, is a sight
   of its message. A parser keeps nothing of its first 16 sights and hashes
   nothing before them, so one made for a few resolutions pays for no
-  record. After them a sight marks its message, in one of 32 768 places its
+  record. After them a sight marks its message, in one of 65 536 places its
   hash names and by 10 more bits of that hash, and a message sighted where
   its own mark stands is read for a record and kept: a message is kept in
   proportion to how often it is resolved, whatever the order messages
   arrive in, and one resolved once is not read for a record, but where it
   shares its place and those bits with another, about one sight in 30 000
-  of a stream of new messages. The marks are forgotten every 2 048 sights,
-  so a message is kept once it is sighted twice within some 32 000 lookups
+  of a stream of new messages. The marks are forgotten every 4 096 sights,
+  so a message is kept once it is sighted twice within some 64 000 lookups
   of the parser with no other sighted at its place between the two.
 * A message the parser holds no record of costs a lookup a hash of its
   text and a read of its place among the marks. It is looked for in the
@@ -537,17 +542,18 @@ to the same text, with the same reports, with a record as without.
   lookups in the next before it looks a message up there.
 * A lookup takes no lock and writes to nothing the parser's threads share:
   a record is written once and read as it stands, and what paces the
-  lookups is each thread's own. A sight, until the megabyte is spent, takes
+  lookups is each thread's own. A sight, until the 4 MiB are spent, takes
   the one lock of the parser where it is free, and where it is taken keeps
   nothing of its message and does not wait; under it, it writes its mark,
   bits of a word the threads read, or the record and the bit that names
-  its level, and the sight that finds the megabyte spent writes one flag.
+  its level, and the sight that finds them spent writes one flag.
   After that a sight reads the flag and writes nothing.
-* A text is found by a hash keyed at random for each parser, in 16 slots
-  of each of at most five levels of the table, so no set of messages makes
-  a lookup long. The hash is a short one, a multiplication for every 8
-  bytes: texts made to share it share those 16 slots, and all they cost is
-  that some of them are not kept.
+* A text is found by a hash keyed at random for each parser, among the
+  at most 16 texts of one slot in each of at most five levels of the
+  table, so no set of messages makes a lookup long, and how many texts the
+  table has room for does not turn on their hashes. The hash is a short
+  one, a multiplication for every 8 bytes: texts made to share it share a
+  slot, and all they cost is that those past its 16 are not kept.
 
 Beside what a parser keeps, each thread keeps at most one stack for a walk
 to render options and defaults on, empty. A walk that renders one takes
@@ -719,9 +725,10 @@ the same file in every package, and runs on Node; the rows read the build
 through `curly-message-bench`, a program of this workspace that runs a row's
 workload a fixed number of times per request, named in the row. The programs
 the size rows weigh are built at the default release profile;
-`curly-message-bench`, which every count but the crates' and every time is
-read off, is built at one codegen unit, so that what it reads does not move
-with how rustc splits the crate.
+`curly-message-bench`, which every count but two and every time is read
+off, and `weigh`, which weighs a parser apart from it with an allocator of
+its own, are built at one codegen unit, so that what they read does not
+move with how rustc splits the crate.
 
 * **Sizes:** the `.crate` a release ships, and a stripped program resolving
   one message, without `intl` and with every Intl modifier and `timeStyle`
@@ -730,7 +737,8 @@ with how rustc splits the crate.
   describing catalogue messages, and of resolving them once the parser
   keeps them, the `Display` calls of a value many
   placeholders read, the bytes of stack a level of nesting, a resolution
-  a modifier starts and one an option of an Intl request starts take, and
+  a modifier starts and one an option of an Intl request starts take, the
+  bytes a parser holds having kept the family's 10 000 typical messages, and
   the crates in the parser's dependency tree,
   without features (the parser alone) and with `intl`. No public type
   computes over what a caller passes, so nothing costs a consumer's compiler

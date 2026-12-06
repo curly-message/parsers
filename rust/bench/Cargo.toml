@@ -22,6 +22,11 @@ path = "src/main.rs"
 required-features = ["intl"]
 
 [[bin]]
+name = "weigh"
+path = "src/bin/weigh.rs"
+required-features = ["intl"]
+
+[[bin]]
 name = "hello"
 path = "src/bin/hello.rs"
 
