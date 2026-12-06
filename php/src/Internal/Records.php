@@ -51,8 +51,10 @@ final class Records
     private const SECRET = 136;
 
     // What the table holds for a record beside the record: its slot, the
-    // slots unset before it that PHP has not yet let go of, and its key.
-    private const ENTRY = 176;
+    // slots unset before it that PHP has not yet let go of, and its key; and
+    // its place in the order records are let go in, with as many places of
+    // records already let go.
+    private const ENTRY = 240;
 
     // What PHP holds for a text or an array beside its bytes or its slots,
     // and for an object of four properties, each rounded up as PHP rounds.
@@ -76,6 +78,13 @@ final class Records
 
     /** @var array<string, Record> by the hash of each text, the oldest first */
     private static array $table = [];
+
+    /** @var array<int, string> the hash of each text kept, the oldest at `$oldest` */
+    private static array $order = [];
+
+    // Where the oldest record's hash stands in the order: the places before
+    // it are unset, and given back once they outnumber the records kept.
+    private static int $oldest = 0;
 
     private static int $spent = 0;
 
@@ -197,14 +206,18 @@ final class Records
                 ? new Record($text, [], [], [], [], self::ENTRY + self::OBJECT + self::text($text))
                 : $record;
 
+            // The oldest is found where the order says, never by a walk of
+            // the table, whose unset slots before it PHP gives back late.
             while (self::$table !== [] && self::$spent + $kept->charge > self::KEPT_BUDGET) {
-                $oldest = array_key_first(self::$table);
+                $oldest = self::$order[self::$oldest];
                 $charge = self::$table[$oldest]->charge;
 
                 if (self::$last === self::$table[$oldest]) {
                     self::$last = null;
                 }
 
+                unset(self::$order[self::$oldest]);
+                self::$oldest += 1;
                 // Counted until it is gone, whatever the collector runs
                 // between the two.
                 unset(self::$table[$oldest]);
@@ -213,10 +226,16 @@ final class Records
 
             if (self::$table === []) {
                 self::$spent = 0;
+                self::$order = [];
+                self::$oldest = 0;
+            } elseif (self::$oldest > count(self::$table)) {
+                self::$order = array_values(self::$order);
+                self::$oldest = 0;
             }
 
             self::$spent += $kept->charge;
             self::$table[$key] = $kept;
+            self::$order[] = $key;
 
             return $record;
         } finally {
@@ -231,6 +250,8 @@ final class Records
     public static function clear(): void
     {
         self::$table = [];
+        self::$order = [];
+        self::$oldest = 0;
         self::$last = null;
         self::$spent = 0;
         self::$passing = self::KEPT_EVERY;
