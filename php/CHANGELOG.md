@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+* **What the process keeps of the messages it resolves often holds the
+  10 000 typical messages of the family's set**
+  ([`tests/Unit/Internal/kept.json`](tests/Unit/Internal/kept.json)): its
+  bound, 1 MiB in 1.0.2, which held about 220 of them, is 55 MiB, about a
+  fifth more than those messages are counted as holding, 45.7 MiB, which
+  PHP holds in about 24 MiB. A record is still counted at no less than PHP
+  holds for it, and a process that resolves each message once still pays
+  for none. On a thread-safe (ZTS) build the records, and their bound, are
+  each thread's. The oldest record is let go of where the order of the
+  records says, never by a walk of the table, so what letting one go costs
+  no longer grows with the records let go before it.
+
 ## 1.0.2
 
 * **`plural`, `number` and `currency` round by significant digits whatever

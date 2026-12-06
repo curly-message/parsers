@@ -31,8 +31,12 @@ use Random\Randomizer;
  */
 final class Records
 {
-    /** The bytes the records are counted as holding, at most. */
-    public const KEPT_BUDGET = 1 << 20;
+    /**
+     * The bytes the records are counted as holding, at most: about a fifth
+     * more than the 10 000 typical messages of the family's set are counted
+     * as holding.
+     */
+    public const KEPT_BUDGET = 55 << 20;
 
     /** The bytes one record is counted as holding, at most. */
     public const KEPT_RECORD = 1 << 14;

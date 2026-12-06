@@ -19,6 +19,13 @@ final class RecordsTest extends TestCase
 {
     use Apart;
 
+    // What the 10 000 typical messages of the family's set are counted as
+    // holding, on every PHP the suite runs on: a record's charge is
+    // computed, not measured, so one PHP's is every PHP's.
+    private const TYPICAL = 47_920_853;
+
+    private const SET = '61a44c6587c7c484f1d332e609fb63d3cde97a56bb2989312b0f17c5d78ee15d';
+
     protected function setUp(): void
     {
         Records::clear();
@@ -325,6 +332,102 @@ final class RecordsTest extends TestCase
             self::assertSame(array_keys($table), array_values($order));
             self::assertLessThanOrEqual(2 * count($table) + 1, $last + 1);
         }
+    }
+
+    /** @return array{count: int, index: string, typical: list<string>, heaviest: list<string>} */
+    private static function set(): array
+    {
+        $file = __DIR__ . '/kept.json';
+
+        self::assertSame(self::SET, hash_file('sha256', $file));
+
+        /** @var array{count: int, index: string, typical: list<string>, heaviest: list<string>} */
+        return json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    public function testHoldsTheTypicalMessagesWithAFifthMore(): void
+    {
+        $set = self::set();
+        gc_collect_cycles();
+        $before = memory_get_usage();
+
+        for ($at = 0; $at < $set['count']; $at += 1) {
+            self::assertNotNull(Records::admit(str_replace($set['index'], (string) $at, $set['typical'][$at % count($set['typical'])])));
+        }
+
+        $held = memory_get_usage() - $before;
+        [$kept, $counted] = Records::kept();
+
+        self::assertSame($set['count'], $kept);
+        self::assertLessThanOrEqual(self::TYPICAL, $counted);
+        self::assertGreaterThanOrEqual($held, $counted);
+        self::assertGreaterThanOrEqual(1.1, Records::KEPT_BUDGET / self::TYPICAL);
+        self::assertLessThanOrEqual(1.3, Records::KEPT_BUDGET / self::TYPICAL);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function heaviest(): iterable
+    {
+        foreach (self::set()['heaviest'] as $shape) {
+            yield $shape => [$shape];
+        }
+    }
+
+    #[DataProvider('heaviest')]
+    public function testHoldsWithinTheBoundWhatTheHeaviestMessagesFillItWith(string $shape): void
+    {
+        $index = self::set()['index'];
+        $count = 0;
+        $message = static fn(int $at, int $repeated): string => str_replace($index, (string) $at, $index . str_repeat($shape, $repeated));
+
+        // The most repetitions of the shape a message is kept with a record
+        // of, whole or in part, and not its text alone, for the longest
+        // index the fill writes.
+        $low = 0;
+        $high = intdiv(Records::KEPT_LENGTH, strlen($shape)) + 1;
+
+        while ($high - $low > 1) {
+            $middle = intdiv($low + $high, 2);
+            $text = $message(99_999, $middle);
+            Records::clear();
+            Records::admit($text);
+            $found = Records::of($text);
+
+            if ($found !== null && strlen($text) <= Records::KEPT_LENGTH && ($found->plan !== [] || $found->placeholders !== [])) {
+                $low = $middle;
+            } else {
+                $high = $middle;
+            }
+        }
+
+        self::assertGreaterThan(0, $low);
+        Records::clear();
+        gc_collect_cycles();
+        $before = memory_get_usage();
+        $peak = 0;
+        $over = \PHP_INT_MIN;
+
+        // Past the bound, and on until more records are let go than are
+        // kept twice over, so that the order and the table pass the most
+        // places of records let go they hold, where the order is given back.
+        do {
+            Records::admit($message($count, $low));
+            $count += 1;
+            $held = memory_get_usage() - $before;
+            [$kept, $counted] = Records::kept();
+            $peak = max($peak, $held);
+            $over = max($over, $held - $counted);
+        } while ($count - $kept < 2 * $kept + 100);
+
+        $record = Records::of($message($count - 1, $low));
+
+        self::assertNotNull($record);
+        self::assertNotSame([], [...$record->plan, ...$record->placeholders]);
+        self::assertGreaterThan(Records::KEPT_BUDGET - Records::KEPT_RECORD - 1_024, $counted);
+        self::assertLessThanOrEqual(Records::KEPT_BUDGET, $counted);
+        self::assertLessThanOrEqual(0, $over);
+        self::assertLessThanOrEqual(Records::KEPT_BUDGET, $peak);
+        self::assertGreaterThan(0, $kept);
     }
 
     /** @return iterable<string, array{\Closure(int): string}> */
