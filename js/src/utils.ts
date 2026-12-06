@@ -509,7 +509,23 @@ export type Placeholder = {
  * a locale or the options decide: every resolution of the text reads it, and
  * none changes it but by reading more of it.
  */
-export type Structure = { source: string, root: Span };
+export type Structure = {
+  source: string,
+  root: Span,
+  /**
+   * What a parser that keeps the structure counts it at, in bytes, and zero
+   * where none keeps it: `structure` and every read of a span say what they
+   * made, at no less than an engine holds for it.
+   */
+  charge: number,
+  /** The structure a parser kept next. */
+  next: Structure | undefined,
+  /**
+   * Where the parser that keeps the structure counts what a read of it adds,
+   * and `undefined` where none keeps it.
+   */
+  keeper: ((kept: Structure, by: number) => void) | undefined,
+};
 
 const NO_PLACEHOLDERS: Placeholder[] = [];
 
@@ -521,42 +537,124 @@ const NO_PLACEHOLDERS: Placeholder[] = [];
 export const structure = (source: string): Structure => ({
   source,
   root: source.includes('{{') ? { from: 0, to: source.length } : { from: 0, to: source.length, parts: { texts: [unesc(source)], placeholders: NO_PLACEHOLDERS } },
+  charge: 0,
+  next: undefined,
+  keeper: undefined,
 });
 
 const spanOf = ([from, to]: [number, number]): Span => ({ from, to });
 
-const read = (source: string, scan: Scanner, { from, to }: Span): Parts => {
+// What an engine holds for each piece of a structure, in bytes, at the most
+// among the engines the package runs on: V8 with pointers of eight bytes,
+// and a text of two bytes a character. A text cut from the message is a view
+// of it from `CUT` characters on and a copy below; a name, and a text an
+// escape sequence was removed from, is counted as a copy at any length. An
+// array grown by `push` has room for half as many entries again and 16 more.
+const HELD_TEXT = 16;
+const HELD_VIEW = 32;
+const CUT = 13;
+const HELD_SPAN = 40;
+// The parts of a span, the room the span gains to point at them, and the
+// array of its texts.
+const HELD_PARTS = 40 + 40 + 32;
+const HELD_ARRAY = 32 + 16;
+const HELD_PLACEHOLDER = 72 + 32 + 16;
+const HELD_OPTION = 40 + HELD_SPAN;
+// An entry of a `Map`, at a quarter full, where the table is at its emptiest.
+const HELD_ENTRY = 112;
+// An empty `Map` and what points at it.
+const HELD_TABLE = 40 + 32 + 152;
+
+const copied = (length: number) => (length ? HELD_TEXT + 8 + 2 * length : 0);
+
+const cut = (length: number) => (length < CUT ? copied(length) : HELD_VIEW);
+
+// The copy `owned` makes of a message, one character longer than it, and the
+// view of the copy that leaves the character out.
+const heldSource = (length: number) => HELD_VIEW + copied(length + 1);
+
+/**
+ * What an engine holds for a message a parser keeps and has read no span of:
+ * its entry among the kept, its texts and the structure.
+ */
+export const heldRecord = ({ source, root: { parts } }: Structure) => HELD_ENTRY + heldSource(source.length) + 64 + HELD_SPAN + (parts ? HELD_PARTS + 24 + copied(parts.texts[0].length) : 0);
+
+/** What an engine holds for the table `eq` keeps of a placeholder's keys. */
+export const heldKeys = (keys: Map<string, number>) => {
+  let held = HELD_TABLE;
+
+  for (const key of keys.keys()) held += HELD_ENTRY + copied(key.length);
+
+  return held;
+};
+
+/** What an engine holds for the numbers a plural selection keeps of a placeholder's keys. */
+export const heldNumbers = (count: number) => HELD_ARRAY + 32 * count;
+
+// A text read off `length` characters of the message: a view or a copy where
+// nothing was removed from them, a copy where an escape sequence was.
+const heldText = (text: string, length: number) => (text.length === length ? cut(length) : copied(text.length));
+
+const heldPlaceholder = ({ key, modifier, options, inlineDefault }: Placeholder, length: number) => {
+  let held = HELD_PLACEHOLDER + cut(length) + copied(key?.length ?? 0) + copied(modifier.length) + (inlineDefault ? HELD_SPAN : 0) + (options.length ? 16 : 0);
+
+  for (const option of options) held += HELD_OPTION + 8 + copied(option.key.length);
+
+  return held;
+};
+
+// Read for a parser that keeps the message, what the parts hold is counted
+// through `grown`; read for none, nothing is.
+const read = (source: string, scan: Scanner, { from, to }: Span, grown: Grown | undefined): Parts => {
   const texts: string[] = [];
   const placeholders: Placeholder[] = [];
   let at = from;
+  let held = HELD_PARTS;
 
   for (let match = scan.next(at, to); match; match = scan.next(at, to)) {
     const [open, close] = match;
     const { key, modifier, options, inlineDefault } = parsePlaceholder(source, open, close, scan.end);
-
-    texts.push(unesc(source.slice(at, open)));
-    placeholders.push({
+    const text = unesc(source.slice(at, open));
+    const placeholder: Placeholder = {
       spelling: source.slice(open, close),
       key,
       modifier,
       options: options.map((option) => ({ key: option.key, value: spanOf(option.value) })),
       inlineDefault: inlineDefault && spanOf(inlineDefault),
       selection: undefined,
-    });
+    };
+
+    texts.push(text);
+    placeholders.push(placeholder);
+    if (grown) held += heldText(text, open - at) + heldPlaceholder(placeholder, close - open);
     at = close;
   }
 
   const last = unesc(source.slice(at, to));
 
-  if (!placeholders.length) return { texts: [last], placeholders: NO_PLACEHOLDERS };
+  if (!placeholders.length) {
+    if (grown) grown.grow(held + heldText(last, to - at) + 24);
+
+    return { texts: [last], placeholders: NO_PLACEHOLDERS };
+  }
 
   texts.push(last);
+  if (grown) grown.grow(held + heldText(last, to - at) + 2 * (HELD_ARRAY + 8 * (16 + texts.length + (texts.length >> 1))));
 
   return { texts, placeholders };
 };
 
-/** What holds a resolution's scanner, made the first time it is asked for. */
-export type Scanned = { scanOf: () => Scanner };
+/**
+ * What a resolution adds to a structure it reads more of, counted as
+ * `Structure.charge` counts.
+ */
+export type Grown = { grow: (by: number) => void };
+
+/**
+ * What holds a resolution's scanner, made the first time it is asked for, and
+ * what it read is counted in where a parser keeps the message it reads.
+ */
+export type Scanned = Grown & { scanOf: () => Scanner, message: Structure };
 
 /**
  * What a span holds, read off the message the first time a resolution asks.
@@ -564,7 +662,7 @@ export type Scanned = { scanOf: () => Scanner };
  * function of the message alone, so two resolutions that read two spans of
  * one message agree on every placeholder either derives.
  */
-export const partsOf = (source: string, scan: Scanned, span: Span): Parts => span.parts ??= read(source, scan.scanOf(), span);
+export const partsOf = (source: string, scan: Scanned, span: Span): Parts => span.parts ??= read(source, scan.scanOf(), span, scan.message.keeper && scan);
 
 /**
  * The text of a span that writes no placeholder, or `undefined` where it

@@ -21,8 +21,22 @@ const keep = (resolve: Parser.T['resolve'], messages: string[]) => {
   }
 };
 
+// Messages as long as a parser keeps one, distinct from `from` on, each a
+// placeholder for every five characters: 80 of them come to more than the
+// 22 MiB a parser keeps, and 48 to less.
+const heavy = (count: number, from = 0) => Array.from({ length: count }, (_, index) => `${1000 + from + index}${'{{a}}'.repeat(1637)}`);
+
+// A parser that keeps all it has room for, and has made room for the rest.
+const full = () => {
+  const { resolve } = createParser();
+
+  keep(resolve, heavy(96));
+
+  return resolve;
+};
+
 describe('what a parser keeps of a message', () => {
-  it('reads a message seen twice before no more', () => {
+  it('reads a message twice, and not after', () => {
     const { resolve } = createParser();
 
     expect(reads(resolve, 'Hello, {{a}}!')).toBe(true);
@@ -30,39 +44,64 @@ describe('what a parser keeps of a message', () => {
     expect(reads(resolve, 'Hello, {{a}}!')).toBe(false);
     expect(resolve('Hello, {{a}}!', { payload: { a: 'Ada' } })).toBe('Hello, Ada!');
   });
-  it('keeps 1 024 messages, the oldest making room for the next', () => {
-    const { resolve } = createParser();
-    const [first, ...rest] = distinct(1025);
+  it('reads a message twice as well once it has made room for one', () => {
+    const resolve = full();
 
-    keep(resolve, [first, ...rest.slice(0, 1023)]);
-    expect(reads(resolve, first)).toBe(false);
-    keep(resolve, rest.slice(1023));
-    expect(reads(resolve, first)).toBe(true);
+    expect(reads(resolve, 'Hello, {{a}}!')).toBe(true);
+    expect(reads(resolve, 'Hello, {{a}}!')).toBe(true);
+    expect(reads(resolve, 'Hello, {{a}}!')).toBe(false);
+    expect(resolve('Hello, {{a}}!', { payload: { a: 'Ada' } })).toBe('Hello, Ada!');
+  });
+  it('keeps what comes to 22 MiB as it counts it, the oldest making room for the next', () => {
+    const { resolve } = createParser();
+    const [first, second] = distinct(2);
+    const [between, ...rest] = heavy(96);
+    let kept = 0;
+
+    keep(resolve, [first, between, second]);
+
+    // The oldest two make room for one that takes more than the first of
+    // them and less than both, so the third stays.
+    while (kept < rest.length && !reads(resolve, first)) {
+      keep(resolve, [rest[kept]]);
+      kept += 1;
+    }
+
+    expect(kept).toBeGreaterThan(48);
+    expect(kept).toBeLessThan(80);
+    expect(reads(resolve, between)).toBe(true);
+    expect(reads(resolve, second)).toBe(false);
+    expect(rest.slice(0, kept).map((message) => reads(resolve, message))).toEqual(rest.slice(0, kept).map(() => false));
   });
   it('keeps a message no longer for being resolved again', () => {
     const { resolve } = createParser();
-    const [first, second, ...rest] = distinct(1025);
+    const [first, second] = distinct(2);
+    const [between, ...rest] = heavy(96);
 
-    keep(resolve, [first, second, ...rest.slice(0, 1022)]);
-    resolve(first, {});
-    keep(resolve, rest.slice(1022));
-    expect(reads(resolve, second)).toBe(false);
+    keep(resolve, [first, between, second]);
+
+    // Resolved again while it is kept, before each of the 48 there is room
+    // for, and not after, which would be seeing it anew.
+    rest.forEach((message, index) => {
+      if (index < 48) resolve(first, {});
+
+      keep(resolve, [message]);
+    });
+
     expect(reads(resolve, first)).toBe(true);
   });
-  it('keeps 131 072 characters of messages, the oldest making room', () => {
-    // 15 messages of 8 192 characters, one of `filler`, and one of 8: kept
-    // whole while that comes to the bound and no further.
-    const firstKept = (filler: number) => {
-      const { resolve } = createParser();
-      const [first, ...rest] = distinct(15, 0, 8192);
+  it('counts what a later resolution reads of a message it keeps', () => {
+    // Each message nests a placeholder in an option of every one it holds,
+    // which only a resolution that selects the option reads: resolved without,
+    // 64 are kept, and the options read then, the oldest make room.
+    const nesting = heavy(64).map((message) => message.replaceAll('{{a}}', '{{a;b:{{a}}}}').slice(0, 8190));
+    const { resolve } = createParser();
 
-      keep(resolve, [first, ...rest, ...distinct(1, 100, filler), ...distinct(1, 200, 8)]);
-
-      return !reads(resolve, first);
-    };
-
-    expect(firstKept(8184)).toBe(true);
-    expect(firstKept(8185)).toBe(false);
+    keep(resolve, nesting);
+    expect(nesting.map((message) => reads(resolve, message))).toEqual(nesting.map(() => false));
+    nesting.forEach((message) => resolve(message, { payload: { a: 'b' } }));
+    expect(reads(resolve, nesting[0])).toBe(true);
+    expect(reads(resolve, nesting[63])).toBe(false);
   });
   it('reads a message longer than 8 192 characters on every call, and makes no room for it', () => {
     const { resolve } = createParser();
@@ -74,42 +113,47 @@ describe('what a parser keeps of a message', () => {
     expect(kept.map((message) => reads(resolve, message))).toEqual(kept.map(() => false));
   });
   it('makes no room for a message holding neither a placeholder nor an escape, however often it comes', () => {
-    const { resolve } = createParser();
+    const resolve = full();
     const kept = distinct(1024);
-    const plain = Array.from({ length: 2048 }, (_, index) => `plain ${index} {a} }}`);
+    const plain = Array.from({ length: 2048 }, (_, index) => `plain ${index} {a} }}`.padEnd(8192, '.'));
 
     keep(resolve, kept);
     keep(resolve, plain);
-    expect(plain.slice(0, 3).map((message) => resolve(message, {}))).toEqual(['plain 0 {a} }}', 'plain 1 {a} }}', 'plain 2 {a} }}']);
+    expect(plain.slice(0, 3).map((message) => resolve(message, {}))).toEqual(plain.slice(0, 3));
     expect(kept.map((message) => reads(resolve, message))).toEqual(kept.map(() => false));
   });
   it('keeps a message holding an escape and no placeholder as it keeps one with a placeholder', () => {
-    const { resolve } = createParser();
+    const resolve = full();
 
     expect([0, 1, 2].map(() => reads(resolve, 'C:\\Users\\Ada \\{a\\}'))).toEqual([true, true, false]);
     expect(resolve('C:\\Users\\Ada \\{a\\}', {})).toBe('C:\\Users\\Ada {a}');
   });
-  it('remembers a message seen once while 1 023 others are seen once, and not past them', () => {
+  // No timeout: the test asserts what is read, not how long 400 000
+  // resolutions take.
+  it('remembers a message seen once while 1 000 others are seen once, and not while 400 000 are', () => {
+    // A text seen once is remembered in one of four slots of up to 32 768 until
+    // another takes it, which none of 1 000 others does, since four slots
+    // hold them, and one of 400 000 does but for a text in 200 000.
     const remembered = (others: number) => {
-      const { resolve } = createParser();
-      const [message] = distinct(1);
+      const resolve = full();
+      const [message] = distinct(1, 0, 32);
 
       resolve(message, {});
-      distinct(others, 1).forEach((other) => resolve(other, {}));
+      distinct(others, 1, 32).forEach((other) => resolve(other, {}));
       resolve(message, {});
 
       return !reads(resolve, message);
     };
 
-    expect(remembered(1023)).toBe(true);
-    expect(remembered(1024)).toBe(false);
-  });
+    expect(remembered(1000)).toBe(true);
+    expect(remembered(400000)).toBe(false);
+  }, 0);
   it('keeps messages seen twice while a stream of others is seen once', () => {
-    const { resolve } = createParser();
+    const resolve = full();
     const kept = distinct(512);
 
     keep(resolve, kept);
-    distinct(4096, 1000).forEach((other) => resolve(other, {}));
+    distinct(8192, 1000, 8192).forEach((other) => resolve(other, {}));
     expect(kept.map((message) => reads(resolve, message))).toEqual(kept.map(() => false));
   });
   it('shares nothing between two parsers', () => {
@@ -118,7 +162,7 @@ describe('what a parser keeps of a message', () => {
 
     keep(one.resolve, ['Hello, {{a}}!']);
     expect(reads(other.resolve, 'Hello, {{a}}!')).toBe(true);
-    keep(other.resolve, distinct(2048));
+    keep(other.resolve, heavy(96));
     expect(reads(one.resolve, 'Hello, {{a}}!')).toBe(false);
   });
   it('resolves a kept message by what each call passes', () => {

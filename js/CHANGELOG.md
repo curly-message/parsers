@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+* **A parser has room for a whole catalogue, and bounds what it keeps by
+  the memory it takes.** A parser kept what it read off at most 1 024
+  messages and 131 072 characters of them, so one resolving a catalogue of
+  more messages in turn kept reading every one of them: none came back
+  before it had made room. It now keeps at most 22 MiB, counted in bytes:
+  each kept message's copy of its text, what was read off it, which a
+  message with more placeholders has more of and which grows as later
+  resolutions read further into it, its place in the parser's table, and
+  the table of at most 128 KiB it remembers the texts seen once in. The
+  count is of what a 64-bit V8 holds at most, and the tests hold it to the
+  heap on Node and on Bun. That is room for a catalogue of 10 000 typical
+  messages, about 19.0 MB as counted and about 15 MB as Node holds them,
+  where a parser held about 1 MB before. A text is kept the second time it
+  is seen, as before, and remembered until then by a number computed from
+  it rather than by a copy of it, in a table of at most 32 768 numbers:
+  where the four places a number may take are taken, it takes one of them
+  at random, and the text whose number it replaces is kept a resolution
+  later. Of a catalogue resolved in turn, about 99 % of 10 000 messages are
+  kept on their second resolution, 91 % of 20 000 and 44 % of 50 000. A
+  message longer than 8 192 characters is still read on every call, and one
+  holding neither `{{` nor a backslash is still neither read nor kept.
+  On Node 22, 8 000 messages resolved in turn take about 1.5 microseconds
+  each where they took about 3.8, and 10 000 resolved as often as a Zipf
+  distribution has them about 1.9 where they took about 2.5; a message seen
+  for the first time takes about 8 % less, and a message already kept, a
+  single message resolved again and a message of 12 000 characters take
+  what they took, within the spread of the measurements. Nothing a message
+  resolves to, and no report, changes.
+
 ## 4.0.0
 
 * **Breaking: `createParser` reads its options once, when it is called.**

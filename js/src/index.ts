@@ -1,7 +1,7 @@
 import * as defaultModifiers from './modifiers';
 import type { Cst, Parser, Modifier, Locale, Report } from './types';
-import type { Placeholder, Raiser, Scanner, Span, Structure } from './utils';
-import { categorized, EVERY_TERMINATOR, failureCode, getModifierInput, keep, lowered, MAX_TEXT_LENGTH, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, raise, scanner, structure, unicodeEscape } from './utils';
+import type { Grown, Placeholder, Raiser, Scanner, Span, Structure } from './utils';
+import { categorized, EVERY_TERMINATOR, failureCode, getModifierInput, keep, lowered, MAX_TEXT_LENGTH, heldKeys, heldNumbers, heldRecord, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, raise, scanner, structure, unicodeEscape } from './utils';
 
 export type { Cst, Parser, Modifier, Locale, Report };
 
@@ -335,7 +335,7 @@ const defaultsOf = (defaults: unknown, registered: Record<string, unknown> | und
 // for, from the parser's copies alone.
 const pluralOf = (defaults: Defaults) => defaults.plural ??= keep(mergeLayer(defaults.shown, defaults.slices.get('plural')?.own));
 
-const loweredOf = (placeholder: Placeholder) => {
+const loweredOf = (placeholder: Placeholder, grown: Grown) => {
   const kept = placeholder.selection;
   if (typeof kept === 'object' && !Array.isArray(kept)) return kept;
   const keys = new Map<string, number>();
@@ -352,13 +352,14 @@ const loweredOf = (placeholder: Placeholder) => {
   });
   const table = { keys, longest };
   placeholder.selection = table;
+  grown.grow(heldKeys(keys));
   return table;
 };
 
 // The option `eq` selects for a value, or -1. Lower case never shortens a
 // text, so a value longer than every key lowercased is left as it is.
-const equalOf = (placeholder: Placeholder, value: string) => {
-  const { keys, longest } = loweredOf(placeholder);
+const equalOf = (placeholder: Placeholder, value: string, grown: Grown) => {
+  const { keys, longest } = loweredOf(placeholder, grown);
   const needle = value.length > longest ? undefined : lowered(value);
 
   return needle === undefined ? -1 : keys.get(needle) ?? -1;
@@ -368,7 +369,7 @@ const equalOf = (placeholder: Placeholder, value: string) => {
 // reads them as it searches and is only marked, in the field it already has,
 // so a message resolved once keeps nothing more than it did; one selected
 // again keeps what they read.
-const exactOf = (placeholder: Placeholder) => {
+const exactOf = (placeholder: Placeholder, grown: Grown) => {
   const { selection } = placeholder;
 
   if (Array.isArray(selection)) return selection;
@@ -378,6 +379,8 @@ const exactOf = (placeholder: Placeholder) => {
 
     return undefined;
   }
+
+  grown.grow(heldNumbers(placeholder.options.length));
 
   return placeholder.selection = placeholder.options.map(({ key }) => getModifierInput(key));
 };
@@ -549,6 +552,8 @@ const suspect = (declaredText: string, placeholder: string, id: Parser.Id | unde
 // The walk is an object and its steps are methods, so a resolution allocates
 // what it holds and nothing per step: a message resolved again, whose spans
 // are all read, costs the walk, a reading per placeholder and the text.
+const NO_MESSAGE = structure('');
+
 class Walk {
   // What the call has converted and recognized, the tables made by the first
   // write to each.
@@ -570,7 +575,8 @@ class Walk {
 
   registered: Record<string, Modifier.T<any, any>> | undefined = undefined;
 
-  source = '';
+  // The message the walk reads, set before it starts.
+  message = NO_MESSAGE;
 
   // One scanner for the walk, made only if it reads a span no walk read
   // before: a verdict is final, so the span an opening brace derives is
@@ -602,7 +608,16 @@ class Walk {
   }
 
   scanOf() {
-    return this.scan ??= scanner(this.source);
+    return this.scan ??= scanner(this.message.source);
+  }
+
+  // What the walk reads of the message that no walk had read, counted as it
+  // is read where a parser keeps the message, so the parser makes room before
+  // the walk goes on; a message that made room is kept by none from then on.
+  grow(by: number) {
+    const { message } = this;
+
+    if (message.keeper) message.keeper(message, by);
   }
 
   // A name is looked up in the host's table and then in the built-in
@@ -741,7 +756,7 @@ class Walk {
 
         current = placeholder;
 
-        const index = equalOf(placeholder, valueText);
+        const index = equalOf(placeholder, valueText, this);
         const answer = index < 0 ? reading.defaultText() : this.option(segments[index].value, depth);
 
         current = around;
@@ -801,7 +816,7 @@ class Walk {
       if (categories) {
         current = placeholder;
 
-        const index = categories(valueText, segments, modifierProps, this.locale, exactOf(placeholder));
+        const index = categories(valueText, segments, modifierProps, this.locale, exactOf(placeholder, this));
         const answer = index < 0 ? reading.defaultText() : this.option(segments[index].value, depth);
 
         current = around;
@@ -848,7 +863,7 @@ class Walk {
   // where it writes no placeholder, and otherwise the span rendered one level
   // deeper.
   option(span: Span, depth: number): Text {
-    return plainText(this.source, this, span) ?? this.render(span, depth + 1);
+    return plainText(this.message.source, this, span) ?? this.render(span, depth + 1);
   }
 
   // The inline default a refused placeholder hands back, rendered one level
@@ -867,7 +882,7 @@ class Walk {
   // and the walk carries on, so everything is still read and reported; it
   // answers the text, or the marker where it is not all written.
   follow(span: Span, depth: number, room: number): Text {
-    const spans = [{ ...partsOf(this.source, this, span), next: 0 }];
+    const spans = [{ ...partsOf(this.message.source, this, span), next: 0 }];
     const parts: string[] = [];
     let left = room;
     const push = (piece: Text) => {
@@ -899,7 +914,7 @@ class Walk {
         push(resolved);
         push(frame.texts[frame.next]);
       } else {
-        const inner = partsOf(this.source, this, resolved);
+        const inner = partsOf(this.message.source, this, resolved);
 
         push(inner.texts[0]);
         spans.push({ ...inner, next: 0 });
@@ -918,7 +933,7 @@ class Walk {
   // they read and report is what a host that holds the text reads and
   // reports.
   render(span: Span, depth: number): Text {
-    const { texts, placeholders } = partsOf(this.source, this, span);
+    const { texts, placeholders } = partsOf(this.message.source, this, span);
     let text = texts[0];
     let index = 0;
 
@@ -952,7 +967,7 @@ class Walk {
   // caller's and always renders, so it never hands up the marker.
   run(root: Span) {
     try {
-      const { texts, placeholders } = partsOf(this.source, this, root);
+      const { texts, placeholders } = partsOf(this.message.source, this, root);
       let text = texts[0];
       // How far the output limit lies beyond the text length, where the length
       // binds first at the message.
@@ -964,7 +979,7 @@ class Walk {
       // counted; above it, where the length binds first, the output is lowered
       // to it, and a result past it is told apart by how far the output limit
       // lies beyond.
-      if (this.source.length > MAX_TEXT_LENGTH - MAX_OUTPUT_LENGTH) {
+      if (this.message.source.length > MAX_TEXT_LENGTH - MAX_OUTPUT_LENGTH) {
         const room = Math.max(0, texts.reduce((left, piece) => left - piece.length, MAX_TEXT_LENGTH));
 
         if (room < this.output) {
@@ -1121,14 +1136,51 @@ class Reading {
 const hostOption = (reading: Reading, key: string, slot: Span) => ({ key, get value() { return readByHost(reading.textOf(slot, current === reading.built), reading.walk.closed); } });
 
 // What a parser keeps of the messages it resolved, so a message resolved
-// again is not read again. The bound is in characters as well as in messages,
-// because what a message keeps grows with its length; a message longer than
-// `KEPT_LENGTH` is read for each call and never looked up, so a long text that
-// changes between calls costs no lookup either, and neither does one holding
-// neither `{{` nor a backslash, which is its own text.
-const KEPT_MESSAGES = 1024;
+// again is not read again. The bound is on what the engine holds for it, in
+// bytes: each message is counted at what `heldRecord` says of it and at what
+// each read of it added since (`Structure.charge`), and no count is less
+// than the engine holds. `KEPT_BYTES` is all of it, the typical messages of
+// `tests/data/kept.json` and a fifth more: `KEPT_SEEN` for the table of the
+// texts seen once, of `SEEN` slots, and the rest for the messages kept. A
+// message longer than `KEPT_LENGTH` is read for each call and never looked
+// up, so a long text that changes between calls costs no lookup either, and
+// neither does one holding neither `{{` nor a backslash, which is its own
+// text.
+const KEPT_BYTES = 22 << 20;
 
-const KEPT_CHARACTERS = 1 << 17;
+const SEEN = 1 << 15;
+
+const KEPT_SEEN = 4 * SEEN + 128;
+
+const KEPT_RECORDS = KEPT_BYTES - KEPT_SEEN;
+
+// The first of the four slots a text's number names in a table of `length`.
+const slotOf = (print: number, length: number) => {
+  const mixed = Math.imul(print ^ print >>> 16, 0x85ebca6b);
+
+  return (mixed ^ mixed >>> 13) & length - 4;
+};
+
+// A table of the texts seen once with twice the slots, each number where it
+// is looked for there: a parser that sees few texts holds a small one. The
+// four slots of a number are four of the eight it had with its neighbours.
+const wider = (seen: Uint32Array) => {
+  const wide = new Uint32Array(seen.length * 2);
+
+  for (let index = 0; index < seen.length; index += 1) {
+    const print = seen[index];
+
+    if (print) {
+      let slot = slotOf(print, wide.length);
+
+      while (wide[slot]) slot += 1;
+
+      wide[slot] = print;
+    }
+  }
+
+  return wide;
+};
 
 const KEPT_LENGTH = 1 << 13;
 
@@ -1242,7 +1294,7 @@ const resolveCall = <Source>(options: Configured, reported: string, context: Par
 
   if (parts && !parts.placeholders.length) return parts.texts[0];
 
-  walk.source = value.source;
+  walk.message = value;
 
   return walk.run(value.root);
 };
@@ -1264,21 +1316,51 @@ const compiledMessage = (options: Configured, message: Parser.Value): Parser.Com
 
 export const createParser: Parser.FullFactory = (parserOptions) => {
   const options = configured(parserOptions);
-  // A message is kept the second time it is seen, so a stream of texts that
-  // never come back does not push out the ones that do. What was seen once is
-  // two generations, each half the bounds, the older dropped whole when the
-  // newer fills: a text met once costs an insertion and no deletion.
-  let seen = new Set<string>();
-  let seenBefore = new Set<string>();
-  let seenCharacters = 0;
+  // A message is kept the second time it is seen: a stream of texts that
+  // never come back then pushes out none of the ones that do. A text seen
+  // once leaves a number computed from its code units in one of the four
+  // slots the number names, and is seen again while no other text took its
+  // place: the table grows to `SEEN` slots and no further, so a text met
+  // once allocates nothing past that, one whose place was taken is kept a
+  // resolution later, and one that reads as seen though it was not, one
+  // earlier. Where the four are taken, a text takes one by a number that
+  // follows no order of the texts, so that texts resolved in turn do not take
+  // each other's place for good.
+  let seen: Uint32Array | undefined;
+  let lone = 0;
+  let marks = 0;
+  let turn = 1;
   // What is kept makes room by its oldest, and a hit changes nothing, so a
-  // lookup costs a lookup alone. The order is a ring of its own rather than
-  // the map's, whose iterator walks past every slot a deletion left behind,
-  // and an evicted slot is cleared, so what the ring holds the map holds.
+  // lookup costs a lookup alone. The order is a chain of its own rather than
+  // the map's, whose iterator walks past every slot a deletion left behind.
   const kept = new Map<string, Structure>();
-  const order: string[] = [];
-  let oldest = 0;
-  let keptCharacters = 0;
+  let oldest: Structure | undefined;
+  let newest: Structure | undefined;
+  let keptBytes = 0;
+
+  // A message that made room is counted at nothing and kept by none from
+  // then on, so a walk still reading it counts nothing of what it reads.
+  const makeRoom = () => {
+    while (keptBytes > KEPT_RECORDS && oldest) {
+      const evicted = oldest;
+
+      kept.delete(evicted.source);
+      keptBytes -= evicted.charge;
+      evicted.charge = 0;
+      evicted.keeper = undefined;
+      oldest = evicted.next;
+      evicted.next = undefined;
+    }
+
+    if (!oldest) newest = undefined;
+  };
+
+  const grown = (value: Structure, by: number) => {
+    value.charge += by;
+    keptBytes += by;
+
+    if (keptBytes > KEPT_RECORDS) makeRoom();
+  };
 
   // A text that holds `{{` or a backslash, read through what is kept.
   const keptOf = (source: string) => {
@@ -1288,33 +1370,69 @@ export const createParser: Parser.FullFactory = (parserOptions) => {
 
     if (known) return known;
 
-    if (!seen.has(source) && !seenBefore.has(source)) {
-      if (seen.size >= KEPT_MESSAGES / 2 || seenCharacters + source.length > KEPT_CHARACTERS / 2) {
-        seenBefore = seen;
-        seen = new Set();
-        seenCharacters = 0;
+    let print = 0x811c9dc5;
+
+    for (let index = 0; index < source.length; index += 1) print = Math.imul(print ^ source.charCodeAt(index), 0x01000193);
+
+    // Never zero, which is what a slot no text took holds.
+    print = print >>> 0 || 1;
+
+    // The first text a parser sees once is remembered without a table.
+    if (!seen) {
+      if (!lone) {
+        lone = print;
+
+        return structure(source);
       }
 
-      seen.add(owned(source));
-      seenCharacters += source.length;
+      // Of 64 bytes, which V8 makes among its objects: a larger one is a
+      // buffer of its own, which takes a microsecond or more to make.
+      seen = new Uint32Array(16);
+      seen[slotOf(lone, 16)] = lone;
+      marks = 1;
+    }
+
+    let slot = slotOf(print, seen.length);
+    const at = seen[slot] === print ? slot : seen[slot + 1] === print ? slot + 1 : seen[slot + 2] === print ? slot + 2 : seen[slot + 3] === print ? slot + 3 : -1;
+
+    if (at < 0) {
+      if (marks > seen.length >> 2 && seen.length < SEEN) {
+        seen = wider(seen);
+        slot = slotOf(print, seen.length);
+      }
+
+      marks += 1;
+
+      if (!seen[slot]) seen[slot] = print;
+      else if (!seen[slot + 1]) seen[slot + 1] = print;
+      else if (!seen[slot + 2]) seen[slot + 2] = print;
+      else if (!seen[slot + 3]) seen[slot + 3] = print;
+      else {
+        marks -= 1;
+        turn = Math.imul(turn, 1103515245) + 12345 | 0;
+        seen[slot + (turn >>> 16 & 3)] = print;
+      }
 
       return structure(source);
     }
 
-    while (kept.size >= KEPT_MESSAGES || keptCharacters + source.length > KEPT_CHARACTERS) {
-      const evicted = order[oldest];
-
-      kept.delete(evicted);
-      keptCharacters -= evicted.length;
-      order[oldest] = '';
-      oldest = (oldest + 1) % KEPT_MESSAGES;
-    }
+    // A kept text leaves its place to one seen once.
+    seen[at] = 0;
+    marks -= 1;
 
     const fresh = structure(owned(source));
 
-    order[(oldest + kept.size) % KEPT_MESSAGES] = fresh.source;
+    fresh.charge = heldRecord(fresh);
+    fresh.keeper = grown;
+    keptBytes += fresh.charge;
+
+    if (newest) newest.next = fresh;
+    else oldest = fresh;
+
+    newest = fresh;
     kept.set(fresh.source, fresh);
-    keptCharacters += source.length;
+
+    if (keptBytes > KEPT_RECORDS) makeRoom();
 
     return fresh;
   };

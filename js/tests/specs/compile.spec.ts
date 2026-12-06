@@ -318,7 +318,9 @@ describe('a compiled message', () => {
 
   it('keeps what it read past the bounds of what a parser keeps', () => {
     const { compile } = createParser();
-    const messages = Array.from({ length: 2048 }, (_, index) => compile(`${index}{{a}}`));
+    // As long as a parser keeps a message, and 96 of them more than the
+    // 22 MiB it keeps.
+    const messages = Array.from({ length: 96 }, (_, index) => compile(`${1000 + index}${'{{a}}'.repeat(1637)}`));
 
     for (const message of messages) message.resolve({ payload: { a: 'A' } });
 

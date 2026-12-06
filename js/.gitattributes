@@ -1,0 +1,2 @@
+# Held to its sha256, so its bytes are the same on every checkout.
+tests/data/kept.json -text
