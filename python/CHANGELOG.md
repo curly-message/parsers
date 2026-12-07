@@ -1,6 +1,6 @@
 # Changelog
 
-### 2.1.0 (Unreleased)
+## 2.1.0
 
 * **A parser keeps the records of 10 000 typical messages**: what it keeps
   is charged at most 19 MiB, up from 4 MiB, which held about 2 600 of them.
