@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.1.0 (Unreleased)
+## 1.1.0
 
 - A `Parser` keeps records of the messages it resolves often within
   6.75 MiB, up from 1 MiB: room for the 10 000 typical messages of the
