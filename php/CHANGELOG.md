@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.1.0 (Unreleased)
+## 1.1.0
 
 * **What the process keeps of the messages it resolves often holds the
   10 000 typical messages of the family's set**
