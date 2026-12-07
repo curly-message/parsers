@@ -4,7 +4,7 @@
 
 * **What the process keeps of the messages it resolves often holds the
   10 000 typical messages of the family's set**
-  ([`tests/Unit/Internal/kept.json`](tests/Unit/Internal/kept.json)): its
+  ([`tests/Unit/Internal/kept.json`](https://github.com/curly-message/parsers/blob/php-v1.1.0/php/tests/Unit/Internal/kept.json)): its
   bound, 1 MiB in 1.0.2, which held about 220 of them, is 55 MiB, about a
   fifth more than those messages are counted as holding, 45.7 MiB, which
   PHP holds in about 24 MiB. A record is still counted at no less than PHP
