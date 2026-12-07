@@ -1,6 +1,6 @@
 # Changelog
 
-### 4.1.0 (Unreleased)
+## 4.1.0
 
 * **A parser has room for a whole catalogue, and bounds what it keeps by
   the memory it takes.** A parser kept what it read off at most 1 024
