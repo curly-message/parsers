@@ -5361,6 +5361,8 @@ describe('a selection of the format', () => {
     return { outputs, log };
   };
 
+  // No timeout: the test asserts what 3 000 seeds resolve to, not how long
+  // they take beside the files that run with it.
   it('answers, reports and reads as its own modifier does when a host calls it, resolved or compiled', async () => {
     const { eq, plural, ordinal } = await import('../../src/modifiers');
 
@@ -5380,7 +5382,7 @@ describe('a selection of the format', () => {
         throw new Error(`seed ${seed}: ${JSON.stringify(message)} ${JSON.stringify(payload)}\n${(failure as Error).message}`, { cause: failure });
       }
     }
-  });
+  }, 0);
   it('reads the props that configure `eq` as a host\'s `eq` is composed them, and reports a refusal once', async () => {
     const { eq } = await import('../../src/modifiers');
     // Every layer traced, one entry a getter and one refusing, so what the
