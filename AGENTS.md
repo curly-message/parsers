@@ -451,11 +451,16 @@ The rules of `js/` above hold here, in their Rust form:
   lookup writes to nothing the parser's threads share: what paces the lookups
   and the sights is each thread's own. A sight, one lookup in 16 until the
   budget is spent, takes the parser's one lock where it is free and writes a
-  mark or a record; the one that finds the budget spent writes a
-  flag, and nothing shared is written after it. A record is paid for out of
-  1 MiB by no less than an allocator sets aside for it, and holds what the
-  message's text settles alone, never a payload, an option's rendering or a
-  result. The frame of `Walker::render` is what each level of a resolution in
+  mark or a record; the one that finds the budget spent writes a flag, and
+  nothing shared is written after it. A record is paid for out of 1 MiB by no
+  less than an allocator sets aside for it, and holds what the message's text
+  settles alone, never a payload, an option's rendering or a result. The 1 MiB
+  stays, under the exception `spec`'s § 11 makes for it: records with room for
+  the family's 10 000 typical messages cost the most frequent paths up to 2.2%
+  more instructions (cachegrind, a kept bare placeholder 1 504 to 1 530, a
+  date 7 343 to 7 376), while a larger budget over the present records leaves
+  how many of them fit to where their hashes fall. 1 MiB holds about 1 720 of
+  them. The frame of `Walker::render` is what each level of a resolution in
   progress stands on the stack, and the benchmark's stack rows gate it: the
   request of an Intl modifier (`Walker::intl`) and a lookup of the records
   (`Records::paced`) stand in frames of their own, and are not inlined into
