@@ -6,21 +6,40 @@
 // With `--compare`, the rows of the package checked out and built at `<dir>`
 // measure that build, and each is set beside the row of the same name here.
 // Each side's rows read its own build, so a row survives a change to the API
-// it calls. A count is deterministic and gates: one that grew fails the run,
-// as do a row gone missing, a row whose kind changed, a base whose rows fail
-// to load and a row of the base that fails, unless `--accepted` says the
-// change means them. Whether the base holds the package is the caller's to
+// it calls. A count gates: one that grew fails the run, as do a time slower by
+// over SLOWDOWN, a row gone missing, a row whose kind changed, a base whose
+// rows fail to load and a row of the base that fails, unless `--accepted` says
+// the change means them. Whether the base holds the package is the caller's to
 // decide, and the harness takes its word: without `--compare` nothing is
 // compared, as for the change that adds the package or its benchmark, and an
 // empty `<dir>`, or one that does not exist or holds no `bench/rows.mjs`, is a
-// path given wrong, which fails the run whatever `--accepted` says. This package fails
-// the run regardless when its `bench/rows.mjs` is missing or fails to load,
-// or when a row of it fails. A size that grew and a time beyond its spread
-// are flagged for review.
+// path given wrong, which fails the run whatever `--accepted` says. This
+// package fails the run regardless when its `bench/rows.mjs` is missing or
+// fails to load, or when a row of it fails. A size that grew is flagged for
+// review.
+//
+// A time is `slower` or `faster` where two things hold: the difference is
+// significant, and it is over THRESHOLD. Any other time compared is `noise`,
+// its difference beside it. Significant is what an exact Mann-Whitney test at
+// 1% says of the two sides' processes, the median of each process's samples
+// standing for it, since the samples of one process are not independent: the
+// 99% confidence interval of the difference leaves out zero. The test alone
+// would flag any difference that repeats, however small, and the threshold
+// alone a row whose processes scatter. A row that would be marked is measured
+// a second time, which is what the table then shows, and marked only where
+// both measurements say the same: of the hundreds of rows a change leaves as
+// they were, a test at 1% marks a few by chance, and hardly one twice.
+//
+// A count is read in READINGS processes of each side, and the lowest reading
+// is the row's: what a runtime does beside the work, a garbage collection say,
+// only adds to a count, and a count that grew is higher in every reading. One
+// whose lowest readings are equal and whose others are not is `noise`, with
+// the range they span.
 //
 // Each side of a row is measured in processes of its own, forked from this one
 // with `--side`, so neither side's code, nor a row measured before it, shapes
 // the engine the other is measured on; a row's `run` is called once in each.
+// A size is read once.
 // A time is per run of what the row measures, from ROUNDS pairs of processes,
 // one pair after the other. The two of a pair warm up and then take turns
 // sample by sample, one waiting while the other runs, so both sides see the
@@ -32,8 +51,9 @@
 // a browser say, gives it back in its `close`, which each process calls once
 // the row is measured or has failed there; a process that dies fails the row,
 // and takes with it what lives in it, but not a child process it started. The
-// spread leaves out the lowest and the highest quarter of the samples, rounded
-// down, so a busy neighbour neither hides nor flags a change.
+// spread beside a time is for its reader and decides nothing: it leaves out the
+// lowest and the highest quarter of the samples, rounded down, so that a busy
+// neighbour does not widen it.
 //
 // A row over a child process, as a package that is not JavaScript measures
 // what it ships, keeps to more. A child the row keeps open between calls is
@@ -66,7 +86,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const KINDS = ['count', 'size', 'time'];
-const ROUNDS = 4;
+const READINGS = 4;
+const ROUNDS = 6;
+// The most pairs of a process of each side, of the ROUNDS * ROUNDS there are,
+// that may contradict a difference for it to be significant: were the sides
+// the same, 2 or fewer would in 8 of the 924 ways to deal 12 processes to two
+// sides, 0.9%, and 3 or fewer in 14, 1.5%. It follows from ROUNDS and changes
+// with it; fewer than 5 rounds can show no difference at 1%.
+const CONTRADICTIONS = 2;
+const THRESHOLD = 0.03;
+const SLOWDOWN = 0.1;
 const SAMPLES = ROUNDS * 5;
 const SAMPLE_MS = 10;
 const WARMUP_MS = 250;
@@ -157,14 +186,26 @@ const calibrate = async (op) => {
   return { timed, count };
 };
 
-const summary = (samples) => {
-  const sorted = [...samples].sort((a, b) => a - b);
-  const cut = Math.floor(sorted.length / 4);
-  const middle = sorted.length / 2;
-  const median = sorted.length % 2 ? sorted[Math.floor(middle)] : (sorted[middle - 1] + sorted[middle]) / 2;
+const ascending = (values) => [...values].sort((a, b) => a - b);
 
-  return { value: median, low: sorted[cut], high: sorted[sorted.length - 1 - cut] };
+const median = (values) => {
+  const sorted = ascending(values);
+  const middle = sorted.length / 2;
+
+  return sorted.length % 2 ? sorted[Math.floor(middle)] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
+
+// A side's time, from the samples of each of its processes.
+const summary = (processes) => {
+  const sorted = ascending(processes.flat());
+  const cut = Math.floor(sorted.length / 4);
+
+  return { value: median(sorted), low: sorted[cut], high: sorted[sorted.length - 1 - cut], medians: processes.map(median) };
+};
+
+// A side's count, from its readings: the lowest, and the highest beside it.
+const lowest = (readings) => readings.find(({ error }) => error)
+  ?? { value: Math.min(...readings.map(({ value }) => value)), high: Math.max(...readings.map(({ value }) => value)) };
 
 const measure = async (row) => {
   try {
@@ -271,17 +312,18 @@ const serve = async (dir, name) => {
   process.exit();
 };
 
-// Each side's time per run, the sides given as the processes that ran the
-// row's `run` first. A pair after the first is forked afresh, and within a
-// pair the side that goes first alternates, sample by sample and round by
-// round, so a drift in the machine reaches both alike.
+// Each side's time per run. The first pair is the processes given as `first`,
+// which ran the row's `run` already, where there are any; every other pair is
+// forked afresh. Within a pair the side that goes first alternates, sample by
+// sample and round by round, so a drift in the machine reaches both alike.
 const time = async (dirs, name, first) => {
-  const results = first.map(() => undefined);
-  const samples = first.map(() => []);
+  const results = dirs.map(() => undefined);
+  const samples = dirs.map(() => []);
 
   for (let round = 0; round < ROUNDS; round += 1) {
-    const live = [...first.keys()].filter((index) => !results[index]);
-    const pair = live.map((index) => (round ? forkSide(dirs[index], name) : first[index]));
+    const live = [...dirs.keys()].filter((index) => !results[index]);
+    const given = round === 0 && first;
+    const pair = live.map((index) => (given ? first[index] : forkSide(dirs[index], name)));
     // Whether a side's reply is no failure; the first failure is its result.
     const holds = (turn, reply) => {
       if (reply.error) results[live[turn]] ??= reply;
@@ -290,7 +332,7 @@ const time = async (dirs, name, first) => {
     };
     const order = round % 2 ? [...live.keys()].reverse() : [...live.keys()];
 
-    if (round) (await Promise.all(pair.map((side) => side.next()))).forEach((reply, turn) => holds(turn, reply));
+    if (!given) (await Promise.all(pair.map((side) => side.next()))).forEach((reply, turn) => holds(turn, reply));
 
     for (const turn of order) {
       if (!results[live[turn]]) holds(turn, await pair[turn].ask({ calibrate: true }));
@@ -302,7 +344,7 @@ const time = async (dirs, name, first) => {
 
         const reply = await pair[turn].ask({ sample: true });
 
-        if (holds(turn, reply)) samples[live[turn]].push(reply.sample);
+        if (holds(turn, reply)) (samples[live[turn]][round] ??= []).push(reply.sample);
       }
     }
 
@@ -311,6 +353,47 @@ const time = async (dirs, name, first) => {
   }
 
   return results.map((result, index) => result ?? summary(samples[index]));
+};
+
+// Whether the processes of `under` are significantly faster than those of
+// `over`: in how many pairs of one of each the first is no faster.
+const significant = (under, over) => under.medians.reduce((sum, one) => sum + over.medians.filter((other) => one >= other).length, 0) <= CONTRADICTIONS;
+
+const differenceOf = (base, change) => (change.value - base.value) / base.value;
+
+// What one measurement of both sides says of a time, a failed side nothing.
+const markOf = (base, change) => {
+  if (base.error || change.error) return 'noise';
+
+  const difference = differenceOf(base, change);
+
+  if (difference > THRESHOLD && significant(base, change)) return 'slower';
+  if (difference < -THRESHOLD && significant(change, base)) return 'faster';
+
+  return 'noise';
+};
+
+// Both sides' times and what they say, measured again where the first
+// measurement marks the row.
+const timeBoth = async (dirs, name, first) => {
+  const once = await time(dirs, name, first);
+  const mark = markOf(...once);
+
+  if (mark === 'noise') return { times: once, mark };
+
+  const again = await time(dirs, name);
+
+  return { times: again, mark: markOf(...again) === mark ? mark : 'noise' };
+};
+
+// Ends the sides whose rows are measured, each given with what it measured,
+// and answers that, or why the row failed to close.
+const settle = async (sides, measured) => {
+  const closed = await Promise.all(sides.map((side) => side?.ask({ end: true })));
+
+  await Promise.all(sides.map((side) => side?.exited));
+
+  return measured.map((result, index) => (closed[index]?.error && !result.error ? closed[index] : result));
 };
 
 // Every row of either side: this package's in its order, then the ones only
@@ -327,25 +410,36 @@ const measureAll = async (dirs, change, base) => {
 
     if (was) rows[0] = undefined;
 
-    const sides = rows.map((row, index) => (row ? forkSide(dirs[index], name) : undefined));
-    const measured = await Promise.all(sides.map((side) => side?.next()));
-    const timed = [0, 1].filter((index) => measured[index]?.timed);
-    const done = sides.map((side, index) => (timed.includes(index) ? undefined : side));
-    const closed = await Promise.all(done.map((side) => side?.ask({ end: true })));
+    const read = () => rows.map((row, index) => (row ? forkSide(dirs[index], name) : undefined));
+    const sides = read();
+    const first = await Promise.all(sides.map((side) => side?.next()));
+    const timed = [0, 1].filter((index) => first[index]?.timed);
+    const measured = await settle(sides.map((side, index) => (timed.includes(index) ? undefined : side)), first);
 
-    for (const [index, reply] of closed.entries()) {
-      if (reply?.error && !measured[index].error) measured[index] = reply;
+    let mark;
+
+    if (timed.length === 2) {
+      const both = await timeBoth(dirs, name, sides);
+
+      measured.splice(0, 2, ...both.times);
+      mark = both.mark;
+    } else if (timed.length) {
+      [measured[timed[0]]] = await time([dirs[timed[0]]], name, [sides[timed[0]]]);
     }
 
-    await Promise.all(done.map((side) => side?.exited));
+    if (kind === 'count') {
+      const readings = measured.map((result) => [result]);
 
-    if (timed.length) {
-      const times = await time(timed.map((index) => dirs[index]), name, timed.map((index) => sides[index]));
+      for (let reading = 1; reading < READINGS; reading += 1) {
+        const again = read();
 
-      for (const index of timed) measured[index] = times.shift();
+        (await settle(again, await Promise.all(again.map((side) => side?.next())))).forEach((result, index) => readings[index].push(result));
+      }
+
+      for (const index of [0, 1]) measured[index] &&= lowest(readings[index]);
     }
 
-    results.push({ name, kind, was, base: measured[0], change: measured[1] });
+    results.push({ name, kind, was, mark, base: measured[0], change: measured[1] });
   }
 
   return results;
@@ -359,16 +453,18 @@ const duration = (ms) => {
   return `${Number((ms / size).toPrecision(3))} ${unit}`;
 };
 
+const number = (value) => value.toLocaleString('en-US');
+
 const formatted = (kind, result) => {
   if (!result) return '\u2014';
   if (result.error) return 'failed';
   if (kind === 'time') return `${duration(result.value)} (${duration(result.low)}\u2013${duration(result.high)})`;
 
-  return `${result.value.toLocaleString('en-US')}${kind === 'size' ? ' B' : ''}`;
+  return `${number(result.value)}${kind === 'size' ? ' B' : ''}`;
 };
 
 // What a row's comparison says, and whether it fails the run.
-const verdict = ({ kind, was, base, change }, compared) => {
+const verdict = ({ kind, was, mark, base, change }, compared) => {
   if (change?.error) return { note: `failed: ${change.error}`, fatal: true };
   if (!compared) return { note: '' };
   if (!change) return { note: 'missing', gated: true };
@@ -376,17 +472,14 @@ const verdict = ({ kind, was, base, change }, compared) => {
   if (base?.error) return { note: `base failed: ${base.error}`, gated: true };
   if (!base) return { note: 'new' };
 
-  const delta = base.value === 0 ? 'from 0' : `${change.value >= base.value ? '+' : ''}${(((change.value - base.value) / base.value) * 100).toFixed(1)}%`;
+  const difference = differenceOf(base, change);
+  const delta = base.value === 0 ? 'from 0' : `${change.value >= base.value ? '+' : ''}${(difference * 100).toFixed(1)}%`;
 
-  if (kind === 'time') {
-    if (change.low > base.high) return { note: `slower, ${delta}` };
-    if (change.high < base.low) return { note: `faster, ${delta}` };
-
-    return { note: '' };
-  }
+  if (kind === 'time') return { note: `${mark}, ${delta}`, gated: mark === 'slower' && difference > SLOWDOWN };
 
   if (change.value > base.value) return { note: `grew, ${delta}`, gated: kind === 'count' };
   if (change.value < base.value) return { note: `fell, ${delta}` };
+  if (kind === 'count' && (base.high > base.value || change.high > change.value)) return { note: `noise, ${number(base.value)} to ${number(Math.max(base.high, change.high))}` };
 
   return { note: '' };
 };
@@ -444,9 +537,11 @@ const results = await measureAll([against, resolve('.')], change.rows, base?.row
 const verdicts = results.map((result) => verdict(result, compared));
 
 lines.push(
-  `Node ${process.version}, ${platform()} ${arch()}. A time is per run: the median of ${SAMPLES} samples, and the range of the samples without their fastest and slowest quarter.`,
+  `Node ${process.version}, ${platform()} ${arch()}. A time is per run: the median of ${SAMPLES} samples from ${ROUNDS} processes, and the range of the samples without their fastest and slowest quarter. A count is the lowest of ${READINGS} readings.`,
   '',
 );
+
+if (compared) lines.push(`A time is \`slower\` or \`faster\` where two measurements in a row find it so, by a difference significant at 99% and over ${THRESHOLD * 100}%, and \`noise\` otherwise. One slower by over ${SLOWDOWN * 100}% fails.`, '');
 
 if (compared) {
   lines.push(`| Row | Kind | ${heading('Base', base.version)} | ${heading('Change', change.version)} | |`, '|---|---|--:|--:|---|');
@@ -456,15 +551,19 @@ if (compared) {
   results.forEach((result, index) => lines.push(`| ${cell(result.name)} | ${result.kind} | ${formatted(result.kind, result.change)} | ${cell(verdicts[index].note)} |`));
 }
 
-const fatal = verdicts.filter(({ fatal }) => fatal).length;
-const gated = verdicts.filter(({ gated }) => gated).length + (base?.error ? 1 : 0);
+const named = (key) => results.filter((_, index) => verdicts[index][key]).map(({ name }) => `\`${name}\``);
+const rowsThat = (what, names) => `${names.length} row${names.length > 1 ? 's' : ''} ${what}: ${names.join(', ')}.`;
+const fatal = named('fatal');
+const gated = [...(base?.error ? ['the rows of the base'] : []), ...named('gated')];
+const gatedRows = rowsThat(`grew, slowed by over ${SLOWDOWN * 100}%, went missing, changed kind or failed on the base`, gated);
+const outcome = [];
 
-lines.push('');
+if (fatal.length) outcome.push(`Failed: ${rowsThat('of this package failed', fatal)}`);
+if (gated.length && !args.accepted) outcome.push(`Failed: ${gatedRows} A change that means it is accepted with \`--accepted\` (the \`bench-accepted\` label on a PR).`);
 
-if (fatal) lines.push(`Failed: ${fatal} row${fatal > 1 ? 's' : ''} of this package failed.`);
-else if (gated && !args.accepted) lines.push(`Failed: ${gated} row${gated > 1 ? 's' : ''} grew, went missing, changed kind or failed on the base. A change that means it is accepted with \`--accepted\` (the \`bench-accepted\` label on a PR).`);
-else if (gated) lines.push(`Passed: ${gated} row${gated > 1 ? 's' : ''} grew, went missing, changed kind or failed on the base, accepted.`);
-else lines.push(against === undefined ? 'Passed; nothing was compared.' : 'Passed.');
+process.exitCode = outcome.length ? 1 : 0;
 
-console.log(lines.join('\n'));
-process.exitCode = fatal || (gated && !args.accepted) ? 1 : 0;
+if (!outcome.length) outcome.push(against === undefined ? 'Passed; nothing was compared.' : 'Passed.');
+if (gated.length && args.accepted) outcome.push(`Accepted: ${gatedRows}`);
+
+console.log([...lines, '', outcome.join(' ')].join('\n'));

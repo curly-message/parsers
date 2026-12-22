@@ -6,12 +6,12 @@ name: Benchmark
 # more of it than documents and tests. It fails where the branch dropped the
 # package's benchmark, and where the benchmark fails: a row of the branch
 # that fails, or, unless the PR carries the `bench-accepted` label, a count
-# that grew, a row gone missing or changing kind, or a row that fails on the
-# base. The base is compared only where its commit has the package's
-# `bench/rows.mjs`; where it has none, as for the PR that adds the package or
-# its benchmark, or one that renames its directory, nothing is compared, and
-# only the branch's own benchmark can fail the job. `bench-label.yml` re-runs
-# it when that label changes.
+# that grew, a time significantly slower by over 10%, a row gone missing or
+# changing kind, or a row that fails on the base. The base is compared only
+# where its commit has the package's `bench/rows.mjs`; where it has none, as
+# for the PR that adds the package or its benchmark, or one that renames its
+# directory, nothing is compared, and only the branch's own benchmark can fail
+# the job. `bench-label.yml` re-runs it when that label changes.
 on:
   pull_request:
     paths:
@@ -103,7 +103,9 @@ jobs:
     needs: packages
     if: needs.packages.outputs.list != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Twice what the longest package takes when no time is measured again, and
+    # more: a change that slows every row measures each twice, at its new pace.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

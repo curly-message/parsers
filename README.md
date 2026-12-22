@@ -82,10 +82,18 @@ implementation it
 touches, which posts a table per implementation on the PR (a PR from a fork
 finds them in the job's summary). An implementation is benchmarked where the
 branch or the base has its benchmark, so a PR that drops the benchmark of an
-implementation it changes fails. A count that grew, a row gone missing or
-changing kind, or a row that fails on the base fails the check unless the PR
-carries the `bench-accepted` label; adding or removing the label runs it
-again. The base is compared only where its commit has the implementation's
+implementation it changes fails.
+
+A time is marked `slower` or `faster` where two measurements in a row find it
+so, by a difference significant at 99% and over 3%, and `noise` otherwise. A
+count is the lowest of four readings, and `noise` where the lowest is the same
+on both sides and another reading is not. A count that grew, a time `slower` by
+over 10%, a row gone missing or changing kind, or a row that fails on the base
+fails the check unless the PR carries the `bench-accepted` label, and such a PR
+says which rows are slower or grew, and why; adding or removing the label runs
+it again.
+
+The base is compared only where its commit has the implementation's
 benchmark; where it has none, as on the PR that adds the implementation or its
 benchmark, or one that renames its directory, nothing is compared, and only the
 branch's own benchmark can fail the check.

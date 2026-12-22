@@ -15,7 +15,9 @@ jobs:
   Rerun:
     if: github.event.label.name == 'bench-accepted'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Longer than a run it waits for, its jobs' limits and their wait for a
+    # runner: ended before that, it would leave the label unread.
+    timeout-minutes: 180
 
     steps:
       # The head and its runs are read when the job runs rather than off the
@@ -36,8 +38,10 @@ jobs:
             echo "No benchmark ran on the PR's head: the PR touches nothing it measures."
             exit 0
           fi
-          # A run still going may have read the labels before the change.
-          gh run watch "$id" --repo "$GITHUB_REPOSITORY" > /dev/null || true
+          # A run still going may have read the labels before the change. Each
+          # look at it takes several of the 1,000 requests an hour the
+          # repository's jobs share, so it is looked at once a minute.
+          gh run watch "$id" --interval 60 --repo "$GITHUB_REPOSITORY" > /dev/null || true
           # A run started since, on a new head or on the same one against a
           # moved base, reads the labels as they are now; re-running this one
           # would cancel it and compare against the base this one read.
