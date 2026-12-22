@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"testing"
@@ -460,6 +461,10 @@ var rows = []row{
 	{name: "allocations: resolving each of the 10 000 typical messages of tests/kept.json once, each kept, with a stand-in Intl", count: func() float64 {
 		messages := typical()
 		_, resolve := keeping(messages)
+
+		// A collection empties the parser's pool of walks, and filling it
+		// again would count beside the one run measured.
+		defer debug.SetGCPercent(debug.SetGCPercent(-1))
 
 		return testing.AllocsPerRun(1, func() {
 			for i := range messages {
