@@ -1,21 +1,10 @@
 name: macOS tests
 
-# The macOS jobs of each package a push to main touches, apart from the
-# package's own workflow. GitHub places few macOS jobs at once and cancels one
-# it finds no runner for, which must neither hold up a pull request nor turn
-# the badge of a package's tests red. A release runs them in its own tests. By
-# hand, they run on any branch, for a change that may behave otherwise there.
+# The macOS jobs of one package or of all, by hand on any branch, for a change
+# that may behave otherwise there. GitHub places few macOS jobs at once and
+# cancels one it finds no runner for, so neither a pull request nor a push
+# runs them. A release runs them in its own tests.
 on:
-  push:
-    branches: [main]
-    paths:
-      - js/**
-      - go/**
-      - rust/**
-      - python/**
-      - php/**
-      - .github/workflows/tests*.yml
-      - '!.github/workflows/tests-shared.yml'
   workflow_dispatch:
     inputs:
       package:
@@ -28,74 +17,34 @@ permissions:
   contents: read
 
 jobs:
-  Packages:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      packages: ${{ steps.packages.outputs.packages }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      # A change to a workflow of the tests is a change to every package, but
-      # for tests-shared.yml, which runs no package's tests.
-      - name: List the packages to test
-        id: packages
-        env:
-          BEFORE: ${{ github.event.before }}
-          PACKAGE: ${{ inputs.package || 'all' }}
-        run: |
-          all='js go rust python php'
-          if [ "$GITHUB_EVENT_NAME" != push ]; then
-            [ "$PACKAGE" = all ] && packages=$all || packages=$PACKAGE
-          elif ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- '.github/workflows/tests*.yml' ':!.github/workflows/tests-shared.yml'; then
-            packages=$all
-          else
-            packages=
-            for package in $all; do
-              git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$package" || packages="$packages $package"
-            done
-          fi
-          echo "Testing: $packages"
-          echo "packages=$(jq -cn --arg packages "$packages" '$packages | split(" ") | map(select(. != ""))')" >> "$GITHUB_OUTPUT"
-
   JavaScript:
-    needs: Packages
-    if: contains(fromJSON(needs.Packages.outputs.packages), 'js')
+    if: contains(fromJSON('["all", "js"]'), inputs.package)
     uses: ./.github/workflows/tests.yml
     with:
       package: js
       macos: true
 
   Go:
-    needs: Packages
-    if: contains(fromJSON(needs.Packages.outputs.packages), 'go')
+    if: contains(fromJSON('["all", "go"]'), inputs.package)
     uses: ./.github/workflows/tests-go.yml
     with:
       macos: true
 
   Rust:
-    needs: Packages
-    if: contains(fromJSON(needs.Packages.outputs.packages), 'rust')
+    if: contains(fromJSON('["all", "rust"]'), inputs.package)
     uses: ./.github/workflows/tests-cargo.yml
     with:
       package: rust
       macos: true
 
   Python:
-    needs: Packages
-    if: contains(fromJSON(needs.Packages.outputs.packages), 'python')
+    if: contains(fromJSON('["all", "python"]'), inputs.package)
     uses: ./.github/workflows/tests-python.yml
     with:
       macos: true
 
   PHP:
-    needs: Packages
-    if: contains(fromJSON(needs.Packages.outputs.packages), 'php')
+    if: contains(fromJSON('["all", "php"]'), inputs.package)
     uses: ./.github/workflows/tests-php.yml
     with:
       macos: true

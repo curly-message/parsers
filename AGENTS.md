@@ -73,17 +73,16 @@ Official implementations of the
   prepared and compared only where its commit has the package's
   `bench/rows.mjs`; where it has none, as on the PR that adds the package or
   its benchmark, or one that renames its directory, nothing is compared.
-- **A pull request runs no macOS job.** GitHub places few macOS jobs at
-  once, so they run on a push to `main`, from `tests-macos.yml`, for each
-  package the push touches; in a release's tests, before anything is
-  published; and by hand on any branch, from `tests-macos.yml` or a
-  package's own workflow. Run them by hand for a change that may behave
-  otherwise on macOS: the stack, the memory a runtime holds, the file system,
-  local time. A push runs them apart so that a job no runner took leaves the
-  badges of the packages' tests alone. The repository's macOS jobs run one at
-  a time (`concurrency` with `queue: max`), a release's behind those already
-  waiting. Windows stays on every pull
-  request: its jobs are placed, and find what Linux does not.
+- **Neither a pull request nor a push runs a macOS job.** GitHub places few
+  macOS jobs at once and cancels one it finds no runner for, which turns a
+  run red that no test failed. So they run in a release's tests, before
+  anything is published, and by hand on any branch, from `tests-macos.yml`,
+  which runs macOS alone for one package or all, or from a package's own
+  workflow. Run them by hand for a change that may behave otherwise on macOS:
+  the stack, the memory a runtime holds, the file system, local time. The
+  repository's macOS jobs run one at a time (`concurrency` with
+  `queue: max`), a release's behind those already waiting. Windows stays on
+  every pull request: its jobs are placed, and find what Linux does not.
 - **macOS runs one job of each test matrix**, the whole suite on the newest
   version of its runtime or toolchain, with the variant that covers most of
   an axis Linux runs both ways (Python and PHP with Intl, Rust with `intl`);
