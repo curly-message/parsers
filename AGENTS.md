@@ -82,6 +82,11 @@ Official implementations of the
   re-runs the failed jobs of a test workflow's first attempt once, where
   every job that neither succeeded nor was skipped is such a job, and leaves
   alone a run with one that ran.
+- **The cases of the selections a message makes are one set.**
+  `js/tests/data/selectors.json` holds them, and every other package runs a
+  copy, `tests/selectors.json` in its directory: a change to it changes every
+  copy at once, and `tests-shared.yml` fails where one differs. The set is no
+  part of the format, so it is not the conformance set's.
 - Issues live in the family's
   [shared tracker](https://github.com/curly-message/spec/issues).
 
@@ -119,9 +124,10 @@ Map of `js/`:
 |------|------|
 | `src/index.ts` | `createParser` and the resolution pipeline |
 | `src/extract.ts` | `createExtractor`: the parameters a message names |
+| `src/selectors.ts` | `createSelectorExtractor`: the selections a message makes, and the branches each stands in |
 | `src/cst.ts` | `cst`: the tree a message is described by |
 | `src/modifiers.ts` | the modifiers the format defines |
-| `src/utils.ts` | pure helpers, the placeholder scanner among them, which all three read |
+| `src/utils.ts` | pure helpers, the placeholder scanner among them, which all of them read |
 | `src/types.ts` | the public types and their doc comments |
 | `tests/specs/` | the suite (see *Tests*) |
 | `tests/conformance/adapter.ts` | the adapter of the specification's section 14.3 |
@@ -130,7 +136,8 @@ Map of `js/`:
 ### Architecture you must respect
 
 **The public surface is released.** One entry point carries `createParser`
-for resolution, `createExtractor` for the build-time scanner and `cst` for
+for resolution, `createExtractor` and `createSelectorExtractor` for the
+build-time readers of its parameters and its selections, and `cst` for
 describing a message as it is written, each re-exported from `index.ts` rather
 than from a subpath of its own. A change to it is a breaking change and costs
 every caller a migration: propose one rather than making it.
@@ -205,8 +212,9 @@ its `CHANGELOG.md` and the doc comments in `src/types.ts`.
 ### Tests
 
 - `js/tests/specs/`: `index.spec.ts` for resolution, `extract.spec.ts` for
-  the parameters a message names, `cst.spec.ts` for the tree a message is
-  described by, `types.spec.ts` for the type surface, `checker.spec.ts` for
+  the parameters a message names, `selectors.spec.ts` for the selections it
+  makes, held to what a resolution reads both ways, `cst.spec.ts` for the
+  tree a message is described by, `types.spec.ts` for the type surface, `checker.spec.ts` for
   what the types cost a consumer's checker, `length.spec.ts` for the text
   length, `cache.spec.ts` and `kept.spec.ts` for what a parser keeps of a
   message and its bound, and `conformance.spec.ts` for the specification's
@@ -265,9 +273,11 @@ Map of `go/`:
 | `curly/intl.go` | the `Intl` interface the Intl modifiers delegate to |
 | `curly/report.go` | `Report` and its escaping |
 | `curly/cst.go` | `CST` and `Node.AppendJSON` |
+| `curly/selectors.go` | `Parser.Selectors`: the selections a message makes, read by the rules resolution follows |
 | `internal/conformance/` | the runner of the set, and the vendored release |
 | `internal/adapter/` | the adapter of section 14.3, the set run and the audit |
 | `tests/kept.json` | the family's set of messages that sizes what a parser keeps, a copy checked by its sha256 |
+| `tests/selectors.json` | the cases of the selections a message makes, a copy of `js/`'s |
 | `dev/` | a never-tagged module: `bench`, `size`, `pack` |
 | `bench/rows.mjs`, `bench/prepare.sh` | the rows, read off the programs `prepare.sh` builds into `dist/`; `bench/harness.mjs` and `bench/check/` are the family's copies |
 
@@ -381,6 +391,7 @@ Map of `rust/`:
 | `src/depth.rs` | containment of host code, the per-thread count of resolutions in progress and the current modifier |
 | `src/scan.rs`, `src/syntax.rs` | the placeholder scanner, `LINE_TERM` among its classes, which the walk and the tree both read; what a placeholder declares, and unescaping |
 | `src/cst.rs` | `cst`: the tree, an arena with byte spans |
+| `src/selectors.rs` | `Parser::selectors`: the selections a message makes, read off the scanner and the declarations the walk reads |
 | `src/value.rs`, `src/convert.rs`, `src/number.rs` | the value model of section 4, its conversion to text, and ECMAScript's numbers and dates |
 | `src/modifier.rs`, `src/props.rs`, `src/builtins.rs` | `Modifier` and its input, the property layers as a borrowed view, the comparisons of section 11.1 |
 | `src/intl.rs`, `src/formatting.rs` | the `Intl` interface the Intl modifiers delegate to, and the modifiers' requests |
@@ -532,7 +543,8 @@ The rules of `js/` above hold here, in their Rust form:
   containment, the refusal past `MAX_REENTRY` and its worst case, `lent.rs`
   for the reads of an input a modifier lends, through a scoped thread-local,
   counted and refused, `cost.rs`
-  and `allocations.rs` for cost by count, `cst.rs` for the tree, `value.rs`
+  and `allocations.rs` for cost by count, `cst.rs` for the tree, `selectors.rs`
+  for the selections a message makes, `value.rs`
   for the value model, `fuzz.rs` for messages written at random, `kept.rs`
   for what a parser keeps of the messages it resolves, `intl.rs`
   (with the facility's worst cases of `MAX_REENTRY`), `intl_supplier.rs`
@@ -584,9 +596,10 @@ Map of `python/`:
 
 | Path | Role |
 |------|------|
-| `src/curly_message_parser/__init__.py` | the public surface: `create_parser`, `cst`, `levels`, `UNDEFINED`, the limits and the types |
+| `src/curly_message_parser/__init__.py` | the public surface: `create_parser`, `create_selector_extractor`, `cst`, `levels`, `UNDEFINED`, the limits and the types |
 | `src/curly_message_parser/_resolve.py` | `create_parser` and the resolution walk, on an explicit stack, with its limits and reports |
 | `src/curly_message_parser/_cst.py` | `cst`: the tree a message is described by, its spans in code points |
+| `src/curly_message_parser/_selectors.py` | `create_selector_extractor`: the selections a message makes, read off its text by resolution's own rules |
 | `src/curly_message_parser/_modifiers.py` | the modifiers the format defines, and the detection of the Intl supplier |
 | `src/curly_message_parser/_intl/` | the Intl modifiers over Babel: validation, digits, numbers, plurals, dates, relative time, locales |
 | `src/curly_message_parser/_convert.py` | the value model of section 4: a value as text and as a number, and the wrappers of section 4.1 |
@@ -680,9 +693,10 @@ The rules of `js/` hold here, with these readings:
 ### Tests
 
 - `python/tests/specs/`: `test_resolve.py` for resolution, `test_cst.py` for
-  the tree, `test_intl.py` for the Intl modifiers, `test_cost.py` for what a
-  resolution costs by count, `test_package.py` for the package's metadata and
-  build, `test_ascii.py` for the source's characters.
+  the tree, `test_selectors.py` for the selections a message makes,
+  `test_intl.py` for the Intl modifiers, `test_cost.py` for what a resolution
+  costs by count, `test_package.py` for the package's metadata and build,
+  `test_ascii.py` for the source's characters.
 - `python/tests/conformance/`: `test_conformance.py` runs every case of the
   set through `adapter.py`, at every level and over the tree, with the cases
   left out where the leg claims no Intl and the defect audit;
@@ -728,8 +742,10 @@ Map of `php/`:
 
 | Path | Role |
 |------|------|
-| `src/Parser.php` | `Parser`: its options, `resolve`, `levels`, `unexpressible`, and the limits |
+| `src/Parser.php` | `Parser`: its options, `resolve`, `selectors`, `levels`, `unexpressible`, and the limits |
 | `src/Cst.php`, `src/Cst/` | `Cst::parse`: the tree a message is described by, its spans in bytes |
+| `src/Selector.php`, `src/SelectorKind.php`, `src/SelectorBranch.php` | what `Parser::selectors` answers: a selection, what it compares by, and the branch it stands in |
+| `src/Internal/Selections.php` | the walk that reads a message for its selections |
 | `src/ModifierInput.php`, `src/Option.php`, `src/Props.php` | what a host modifier is handed, its props read-only |
 | `src/Report.php`, `src/ReportCode.php`, `src/Origin.php` | what `onReport` is handed |
 | `src/ReentryLimit.php`, `src/Undefined.php` | the one throw, and the host's undefined |
@@ -807,8 +823,8 @@ The rules of `js/` hold here, with these readings:
 
 - `php/tests/Unit/`: resolution (`ParserTest.php`), host modifiers
   (`ModifiersTest.php`), re-entry (`ReentryTest.php`), the limits, the
-  conversion of values, the tree (`CstTest.php`), the Intl modifiers with
-  ext-intl and without, and `Internal/` for the pure helpers and the records
+  conversion of values, the tree (`CstTest.php`), the selections
+  (`SelectorsTest.php`), the Intl modifiers with ext-intl and without, and `Internal/` for the pure helpers and the records
   (`RecordsTest.php`, which admits a message by `Records::admit` where the
   parser draws). What has to run
   in a process of its own, at a memory limit of its own, is a script in
