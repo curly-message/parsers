@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.2.0 (Unreleased)
+## 1.2.0
 
 - `Parser.Selectors` lists the selections a message makes, for a build-time
   tool that holds a catalogue to the categories a locale needs or to the
