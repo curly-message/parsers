@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace CurlyMessage\Internal;
 
+use CurlyMessage\ModifierInput;
 use CurlyMessage\Parser;
 use CurlyMessage\Props;
 use CurlyMessage\Undefined;
@@ -106,6 +107,23 @@ final class Layers
         }
 
         return property_exists($container, $name) ? $this->held($container->{$name}) : Undefined::Value;
+    }
+
+    /**
+     * The modifier the host registered under `$name`, or null where its entry
+     * is none: a modifier is a `\Closure` or an object with `__invoke`, and
+     * telling either runs no host code. A string or an array is not asked,
+     * since asking whether one names a method can load a class.
+     *
+     * @param array<array-key, mixed> $registry
+     *
+     * @return ((callable(ModifierInput): mixed)&object)|null
+     */
+    public function modifier(array $registry, string $name): ?object
+    {
+        $entry = $this->own($registry, $name);
+
+        return is_object($entry) && is_callable($entry) ? $entry : null;
     }
 
     /**

@@ -1,5 +1,8 @@
 * text=auto eol=lf
 
+# The cases every package runs, held to the JavaScript package's byte for byte.
+/tests/selectors.json -text
+
 /tests export-ignore
 /conformance export-ignore
 /bench export-ignore

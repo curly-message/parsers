@@ -349,7 +349,7 @@ final class Resolution
         $placeholder = $declared->placeholder;
         $modifier = $placeholder->modifier;
         $name = $modifier === '' ? 'eq' : $modifier;
-        $hosted = $this->hosted($name);
+        $hosted = $this->layers->modifier($this->registry, $name);
 
         // A placeholder naming no modifier and declaring no option places
         // the value it has, whoever registered `eq`.
@@ -494,21 +494,6 @@ final class Resolution
 
             return null;
         }, null);
-    }
-
-    /**
-     * The modifier the host registered under `$name`, or null where its entry
-     * is none: a modifier is a `\Closure` or an object with `__invoke`, and
-     * telling either runs no host code. A string or an array is not asked,
-     * since asking whether one names a method can load a class.
-     *
-     * @return ((callable(ModifierInput): mixed)&object)|null
-     */
-    private function hosted(string $name): ?object
-    {
-        $entry = $this->layers->own($this->registry, $name);
-
-        return is_object($entry) && is_callable($entry) ? $entry : null;
     }
 
     /**

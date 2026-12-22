@@ -20,6 +20,9 @@ use CurlyMessage\Props;
 use CurlyMessage\ReentryLimit;
 use CurlyMessage\Report;
 use CurlyMessage\ReportCode;
+use CurlyMessage\Selector;
+use CurlyMessage\SelectorBranch;
+use CurlyMessage\SelectorKind;
 use CurlyMessage\Undefined;
 
 use function PHPStan\Testing\assertType;
@@ -68,6 +71,19 @@ function modifierInput(ModifierInput $in, Option $option): void
 
     // One is built per call, so a modifier may reorder what it was given.
     usort($in->options, static fn(Option $a, Option $b): int => strcmp($a->key, $b->key));
+}
+
+function selectors(Parser $parser, Selector $selector, SelectorBranch $branch): void
+{
+    assertType('list<CurlyMessage\Selector>', $parser->selectors('{{n:plural; one:file; other:files}}'));
+    assertType('string', $selector->param);
+    assertType('CurlyMessage\SelectorKind', $selector->kind);
+    assertType("'ordinal'|'plural'|'select'", $selector->kind->value);
+    assertType('CurlyMessage\SelectorKind::Plural', SelectorKind::Plural);
+    assertType('list<string>', $selector->branches);
+    assertType('list<CurlyMessage\SelectorBranch>', $selector->when);
+    assertType('string', $branch->param);
+    assertType('string', $branch->branch);
 }
 
 function report(Report $report, string $code): void

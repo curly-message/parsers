@@ -159,6 +159,7 @@ export default [
   time('Cst::parse: five catalogue messages', 'cst-catalogue', 10),
   time('Cst::parse: 5 000 placeholders', 'cst-placeholders', 1),
   time('Cst::parse: nested 250 levels', 'cst-nested', 1),
+  time('Parser::selectors: five catalogue messages', 'selectors-catalogue', 10),
   time('resolve: five catalogue messages at cs, formatters kept', 'intl-warm', 10, intl),
   time('resolve: five catalogue messages at cs, formatters built afresh', 'intl-cold', 10, intl),
   time('resolve: a number at cs, formatters built afresh', 'number-cold', 10, intl),

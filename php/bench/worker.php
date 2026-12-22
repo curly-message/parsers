@@ -366,6 +366,11 @@ function operation(string $row): Closure
 
             return static fn(): Cst\Node => Cst::parse($message);
         })(),
+        'selectors-catalogue' => static function () use ($parser): void {
+            foreach (MESSAGES as $message) {
+                $parser->selectors($message);
+            }
+        },
         'intl-warm' => static function () use ($parser, $payload): void {
             foreach (MESSAGES as $message) {
                 $parser->resolve($message, $payload, locale: 'cs');
