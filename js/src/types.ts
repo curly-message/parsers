@@ -504,6 +504,10 @@ export module Parser {
    * catalogue leaf is arbitrary data. Text is also all that is scanned, and a
    * payload is never read as text, so a placeholder a value carries is not one
    * the message names.
+   *
+   * On V8 it throws a `RangeError` for a message naming more than 2^24
+   * distinct parameters, or more than that many distinct values of one
+   * parameter: the most entries a `Map` or a `Set` holds there.
    */
   export type Extractor = (message: Value) => readonly ParamSpec[];
 
@@ -556,6 +560,9 @@ export module Parser {
    * parser resolves, and one inside an option nothing reads. `ne` and the
    * inequalities are not reported, since their keys are exclusions and
    * thresholds. A message that is not text makes none.
+   *
+   * On V8 it throws a `RangeError` for a placeholder with more than 2^24
+   * distinct option keys, the most entries a `Set` holds there.
    */
   export type SelectorExtractor = ((message: Value) => readonly Selector[]) & {
     /** Every kind the format has, whatever the options register. */
