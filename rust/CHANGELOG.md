@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.1.0 (Unreleased)
+## 1.1.0
 
 * **`Parser::selectors` lists the selections a message makes.** Each
   `plural`, `ordinal` and `eq`, named or implied, is a `Selector`: the key it
