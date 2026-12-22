@@ -7,16 +7,27 @@ on:
         description: 'Package directory to test'
         required: true
         type: string
+      macos:
+        description: 'Whether to run the macOS jobs alone, as tests-macos.yml does'
+        type: boolean
+        default: false
 
 jobs:
   # GitHub places few macOS jobs at once, so macOS runs the newest Node
   # alone, and Linux and Windows run each.
+  # A pull request and a push leave macOS out, a run by hand or before a
+  # release does not, and tests-macos.yml runs macOS alone.
   Tests:
     runs-on: ${{ matrix.os }}
+    # The repository's macOS jobs run one at a time, each waiting for the one
+    # before; any other job is a group of its own.
+    concurrency:
+      group: ${{ matrix.os == 'macOS-latest' && 'macOS' || format('{0}-{1}-{2}', github.run_id, github.job, strategy.job-index) }}
+      queue: max
     strategy:
       matrix:
         node-version: [22, 24]
-        os: [ubuntu-latest, windows-latest, macOS-latest]
+        os: ${{ fromJSON(inputs.macos && '["macOS-latest"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS-latest"]') }}
         exclude:
           - { os: macOS-latest, node-version: 22 }
     defaults:
@@ -55,6 +66,7 @@ jobs:
   # each runtime is what keeps that true. npm installs and builds, and the
   # runtime under test runs vitest.
   Runtimes:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
