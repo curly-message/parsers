@@ -631,3 +631,56 @@ fn a_parser_without_an_intl_facility_reads_nothing_of_its_defaults() {
         );
     });
 }
+
+// Twice the message is about twice the bytes: a buffer that doubles as it
+// grows lands anywhere up to twice what it holds, on either side.
+fn assert_linear(shape: impl Fn(usize) -> String, count: usize) {
+    let parser = Parser::new();
+    let measure = |count: usize| {
+        let message = shape(count);
+
+        (
+            bytes(|| parser.selectors(&message)).0,
+            allocations(|| parser.selectors(&message)).0,
+        )
+    };
+    let ((bytes, calls), (twice, called)) = (measure(count), measure(count * 2));
+
+    assert!(twice < bytes * 5 / 2, "{bytes} {twice}");
+    assert!(called <= calls * 2 + 100, "{calls} {called}");
+}
+
+#[test]
+fn reading_the_selections_of_a_message_costs_what_grows_with_its_length() {
+    let deep = |levels: usize| format!("{}x{}", "{{v; a:".repeat(levels), "}}".repeat(levels));
+    let wide = |options: usize| {
+        let written: String = (0..options)
+            .map(|at| format!("; k{at}:{{{{w; a:b}}}}"))
+            .collect();
+
+        format!("{{{{v{written}}}}}")
+    };
+
+    assert_eq!(Parser::new().selectors(&deep(20_000)).len(), 8);
+    assert_eq!(Parser::new().selectors(&wide(100_000)).len(), 100_001);
+    assert_linear(deep, 20_000);
+    assert_linear(wide, 100_000);
+    assert_linear(
+        |count| "{{v:plural; one:{{w; a:b}}}} ".repeat(count),
+        20_000,
+    );
+}
+
+#[test]
+fn a_long_key_around_many_selections_is_held_once() {
+    let message = format!(
+        "{{{{v; {}:{}}}}}",
+        "k".repeat(100_000),
+        "{{w; a:b}}".repeat(1_000)
+    );
+    let (held, selectors) = bytes(|| Parser::new().selectors(&message));
+
+    assert_eq!(selectors.len(), 1_001);
+    assert_eq!(selectors[1_000].when().next().unwrap().1.len(), 100_000);
+    assert!(held < 10 * message.len(), "{held}");
+}

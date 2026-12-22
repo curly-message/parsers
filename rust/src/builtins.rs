@@ -85,11 +85,24 @@ fn unequal(text: &str, value: &str, options: &[Segment]) -> Option<usize> {
         .position(|option| !same(option.key.read(text), &needle))
 }
 
+// Inlined, so that a comparison makes no call for a value in ASCII.
+#[inline(always)]
 fn lowered(value: &str) -> Cow<'_, str> {
     if value.is_ascii() {
         Cow::Borrowed(value)
     } else {
         Cow::Owned(value.to_lowercase())
+    }
+}
+
+/// The text two keys share exactly where a value equal to the one is equal to
+/// the other.
+pub(crate) fn folded(key: &str) -> Cow<'_, str> {
+    match lowered(key) {
+        Cow::Borrowed(text) if !text.bytes().any(|byte| byte.is_ascii_uppercase()) => {
+            Cow::Borrowed(text)
+        }
+        text => Cow::Owned(text.to_ascii_lowercase()),
     }
 }
 
@@ -132,4 +145,28 @@ fn ordered(text: &str, value: &str, options: &[Segment], direction: Ordering) ->
     keys.into_iter()
         .find(|(_, key)| input.partial_cmp(key) == Some(direction))
         .map(|(at, _)| at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{folded, lowered, same};
+
+    #[test]
+    fn keys_fold_to_one_text_where_the_comparison_finds_them_equal() {
+        let keys = [
+            "", "a", "A", "k", "K", "\u{212a}", "\u{e9}", "\u{c9}", "e\u{301}", "i", "I",
+            "\u{130}", "i\u{307}", "\u{131}", "ss", "\u{df}", "\u{1e9e}", "\u{3a3}", "\u{3c3}",
+            "\u{3c2}", "A\u{3a3}", "a\u{3c2}", "a\u{3c3}", "1", "1.0",
+        ];
+
+        for value in keys {
+            for key in keys {
+                assert_eq!(
+                    folded(value) == folded(key),
+                    same(key, &lowered(value)),
+                    "{value:?} {key:?}"
+                );
+            }
+        }
+    }
 }

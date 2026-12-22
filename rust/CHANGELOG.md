@@ -1,5 +1,17 @@
 # Changelog
 
+### 1.1.0 (Unreleased)
+
+* **`Parser::selectors` lists the selections a message makes.** Each
+  `plural`, `ordinal` and `eq`, named or implied, is a `Selector`: the key it
+  selects by, its `SelectorKind`, the branches it writes and the branches of
+  other selections it stands under. A tool that checks a catalogue reads them
+  instead of working the format's rules out of the tree a second time: which
+  option keys are one, how deep a placeholder still resolves, which names the
+  host's own modifiers answer to. It calls no host code, reports nothing, and
+  answers the same without the `intl` feature. What a message resolves to
+  does not change.
+
 ## 1.0.2
 
 * **A parser keeps a record of the messages it resolves often.** Where

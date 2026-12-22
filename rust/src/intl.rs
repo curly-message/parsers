@@ -176,6 +176,21 @@ pub enum Category {
 }
 
 impl Category {
+    const ALL: [Self; 6] = [
+        Self::Zero,
+        Self::One,
+        Self::Two,
+        Self::Few,
+        Self::Many,
+        Self::Other,
+    ];
+
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|category| category.as_str() == name)
+    }
+
     /// The category as a selection's option key writes it.
     pub fn as_str(self) -> &'static str {
         match self {

@@ -642,6 +642,55 @@ scan reads a message in time linear in its length. The tree and the resolution
 share that scan, so the placeholders the tree describes are the ones a
 resolution resolves.
 
+## The selections
+
+`Parser::selectors` lists the selections a message makes, for a tool that
+checks a catalogue: a Czech `plural` that writes no `few`, say.
+
+```rust
+use curly_message_parser::{Parser, SelectorKind};
+
+let selectors = Parser::new()
+    .selectors("{{n:plural; one:{{g; f:her; m:his;}} file; other:files;}}");
+let [files, whose] = selectors.as_slice() else {
+    panic!("two selections");
+};
+
+assert_eq!(files.param(), "n");
+assert_eq!(files.kind(), SelectorKind::Plural);
+assert!(files.branches().eq(["one", "other"]));
+assert_eq!(files.when().len(), 0);
+
+assert_eq!(whose.param(), "g");
+assert_eq!(whose.kind(), SelectorKind::Select);
+assert!(whose.branches().eq(["f", "m"]));
+assert!(whose.when().eq([("n", "one")]));
+```
+
+They come in the order the message writes them, an enclosing one before those
+it holds:
+
+* `param` is the payload key it selects by, and `kind` is `Plural`, `Ordinal`
+  or `Select`, the last for `eq`, named or implied by options with no
+  modifier.
+* `branches` are the option keys as the message writes them, each text once,
+  a key that can never select included: `One` under `plural`, or `1.0` after
+  `1`. `default` is no branch.
+* `when` is the selections it stands under, outermost first, each as its key
+  and the branch.
+
+A selection is left out only where no payload and no locale makes this parser
+perform it: it names no key, a modifier registered on the parser answers to
+its name, it nests deeper than `MAX_NESTING`, or it stands in an option
+nothing reads, such as one of a formatting modifier, or the second of two keys
+the selection takes for one. `ne`, `lt`, `lte`, `gt` and `gte` are not listed,
+and what their options hold is. `plural` and `ordinal` are read by their
+names, so the answer is the same without `intl`.
+
+No host code is called, nothing is reported, and any message is read in time
+linear in its length. The enclosing keys are shared between the entries, not
+copied into each.
+
 ## Conformance
 
 The specification is normative: where this implementation and the
@@ -727,9 +776,9 @@ with how rustc splits the crate.
   one message, without `intl` and with every Intl modifier and `timeStyle`
   used.
 * **Counts**, which a change must not grow: the allocations of resolving and
-  describing catalogue messages, and of resolving them once the parser
-  keeps them, the `Display` calls of a value many
-  placeholders read, the bytes of stack a level of nesting, a resolution
+  describing catalogue messages, of listing their selections, and of
+  resolving them once the parser keeps them, the `Display` calls of a value
+  many placeholders read, the bytes of stack a level of nesting, a resolution
   a modifier starts and one an option of an Intl request starts take, and
   the crates in the parser's dependency tree,
   without features (the parser alone) and with `intl`. No public type

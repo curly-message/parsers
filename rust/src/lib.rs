@@ -21,6 +21,7 @@ mod props;
 mod records;
 mod report;
 mod scan;
+mod selectors;
 mod syntax;
 mod value;
 mod walk;
@@ -37,6 +38,7 @@ pub use number::{
 pub use parser::{Context, Level, Message, Parser, ParserBuilder};
 pub use props::Props;
 pub use report::{Code, Origin, Report};
+pub use selectors::{Selector, SelectorKind};
 pub use value::{Array, Object, Value};
 
 /// The most bytes of UTF-8 of placeholder results a resolution's output

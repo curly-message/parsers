@@ -10,12 +10,14 @@ use crate::intl::Intl;
 use crate::modifier::Modifier;
 use crate::records::Records;
 use crate::report::Report;
+use crate::scan::Scanner;
+use crate::selectors::{Selector, selectors};
 use crate::syntax::unescape;
 use crate::value::{Object, Value};
 use crate::walk::Walker;
 
 type OnReport = Box<dyn Fn(&Report) + Send + Sync>;
-type Modifiers = HashMap<Box<str>, Box<dyn Modifier>>;
+pub(crate) type Modifiers = HashMap<Box<str>, Box<dyn Modifier>>;
 
 pub(crate) struct Config {
     pub(crate) on_report: Option<OnReport>,
@@ -150,6 +152,34 @@ impl Parser {
         // Whatever escapes every containment inside is a defect of this
         // crate, and still no reason to fail the caller's render.
         contained(|| self.walk(message, context)).unwrap_or_default()
+    }
+
+    /// The selections a message makes, in the order it writes them, each
+    /// before those it holds: what a tool checks a catalogue by, a `plural`
+    /// that writes no `few` for a language that has one, say.
+    ///
+    /// One is left out only where no payload and no locale makes this parser
+    /// perform it: it names no key, a modifier registered here answers to its
+    /// name, it nests deeper than [`MAX_NESTING`](crate::MAX_NESTING), or
+    /// nothing reads the option that holds it. The other comparisons, `ne`,
+    /// `lt`, `lte`, `gt` and `gte`, are no selection by a value or a
+    /// category, and are not listed. `plural` and `ordinal` are read by their
+    /// names, whether or not the parser was given a facility.
+    ///
+    /// It calls no host code, reports nothing, and reads any message in time
+    /// linear in its length.
+    ///
+    /// ```
+    /// use curly_message_parser::{Parser, SelectorKind};
+    ///
+    /// let selectors = Parser::new().selectors("{{n:plural; one:{{g; f:her; m:his}} file; other:files}}");
+    ///
+    /// assert_eq!(selectors[0].param(), "n");
+    /// assert_eq!(selectors[0].kind(), SelectorKind::Plural);
+    /// assert_eq!(selectors[1].when().next(), Some(("n", "one")));
+    /// ```
+    pub fn selectors(&self, message: &str) -> Vec<Selector> {
+        selectors(&Scanner::new(message), &self.config.modifiers)
     }
 
     fn walk(&self, message: Message<'_>, context: &Context<'_>) -> String {
