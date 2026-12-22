@@ -3,6 +3,7 @@
 from ._cst import cst
 from ._modifiers import levels
 from ._resolve import create_parser
+from ._selectors import create_selector_extractor
 from ._types import (
     MAX_CONVERSION_NODES,
     MAX_NESTING,
@@ -28,6 +29,9 @@ from ._types import (
     Report,
     ReportCode,
     ReportOrigin,
+    Selector,
+    SelectorBranch,
+    SelectorKind,
     Undefined,
 )
 
@@ -56,8 +60,12 @@ __all__ = [
     "Report",
     "ReportCode",
     "ReportOrigin",
+    "Selector",
+    "SelectorBranch",
+    "SelectorKind",
     "Undefined",
     "create_parser",
+    "create_selector_extractor",
     "cst",
     "levels",
 ]

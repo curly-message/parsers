@@ -1,5 +1,17 @@
 # Changelog
 
+### 2.2.0 (Unreleased)
+
+* **`create_selector_extractor` lists the selections a message makes**, for
+  a build-time tool that holds a catalogue to the categories a locale needs
+  or to the values a program passes. Each `plural`, `ordinal` and `eq`, named
+  or implied, is a `Selector`: the parameter it selects by, its kind, the
+  option keys it writes and the branches it stands in. Selections nothing can
+  reach are left out by the rules resolution follows: the nesting limit, the
+  options nothing reads, and the names `custom_modifiers` registers. It calls
+  no modifier, and needs no locale and no Babel. What a message resolves to
+  and what it reports do not change.
+
 ## 2.1.0
 
 * **A parser keeps the records of 10 000 typical messages**: what it keeps

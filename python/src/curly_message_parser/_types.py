@@ -169,6 +169,43 @@ CstNode = (
 """Any node of the tree."""
 
 
+SelectorKind = Literal["plural", "ordinal", "select"]
+"""What a selection compares by: a plural category or a number, or the text of the value.
+
+``"select"`` is ``eq``, named or implied by options with no modifier.
+"""
+
+
+class SelectorBranch(TypedDict):
+    """A branch a selection stands in, as the selection that writes it lists it."""
+
+    param: str
+    branch: str
+
+
+class Selector(TypedDict):
+    """One selection a message makes, where it makes it.
+
+    ``param`` is the payload key it selects by, unescaped. ``branches`` is
+    every option key it writes, unescaped, in source order and each once. One
+    that can never select is listed too, such as ``One`` in a plural
+    selection, so that a tool can point at it; ``default`` is a link of the
+    fallback chain and no branch, and a selection that writes no option lists
+    none.
+
+    ``when`` is the selections it stands under, the outermost first, empty
+    where it stands under none. It names only selections an extractor lists:
+    what an inline ``default``, an option of an inequality or one of a host's
+    modifier holds carries no entry for it. Each list and dict is the entry's
+    own, so changing one changes no other.
+    """
+
+    param: str
+    kind: SelectorKind
+    branches: list[str]
+    when: list[SelectorBranch]
+
+
 Level = Literal["core", "intl", "extensions"]
 """A conformance level of section 2."""
 
