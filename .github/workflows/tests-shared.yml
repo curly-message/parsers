@@ -1,0 +1,36 @@
+name: Shared test cases
+
+# The cases of the selections a message makes are js/'s, and every other
+# package runs a copy of them. A package's tests run where its own directory
+# changes, so this holds each copy to the original where either one does.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - '**/selectors.json'
+      - .github/workflows/tests-shared.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  Copies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Compare each copy with js/tests/data/selectors.json
+        run: |
+          status=0
+          for dir in go php python rust; do
+            cmp js/tests/data/selectors.json "$dir/tests/selectors.json" || { echo "::error::$dir/tests/selectors.json differs from js/tests/data/selectors.json; copy it over."; status=1; }
+          done
+          exit "$status"
