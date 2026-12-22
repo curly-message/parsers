@@ -15,6 +15,7 @@ on:
       - python/**
       - php/**
       - .github/workflows/tests*.yml
+      - '!.github/workflows/tests-shared.yml'
   workflow_dispatch:
     inputs:
       package:
@@ -40,7 +41,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # A change to a workflow of the tests is a change to every package.
+      # A change to a workflow of the tests is a change to every package, but
+      # for tests-shared.yml, which runs no package's tests.
       - name: List the packages to test
         id: packages
         env:
@@ -50,7 +52,7 @@ jobs:
           all='js go rust python php'
           if [ "$GITHUB_EVENT_NAME" != push ]; then
             [ "$PACKAGE" = all ] && packages=$all || packages=$PACKAGE
-          elif ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- '.github/workflows/tests*.yml'; then
+          elif ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- '.github/workflows/tests*.yml' ':!.github/workflows/tests-shared.yml'; then
             packages=$all
           else
             packages=

@@ -81,7 +81,8 @@ Official implementations of the
   otherwise on macOS: the stack, the memory a runtime holds, the file system,
   local time. A push runs them apart so that a job no runner took leaves the
   badges of the packages' tests alone. The repository's macOS jobs run one at
-  a time (`concurrency` with `queue: max`). Windows stays on every pull
+  a time (`concurrency` with `queue: max`), a release's behind those already
+  waiting. Windows stays on every pull
   request: its jobs are placed, and find what Linux does not.
 - **macOS runs one job of each test matrix**, the whole suite on the newest
   version of its runtime or toolchain, with the variant that covers most of
