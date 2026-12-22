@@ -95,6 +95,12 @@ branch's own benchmark can fail the check.
 Each implementation is released from `main` by a workflow of its own, with a
 tag namespaced by its directory.
 
+A release that GitHub finds no runner for before its `release` job is reached,
+macOS above all, is re-run once by itself (`rerun.yml`): nothing is published
+yet, and the jobs that passed are kept. A second time, **Re-run failed jobs** by
+hand. So a release is dispatched again only after its run's latest attempt has
+ended: one dispatched as `next` beside it would cut a second prerelease.
+
 A release of the JavaScript, Go, Rust or Python parser that stops after its
 tag exists is finished by **Re-run failed jobs** on its run, before any
 further release of that implementation and within 30 days of the run or the

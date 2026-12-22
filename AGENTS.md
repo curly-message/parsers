@@ -88,9 +88,10 @@ Official implementations of the
   an axis Linux runs both ways (Python and PHP with Intl, Rust with `intl`);
   Linux and Windows run the whole matrix, the oldest version included. A job
   GitHub never places ends cancelled with no runner and no step: `rerun.yml`
-  re-runs the failed jobs of a test workflow's first attempt once, where
-  every job that neither succeeded nor was skipped is such a job, and leaves
-  alone a run with one that ran.
+  re-runs the failed jobs of a test or publish workflow's first attempt once,
+  where every job that neither succeeded nor was skipped is such a job, and
+  leaves alone a run with one that ran and a release whose `release` job was
+  reached.
 - **The cases of the selections a message makes are one set.**
   `js/tests/data/selectors.json` holds them, and every other package runs a
   copy, `tests/selectors.json` in its directory: a change to it changes every
