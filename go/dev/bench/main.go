@@ -127,6 +127,12 @@ func catalogue(p *curly.Parser) {
 	}
 }
 
+func selectors(p *curly.Parser) {
+	for _, m := range messages {
+		p.Selectors(m)
+	}
+}
+
 func nested(depth int) string {
 	return strings.Repeat("{{v; a:", depth) + "x" + strings.Repeat("}}", depth)
 }
@@ -461,6 +467,11 @@ var rows = []row{
 			}
 		})
 	}},
+	{name: "allocations: the selectors of five catalogue messages", count: func() float64 {
+		p := curly.New(curly.Options{})
+
+		return testing.AllocsPerRun(100, func() { selectors(p) })
+	}},
 	{name: "allocations: resolving a message with no placeholder", count: func() float64 {
 		p, context := curly.New(curly.Options{}), curly.Context{Payload: payload}
 
@@ -670,6 +681,26 @@ var rows = []row{
 		return resolving("{{v; default:D}}", curly.Options{}, valued(v))()
 	}},
 	{name: "resolve: 20 000 bytes of text around one placeholder", batch: 100, setup: resolving(strings.Repeat("Lorem ipsum dolor sit amet. ", 714)+"{{v}}", curly.Options{}, valued("a"))},
+	{name: "selectors: five catalogue messages", batch: 1000, setup: func() func() {
+		p := curly.New(curly.Options{})
+
+		return func() { selectors(p) }
+	}},
+	{name: "selectors: 5 000 options, a selection in each", batch: 10, setup: func() func() {
+		var b strings.Builder
+
+		b.WriteString("{{a")
+
+		for i := range 5000 {
+			b.WriteString("; k" + strconv.Itoa(i) + ":{{n:plural; one:x; other:y}}")
+		}
+
+		b.WriteString("}}")
+
+		p, message := curly.New(curly.Options{}), b.String()
+
+		return func() { p.Selectors(message) }
+	}},
 	{name: "cst: five catalogue messages", batch: 1000, setup: func() func() {
 		return func() {
 			for _, m := range messages {
