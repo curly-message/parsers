@@ -38,7 +38,7 @@ jobs:
     # The repository's macOS jobs run one at a time, each waiting for the one
     # before; any other job is a group of its own.
     concurrency:
-      group: ${{ matrix.os == 'macOS-latest' && 'macOS' || format('{0}-{1}-{2}', github.run_id, github.job, strategy.job-index) }}
+      group: ${{ matrix.os == 'macOS-latest' && 'macOS' || format('{0}-{1}', github.run_id, strategy.job-index) }}
       queue: max
     strategy:
       matrix:
