@@ -16,6 +16,11 @@ on:
     paths: *paths
   workflow_dispatch:
   workflow_call:
+    inputs:
+      macos:
+        description: 'Whether to run the macOS jobs alone, as tests-macos.yml does'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,22 +30,26 @@ jobs:
   # supported PHP without it, where the Intl level is not claimed and its
   # modifiers fall back as the specification says. GitHub places few macOS
   # jobs at once, so macOS runs the newest PHP alone.
+  # A pull request and a push leave macOS out, a run by hand or before a
+  # release does not, and tests-macos.yml runs macOS alone.
   Tests:
     runs-on: ${{ matrix.os }}
+    # The repository's macOS jobs run one at a time, each waiting for the one
+    # before; any other job is a group of its own.
+    concurrency:
+      group: ${{ matrix.os == 'macOS-latest' && 'macOS' || format('{0}-{1}-{2}', github.run_id, github.job, strategy.job-index) }}
+      queue: max
     strategy:
       matrix:
         php: ['8.2', '8.3', '8.4', '8.5']
-        os: [ubuntu-latest, windows-latest, macOS-latest]
-        intl: ['on']
+        os: ${{ fromJSON(inputs.macos && '["macOS-latest"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS-latest"]') }}
+        intl: ['on', 'off']
         exclude:
           - { os: macOS-latest, php: '8.2' }
           - { os: macOS-latest, php: '8.3' }
           - { os: macOS-latest, php: '8.4' }
-        include:
-          - { php: '8.2', os: ubuntu-latest, intl: 'off' }
-          - { php: '8.3', os: ubuntu-latest, intl: 'off' }
-          - { php: '8.4', os: ubuntu-latest, intl: 'off' }
-          - { php: '8.5', os: ubuntu-latest, intl: 'off' }
+          - { os: macOS-latest, intl: 'off' }
+          - { os: windows-latest, intl: 'off' }
     defaults:
       run:
         working-directory: php
@@ -98,6 +107,7 @@ jobs:
   # On the floor of the supported range, so a function or a syntax newer than
   # it fails here as well as in the analysis, which reads the source as 8.2.
   Lint:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -142,6 +152,7 @@ jobs:
   # its install by copy into a project, the suites against that copy, the
   # surface probe and the run under `php -n`.
   Artifact:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     strategy:
       matrix:

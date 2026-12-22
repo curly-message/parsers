@@ -16,6 +16,11 @@ on:
   workflow_dispatch:
   # The publish workflow runs these tests before it releases.
   workflow_call:
+    inputs:
+      macos:
+        description: 'Whether to run the macOS jobs alone, as tests-macos.yml does'
+        type: boolean
+        default: false
 
 defaults:
   run:
@@ -26,12 +31,19 @@ jobs:
   # install cannot pass as a leg that never asked for one. GitHub places few
   # macOS jobs at once, so macOS runs the newest Python with Intl alone, and
   # Linux and Windows run every Python both ways.
+  # A pull request and a push leave macOS out, a run by hand or before a
+  # release does not, and tests-macos.yml runs macOS alone.
   Tests:
     runs-on: ${{ matrix.os }}
+    # The repository's macOS jobs run one at a time, each waiting for the one
+    # before; any other job is a group of its own.
+    concurrency:
+      group: ${{ matrix.os == 'macOS-latest' && 'macOS' || format('{0}-{1}-{2}', github.run_id, github.job, strategy.job-index) }}
+      queue: max
     strategy:
       matrix:
         python: ['3.11', '3.12', '3.13', '3.14', '3.15']
-        os: [ubuntu-latest, windows-latest, macOS-latest]
+        os: ${{ fromJSON(inputs.macos && '["macOS-latest"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS-latest"]') }}
         intl: [with, without]
         exclude:
           - { os: macOS-latest, python: '3.11' }
@@ -60,6 +72,7 @@ jobs:
   # of its own, and one formatted without a timeZone, meets one here.
   LocalTime:
     name: Local time
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: '3.13'
@@ -78,6 +91,7 @@ jobs:
 
   # The extra accepts every Babel from 2.14 on; the lock pins the newest.
   Lowest:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: '3.11'
@@ -95,6 +109,7 @@ jobs:
 
   # The tests lint too; on its own, a lint failure reads as one.
   Lint:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: '3.13'
@@ -117,6 +132,7 @@ jobs:
   # conformance archive the suite reads, which is held to the digest the
   # runner pins.
   Pack:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: '3.13'

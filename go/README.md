@@ -559,15 +559,15 @@ never enters the zip, and needs a clone of its own: `golang.org/x/mod`
 recognizes no linked worktree.
 
 CI (`.github/workflows/tests-go.yml`) runs the suite on the oldest and the
-newest Go the module supports on Linux and Windows and on the newest on
-macOS, again under the race detector, on 386, a platform whose `int` is 32
-bits, and on Linux with
-Go 1.26 and `GOEXPERIMENT=jsonv2`, where `encoding/json` is built on
+newest Go the module supports on Linux and Windows, on the newest on macOS
+(once a change is on `main`, and before a release), again under the race
+detector, on 386, a platform whose `int` is 32 bits, and on Linux with Go
+1.26 and `GOEXPERIMENT=jsonv2`, where `encoding/json` is built on
 `encoding/json/v2`. It also runs the formatting contract over every module
-under `go/`, the zip `pack` builds as a consumer meets it — fetched from a proxy laid out on disk and tested in the read-only
-module cache, with nothing else in its build list — and, once a release
-exists, `gorelease` against it, failing on a change that breaks its exported
-surface.
+under `go/`, the zip `pack` builds as a consumer meets it — fetched from a
+proxy laid out on disk and tested in the read-only module cache, with
+nothing else in its build list — and, once a release exists, `gorelease`
+against it, failing on a change that breaks its exported surface.
 
 Every `.go` file is ASCII: a character outside ASCII is written as an escape.
 

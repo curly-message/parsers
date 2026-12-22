@@ -7,6 +7,10 @@ on:
         description: 'Package directory to test'
         required: true
         type: string
+      macos:
+        description: 'Whether to run the macOS jobs alone, as tests-macos.yml does'
+        type: boolean
+        default: false
 
 jobs:
   # Debug builds, the configuration whose walk takes the most stack, so the
@@ -17,14 +21,21 @@ jobs:
   # macOS jobs at once, so macOS runs stable with `intl` alone, and Linux
   # and Windows run each toolchain both ways, the runner's own tests
   # included.
+  # A pull request and a push leave macOS out, a run by hand or before a
+  # release does not, and tests-macos.yml runs macOS alone.
   Tests:
     runs-on: ${{ matrix.os }}
+    # The repository's macOS jobs run one at a time, each waiting for the one
+    # before; any other job is a group of its own.
+    concurrency:
+      group: ${{ matrix.os == 'macOS-latest' && 'macOS' || format('{0}-{1}-{2}', github.run_id, github.job, strategy.job-index) }}
+      queue: max
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         toolchain: ['1.88', stable]
-        os: [ubuntu-latest, windows-latest, macOS-latest]
+        os: ${{ fromJSON(inputs.macos && '["macOS-latest"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS-latest"]') }}
         features: ['', intl]
         exclude:
           - { os: macOS-latest, features: '' }
@@ -65,6 +76,7 @@ jobs:
         run: cargo test -p curly-message-conformance --locked
 
   Lint:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -128,6 +140,7 @@ jobs:
   # run from the unpacked archive, and the suite under tests/ runs in a
   # project that depends on that archive rather than on the source.
   Packaged:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # One target directory for the workspace, the unpacked crate and the

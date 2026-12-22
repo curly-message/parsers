@@ -16,6 +16,11 @@ on:
     paths: *paths
   workflow_dispatch:
   workflow_call:
+    inputs:
+      macos:
+        description: 'Whether to run the macOS jobs alone, as tests-macos.yml does'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,15 +36,22 @@ env:
 # against the suite's stand-in supplier; a module that supplies Intl from
 # locale data is a directory of its own, added to each `module` list.
 jobs:
+  # A pull request and a push leave macOS out, a run by hand or before a
+  # release does not, and tests-macos.yml runs macOS alone.
   Tests:
     runs-on: ${{ matrix.os }}
+    # The repository's macOS jobs run one at a time, each waiting for the one
+    # before; any other job is a group of its own.
+    concurrency:
+      group: ${{ matrix.os == 'macOS-latest' && 'macOS' || format('{0}-{1}-{2}', github.run_id, github.job, strategy.job-index) }}
+      queue: max
     strategy:
       matrix:
         # The Go the module's go.mod declares as its oldest, the latest patch
         # of that release, and the latest release. GitHub places few macOS
         # jobs at once, so macOS runs the latest release alone.
         go-version: [go.mod, '1.26.x', stable]
-        os: [ubuntu-latest, windows-latest, macOS-latest]
+        os: ${{ fromJSON(inputs.macos && '["macOS-latest"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS-latest"]') }}
         module: [go]
         exclude:
           - { os: macOS-latest, go-version: go.mod }
@@ -66,6 +78,7 @@ jobs:
         run: go test -count=1 ./...
 
   Race:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -92,6 +105,7 @@ jobs:
   # A platform whose int is 32 bits, which every count the parser keeps is
   # written to hold on, and every test to compile on.
   Int32:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -121,6 +135,7 @@ jobs:
   # marshalers_jsonv2_go126.go. The job goes with that file when 1.26 leaves
   # the matrix.
   JSONv2:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -149,6 +164,7 @@ jobs:
   # The formatting contract, over every module under go/, the never-tagged
   # dev module among them, at the oldest Go the modules support.
   Lint:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -207,6 +223,7 @@ jobs:
   # consumer from a proxy laid out on disk and tested where the go command
   # put it, in the module cache, which is read-only.
   Pack:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
 
     steps:
@@ -242,6 +259,7 @@ jobs:
   # The exported surface against the last release, once there is one: a
   # change that breaks it fails (a prerelease promises no surface).
   API:
+    if: ${{ !inputs.macos }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
