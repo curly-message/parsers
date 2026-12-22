@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createExtractor, createParser, cst } from '@curly-message/parser';
+import { createExtractor, createParser, createSelectorExtractor, cst } from '@curly-message/parser';
 import type { Cst, Modifier, Parser, Report } from '@curly-message/parser';
 
 const GREETING = 'Hi {{applicationName}}!';
@@ -441,5 +441,51 @@ describe('extractor typing', () => {
     const read: [string, Parser.ParamKind | readonly Parser.ParamKind[], boolean, readonly string[] | undefined] = [name, kind, optional, values];
 
     expect(read).toEqual(['count', 'number', true, undefined]);
+  });
+});
+
+describe('selector extractor typing', () => {
+  it('builds one from the options the parser beside it is built from', () => {
+    const options: Parser.Options = { customModifiers: { shout: ({ value }) => value.toUpperCase() }, onReport: null };
+    const extract: Parser.SelectorExtractor = createSelectorExtractor(options);
+
+    expect(extract('{{name:shout; a:x}}')).toEqual([]);
+  });
+
+  it('rejects an option bag the parser does not read', () => {
+    // @ts-expect-error the extractor is built from `Parser.Options`, which names no `messages`
+    expect(createSelectorExtractor({ messages: {} })(GREETING)).toEqual([]);
+  });
+
+  it('states a kind of the format and leaves `when` optional', () => {
+    const [selector]: readonly Parser.Selector[] = createSelectorExtractor()('{{n:plural; one:x}}');
+    const kind: 'plural' | 'ordinal' | 'select' = selector.kind;
+
+    // @ts-expect-error a selection that stands under none carries no `when`
+    const enclosing = () => selector.when.length;
+
+    expect(kind).toBe('plural');
+    expect(enclosing).toThrow(TypeError);
+  });
+
+  it('is read only', () => {
+    const extract = createSelectorExtractor();
+    const [selector] = extract('{{n:plural; one:x}}');
+    // @ts-expect-error the branches are the message's
+    const { push } = selector.branches;
+
+    expect(push).toBe(Array.prototype.push);
+    // @ts-expect-error a kind the format does not have
+    expect(selector.kind === 'range').toBe(false);
+  });
+
+  // The shape a host declares for its own `extractSelectors` slot, which an
+  // extractor is handed to with no cast.
+  it('is what a host that takes any reader of selections takes', () => {
+    type Slot<Kind extends string> = ((message: any, context?: unknown) => readonly { param: string, kind: Kind, branches: readonly string[], when?: readonly { param: string, branch: string }[] }[]) & { kinds: readonly Kind[] };
+
+    const slot: Slot<Parser.SelectorKind> = createSelectorExtractor();
+
+    expect(slot('{{n:ordinal; one:x}}', { locale: 'en' })).toEqual([{ param: 'n', kind: 'ordinal', branches: ['one'] }]);
   });
 });

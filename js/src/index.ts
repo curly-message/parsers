@@ -1,7 +1,7 @@
 import * as defaultModifiers from './modifiers';
 import type { Cst, Parser, Modifier, Locale, Report } from './types';
 import type { Grown, Placeholder, Raiser, Scanner, Span, Structure } from './utils';
-import { categorized, EVERY_TERMINATOR, failureCode, getModifierInput, keep, lowered, MAX_TEXT_LENGTH, heldKeys, heldNumbers, heldRecord, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, raise, scanner, structure, unicodeEscape } from './utils';
+import { categorized, EVERY_TERMINATOR, failureCode, getModifierInput, keep, lowered, MAX_NESTING, MAX_TEXT_LENGTH, heldKeys, heldNumbers, heldRecord, mergeLayer, ownKeys, ownModifiers, ownValue, partsOf, plainText, raise, scanner, structure, unicodeEscape } from './utils';
 
 export type { Cst, Parser, Modifier, Locale, Report };
 
@@ -9,6 +9,7 @@ export type { Cst, Parser, Modifier, Locale, Report };
 // own: the package is ESM and declares `sideEffects: false`, so a bundle that
 // never reaches it drops it, and a build-time caller is not bundled at all.
 export { createExtractor } from './extract';
+export { createSelectorExtractor } from './selectors';
 export { cst } from './cst';
 
 /**
@@ -410,8 +411,6 @@ const readByHost = (text: Text, closed: boolean): string => {
   if (closed) return '';
   throw new RangeError('The text is longer than the longest string this parser holds.');
 };
-
-const MAX_NESTING = 8;
 
 const MAX_REENTRY = 32;
 

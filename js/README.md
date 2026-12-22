@@ -822,12 +822,56 @@ data and is never read as syntax. A placeholder the message writes inside
 another is named beside the one holding it, in the order the message writes
 them.
 
+## Extracting selections
+
+`createExtractor` says what a parameter accepts; `createSelectorExtractor`
+says how the message branches on it. It is for a tool that checks a catalogue
+where it is built: a Czech `plural` with no `few`, or a selection with no
+branch for a value the program passes.
+
+```js
+import { createSelectorExtractor } from '@curly-message/parser';
+
+const extract = createSelectorExtractor();
+
+extract('{{n:plural; one:{{g; f:her; m:his;}} file; other:files;}}');
+// -> [
+//   { param: 'n', kind: 'plural', branches: ['one', 'other'] },
+//   { param: 'g', kind: 'select', branches: ['f', 'm'], when: [{ param: 'n', branch: 'one' }] },
+// ]
+```
+
+Each selection is an entry of its own, in the order the message writes them,
+an enclosing one before those it holds.
+
+| Field | Meaning |
+| --- | --- |
+| `param` | The payload key the placeholder selects by, already unescaped. |
+| `kind` | `'plural'`, `'ordinal'`, or `'select'` for `eq`, named or implied by options with no modifier. |
+| `branches` | Every option key the placeholder writes, already unescaped, in source order and each once. A key that can never select, such as `One` in a plural, is among them; `default` is a link of the fallback chain and is not. |
+| `when` | The selections this one stands under, the outermost first, each with the branch it stands in. Absent where it stands under none. |
+
+A selection is left out only where no payload and no locale can make the
+parser perform it: one that names no key, one nested deeper than the parser
+resolves, and one inside an option nothing reads, such as the second of the
+keys `1` and `1.0` of a `plural`, or any option of `number`. `ne`, `lt`,
+`lte`, `gt` and `gte` are not listed, since their keys are exclusions and
+thresholds, but the selections their options hold are. What those options, an
+inline `default` or an option of a host's modifier hold carries no entry in
+`when` for the placeholder around it.
+
+An extractor is built from the options the parser beside it is built from. A
+name `customModifiers` registers is the host's modifier, so its placeholders
+are not listed, and the selections in all their options are. No other option
+reaches anything, no modifier is called, and a message that is not text makes
+no selections. `extract.kinds` lists every kind the format has.
+
 ## Describing a message
 
 An editor needs to know where the parts of a message are, not what it resolves
 to. `cst` answers that: it describes the message as it is written, over the
 same scanner resolution uses, so what an editor colors and what the parser
-finds cannot disagree. Like `createExtractor`, it is a named export that
+finds cannot disagree. Like the two extractors, it is a named export that
 resolution never calls. The tree it answers with is the one
 [`CST.md`](https://github.com/curly-message/spec/blob/main/CST.md) specifies,
 a companion to the specification; an implementation conforms to the format
