@@ -24,7 +24,13 @@ from types import FrameType
 from typing import Any
 
 import curly_message_parser
-from curly_message_parser import _kept, _resolve, _utils, create_parser
+from curly_message_parser import (
+    _kept,
+    _resolve,
+    _utils,
+    create_parser,
+    create_selector_extractor,
+)
 
 MESSAGES = (
     "Hello, {{name}}!",
@@ -69,6 +75,12 @@ DEFAULTS: dict[str, dict[str, object]] = {
 """The defaults a host configures: the digits of a number and a plural, a date's styles."""
 
 configured = create_parser(modifier_defaults=DEFAULTS)
+
+extract_selectors = create_selector_extractor()
+
+SELECTIONS_HELD = (
+    "{{n:plural; " + " ".join(f"{index}:{{{{g; a:x; b:y;}}}};" for index in range(5000)) + "}}"
+)
 
 DEFAULTED = "{{n:number}} {{n:plural; one:file; other:files}} on {{d:date}}"
 """A number, a plural and a date, each configured by the parser's defaults alone."""
@@ -384,6 +396,12 @@ def trees() -> object:
     return None
 
 
+def selections() -> object:
+    for message in MESSAGES:
+        extract_selectors(message)
+    return None
+
+
 def resolving(text: str, payload: dict[str, object], locale: str = "en") -> Callable[[], object]:
     return lambda: parser.resolve(text, payload, locale=locale)
 
@@ -583,6 +601,11 @@ TIMES: dict[str, tuple[int, Callable[[], Callable[[], object]]]] = {
     "cst: five catalogue messages": (20, lambda: trees),
     "cst: 5 000 placeholders": (1, lambda: describing(flat(5000))),
     "cst: nested 250 levels": (1, lambda: describing(nested(250))),
+    "selectors: five catalogue messages": (20, lambda: selections),
+    "selectors: a plural of 5 000 options, each holding a selection": (
+        1,
+        lambda: lambda: extract_selectors(SELECTIONS_HELD),
+    ),
 }
 
 

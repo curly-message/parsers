@@ -220,6 +220,45 @@ encoding. Spans are `[start, end)` in code points, the unit a Python `str`
 is indexed in, so they index the `str` the caller holds. The placeholders it
 finds are the ones resolution finds, because one scanner finds both.
 
+### Listing the selections of a message
+
+```python
+from curly_message_parser import create_selector_extractor
+
+extract = create_selector_extractor()
+extract("{{n:plural; one:{{g; f:her; m:his;}} file; other:files;}}")
+# -> [{'param': 'n', 'kind': 'plural', 'branches': ['one', 'other'], 'when': []},
+#     {'param': 'g', 'kind': 'select', 'branches': ['f', 'm'], 'when': [{'param': 'n', 'branch': 'one'}]}]
+```
+
+`create_selector_extractor` is for a tool that checks a catalogue where it is
+built: a Czech `plural` with no `few`, or a selection with no branch for a
+value the program passes. The function it returns lists each selection of a
+message, in the order the message writes them, an enclosing one before those
+it holds:
+
+| Field | Meaning |
+| --- | --- |
+| `param` | the payload key the placeholder selects by, unescaped |
+| `kind` | `"plural"`, `"ordinal"`, or `"select"` for `eq`, named or implied by options with no modifier |
+| `branches` | every option key it writes, unescaped, in source order, each once; keys that can never select, such as `One` in a plural, are among them, and `default` is not |
+| `when` | the selections it stands under, outermost first, each as its `param` and the `branch` it stands in; empty where it stands under none |
+
+A selection is left out only where no payload and no locale can make the
+parser perform it: one that names no key, one nested deeper than
+`MAX_NESTING`, and one inside an option nothing reads, such as the second of
+the keys `1` and `1.0` of a `plural`, or any option of `number`. `ne`, `lt`,
+`lte`, `gt` and `gte` are not listed, since their keys are exclusions and
+thresholds, but the selections their options hold are, with no entry in `when`
+for the comparison that holds them.
+
+Its one option, `custom_modifiers`, is the registry `create_parser` takes,
+read once, when the extractor is created, by the same rules: a name it
+registers is the host's modifier, so its placeholders are not listed and the
+selections in all their options are. No modifier is called. The answer turns
+on no locale and is the same without Babel. The function raises on no
+message, and one that is not a `str` makes no selections.
+
 ## Levels
 
 With the `intl` extra installed:

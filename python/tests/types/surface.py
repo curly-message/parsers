@@ -9,7 +9,7 @@ so every function declared here is called.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Literal, assert_type
 
 import pytest
@@ -33,8 +33,12 @@ from curly_message_parser import (
     Report,
     ReportCode,
     ReportOrigin,
+    Selector,
+    SelectorBranch,
+    SelectorKind,
     Undefined,
     create_parser,
+    create_selector_extractor,
     cst,
     levels,
 )
@@ -64,8 +68,12 @@ EXPORTED = {
     "Report",
     "ReportCode",
     "ReportOrigin",
+    "Selector",
+    "SelectorBranch",
+    "SelectorKind",
     "Undefined",
     "create_parser",
+    "create_selector_extractor",
     "cst",
     "levels",
 }
@@ -149,6 +157,28 @@ def test_a_tree_is_typed_by_its_kind() -> None:
     node: CstNode = tree
     assert node["type"] == "message"
     assert [child["type"] for child in tree["nodes"]] == ["text", "placeholder"]
+
+
+def test_the_selections_of_a_message_are_typed() -> None:
+    def upper(given: ModifierInput) -> object:
+        return given.value.upper()
+
+    extract = create_selector_extractor(custom_modifiers={"upper": upper})
+    assert_type(extract, Callable[[object], list[Selector]])
+    outer, inner = extract("{{n:plural; one:{{g; f:x;}};}} {{n:upper; a:b;}}")
+    assert_type(outer["param"], str)
+    assert_type(outer["kind"], SelectorKind)
+    assert_type(outer["kind"], Literal["plural", "ordinal", "select"])
+    assert_type(outer["branches"], list[str])
+    assert_type(inner["when"], list[SelectorBranch])
+    assert_type(inner["when"][0]["branch"], str)
+    assert inner["when"] == [{"param": "n", "branch": "one"}]
+    outer["kind"] = "number"  # type: ignore[typeddict-item]
+    assert create_selector_extractor()(3) == []
+    with pytest.raises(TypeError):
+        create_selector_extractor({})  # type: ignore[call-arg]
+    unread = create_selector_extractor(custom_modifiers=3)  # type: ignore[arg-type]
+    assert unread("{{n:plural; a:b;}}")
 
 
 def test_constants_and_the_sentinel() -> None:
