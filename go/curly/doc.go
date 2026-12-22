@@ -16,6 +16,9 @@
 // 4, unit utf-8), and a byte that starts no valid UTF-8 sequence is one
 // character standing for itself, as range reads it.
 //
+// Parser.Selectors lists the selections a message makes, each with the
+// branches it writes, for a tool that checks a catalogue where it is built.
+//
 // A resolution recurses over a message at most MaxNesting levels, one for
 // each option value or inline default a placeholder holds, and hands
 // encoding/json, which recurses, only a value at most 64 levels deep,

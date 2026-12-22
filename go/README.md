@@ -494,6 +494,46 @@ escapes them in what any `MarshalJSON` writes; a `json.Encoder` with
 nested past 10 000 levels, so either fails on a tree nested past about 5 000
 placeholders; `AppendJSON` does not.
 
+## Listing the selections of a message
+
+`Parser.Selectors` is for a tool that checks a catalogue where it is built: a
+Czech `plural` with no `few`, or a selection with no branch for a value the
+program passes.
+
+```go
+p := curly.New(curly.Options{})
+
+for _, s := range p.Selectors("{{n:plural; one:{{g; f:her; m:his;}} file; other:files;}}") {
+	fmt.Println(s.Param, s.Kind, s.Branches, s.When)
+}
+// n plural [one other] []
+// g select [f m] [{n one}]
+```
+
+It returns each selection in the order the message writes them, an enclosing
+one before those it holds:
+
+| Field | Meaning |
+| --- | --- |
+| `Param` | the payload key the placeholder selects by, unescaped |
+| `Kind` | `SelectorPlural`, `SelectorOrdinal`, or `SelectorSelect` for `eq`, named or implied by options with no modifier |
+| `Branches` | every option key it writes, unescaped, in source order, each once; keys that can never select, such as `One` in a plural, are among them, and `default` is not; nil where it writes none |
+| `When` | the selections it stands under, outermost first, each as its `Param` and the `Branch` it stands in; nil where it stands under none |
+
+A selection is left out only where no payload and no locale can make the
+parser perform it: one that names no key, one nested deeper than `MaxNesting`,
+and one inside an option nothing reads, such as the second of the keys `1` and
+`1.0` of a `plural`, or any option of `number`. `ne`, `lt`, `lte`, `gt` and
+`gte` are not listed, since their keys are exclusions and thresholds, but the
+selections their options hold are, whether or not a value can reach them, with
+no entry in `When` for the comparison that holds them.
+
+A name `Options.CustomModifiers` registers is the host's modifier, so its
+placeholders are not listed and the selections in all their options are. No
+modifier is called. The answer turns on no locale, and `plural` and `ordinal`
+are listed with no `Options.Intl` too. A `Parser` answers several goroutines
+at once, and each entry's slices are its own to change.
+
 ## Development
 
 Run from `go/`:
@@ -549,6 +589,12 @@ the parser is known to fail, and why.
 each of its 10 000 typical messages, holds what that charges to the cost it
 pins, and fills the budget with each of its heaviest shapes, holding what the
 heap retains to the charge and the charge to the budget.
+
+`tests/selectors.json` is a copy of the cases every package of this
+repository holds its reader of selections to, kept in
+`js/tests/data/selectors.json`: change that file and every copy together. The
+suite also renders them, and messages written at random, to hold what
+`Selectors` lists to what a resolution reads.
 
 ## Benchmarks
 

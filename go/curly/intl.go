@@ -77,6 +77,15 @@ const (
 	CategoryOther Category = "other"
 )
 
+func (c Category) known() bool {
+	switch c {
+	case CategoryZero, CategoryOne, CategoryTwo, CategoryFew, CategoryMany, CategoryOther:
+		return true
+	}
+
+	return false
+}
+
 // intlBuiltin is the modifier of the Intl level under name, which a parser
 // knows only where the host supplied the facility it delegates to.
 func intlBuiltin(name string) (id defined, selection, known bool) {
@@ -116,6 +125,10 @@ func formattable(text string) (float64, bool) {
 
 	return x, ok && !math.IsInf(x, 0)
 }
+
+// positional is whether n names a position: an ordinal of a fraction names
+// none.
+func positional(n float64) bool { return n == math.Trunc(n) }
 
 // numberOf is a property's value as ECMAScript's ToNumber reads it, for the
 // properties the parser itself computes with: a number as itself, a boolean
@@ -566,8 +579,7 @@ func byCategory(s *slot, rules string) (string, Code) {
 
 	n, ok := s.formattable()
 
-	// An ordinal of a fraction names no position.
-	if !ok || rules == "ordinal" && n != math.Trunc(n) {
+	if !ok || rules == "ordinal" && !positional(n) {
 		return "", FailedModifier
 	}
 
@@ -596,9 +608,7 @@ func byCategory(s *slot, rules string) (string, Code) {
 		return "", FailedModifier
 	}
 
-	switch category {
-	case CategoryZero, CategoryOne, CategoryTwo, CategoryFew, CategoryMany, CategoryOther:
-	default:
+	if !category.known() {
 		return "", FailedModifier
 	}
 

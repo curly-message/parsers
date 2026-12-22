@@ -1,5 +1,17 @@
 # Changelog
 
+### 1.2.0 (Unreleased)
+
+- `Parser.Selectors` lists the selections a message makes, for a build-time
+  tool that holds a catalogue to the categories a locale needs or to the
+  values a program passes. Each `plural`, `ordinal` and `eq`, named or
+  implied, is a `Selector`: the param it selects by, its kind, the option
+  keys it writes and the branches it stands in. A selection past `MaxNesting`
+  or in an option nothing reads is left out, and so is one whose name
+  `Options.CustomModifiers` registers. It calls
+  no modifier and needs no locale and no `Options.Intl`. What a message
+  resolves to and what it reports do not change.
+
 ## 1.1.0
 
 - A `Parser` keeps records of the messages it resolves often within

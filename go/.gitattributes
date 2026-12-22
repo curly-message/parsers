@@ -1,2 +1,5 @@
 * text=auto eol=lf
 *.zip binary
+
+# A copy of ../js/tests/data/selectors.json, held to it byte for byte.
+/tests/selectors.json -text

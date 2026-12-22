@@ -75,6 +75,17 @@ func ExampleUndefined() {
 	// {"y":1}, none, [null]
 }
 
+func ExampleParser_Selectors() {
+	p := curly.New(curly.Options{})
+
+	for _, s := range p.Selectors("{{n:plural; one:{{g; f:her; m:his;}} file; other:files;}}") {
+		fmt.Println(s.Param, s.Kind, s.Branches, s.When)
+	}
+	// Output:
+	// n plural [one other] []
+	// g select [f m] [{n one}]
+}
+
 func ExampleOptions_customModifiers() {
 	p := curly.New(curly.Options{
 		CustomModifiers: map[string]curly.Modifier{
