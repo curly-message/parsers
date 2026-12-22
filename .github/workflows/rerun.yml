@@ -3,8 +3,9 @@ name: Re-run unplaced jobs
 # GitHub sometimes never places a job on a hosted runner, macOS above all: the
 # job ends cancelled with no runner and no step, and fails a run no test
 # failed. This re-runs the failed jobs of such a run once, and leaves alone a
-# run with any job that ran and did not succeed. It checks out nothing and
-# runs nothing of the run it reads.
+# run with any job that ran and did not succeed, or a release whose `release`
+# job was reached: what that job pushes and publishes is finished by hand. It
+# checks out nothing and runs nothing of the run it reads.
 on:
   workflow_run:
     workflows:
@@ -14,6 +15,11 @@ on:
       - Python parser tests
       - PHP parser tests
       - macOS tests
+      - JavaScript parser publish
+      - Go parser release
+      - Rust parser publish
+      - Python parser publish
+      - PHP parser publish
     types: [completed]
 
 permissions:
@@ -43,10 +49,13 @@ jobs:
           fi
           # Every job that neither succeeded nor was skipped must have had no
           # runner and no step; a skipped job has neither either, and counts
-          # for nothing.
+          # for nothing. A publish workflow names the job that publishes
+          # `release`, and it is skipped where an earlier one failed.
           verdict=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/1/jobs?per_page=100" --jq '.jobs[]' | jq -rs '
-            [.[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")]
+            any(.[]; (.name | test("(^|/ )release$")) and .conclusion != "skipped") as $released
+            | [.[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")]
             | if length == 0 then "none"
+              elif $released then "released"
               elif all(((.runner_id // 0) == 0) and ((.steps // []) | length) == 0) then "unplaced"
               else "ran" end')
           case "$verdict" in
@@ -55,6 +64,8 @@ jobs:
               echo "Re-ran the failed jobs of run $RUN, none of which a runner took." ;;
             none)
               echo "Run $RUN has no failed job to re-run." ;;
+            released)
+              echo "Run $RUN reached its release job; it is left as it is." ;;
             *)
               echo "Run $RUN has a job that ran and failed; it is left as it is." ;;
           esac
