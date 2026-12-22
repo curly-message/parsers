@@ -1,0 +1,641 @@
+[
+  {
+    "name": "a message with no placeholder makes none",
+    "message": "Hello.",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "an empty message makes none",
+    "message": "",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "a plural lists its option keys in the order written",
+    "message": "{{n:plural; other:files; one:file;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n","kind":"plural","branches":["other","one"],"when":[]}
+    ]
+  },
+  {
+    "name": "an ordinal is a kind of its own",
+    "message": "{{n:ordinal; one:st; two:nd; few:rd; other:th;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n","kind":"ordinal","branches":["one","two","few","other"],"when":[]}
+    ]
+  },
+  {
+    "name": "eq is reported as a select",
+    "message": "{{g:eq; f:her; m:his;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["f","m"],"when":[]}
+    ]
+  },
+  {
+    "name": "options with no modifier select as eq does",
+    "message": "{{g; f:her; m:his;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["f","m"],"when":[]}
+    ]
+  },
+  {
+    "name": "an exact number stands beside the categories",
+    "message": "{{n:plural; 0:none; one:one; other:more;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n","kind":"plural","branches":["0","one","other"],"when":[]}
+    ]
+  },
+  {
+    "name": "the inline default is no branch",
+    "message": "{{g; default:their; f:her;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["f"],"when":[]}
+    ]
+  },
+  {
+    "name": "a payload key named default is a parameter",
+    "message": "{{default; a:x;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"default","kind":"select","branches":["a"],"when":[]}
+    ]
+  },
+  {
+    "name": "a key spelled Default is a branch, the reserved one being lowercase",
+    "message": "{{g; Default:x; default:y;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["Default"],"when":[]}
+    ]
+  },
+  {
+    "name": "a selection with no options lists no branch",
+    "message": "{{n:plural}} {{n:ordinal; default:x;}} {{g:eq}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n","kind":"plural","branches":[],"when":[]},
+      {"param":"n","kind":"ordinal","branches":[],"when":[]},
+      {"param":"g","kind":"select","branches":[],"when":[]}
+    ]
+  },
+  {
+    "name": "a placeholder with neither modifier nor options selects nothing",
+    "message": "{{g}} {{g; default:x;}}",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "a key written twice is listed once, where it is first written",
+    "message": "{{g; a:1; b:2; a:3;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["a","b"],"when":[]}
+    ]
+  },
+  {
+    "name": "keys that differ in case are both listed",
+    "message": "{{g; a:1; A:2;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["a","A"],"when":[]}
+    ]
+  },
+  {
+    "name": "a key that can never select is listed",
+    "message": "{{n:plural; One:a; 1:b; 1.0:c; other:d;}} {{n:ordinal; 1.5:a; other:b;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n","kind":"plural","branches":["One","1","1.0","other"],"when":[]},
+      {"param":"n","kind":"ordinal","branches":["1.5","other"],"when":[]}
+    ]
+  },
+  {
+    "name": "a segment with a blank key is no branch",
+    "message": "{{g; a:1; :2; ; b:3;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["a","b"],"when":[]}
+    ]
+  },
+  {
+    "name": "a segment with no value is a branch",
+    "message": "{{g; a; b;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["a","b"],"when":[]}
+    ]
+  },
+  {
+    "name": "a segment that ends at its colon is a branch",
+    "message": "{{g; a:; b:x;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["a","b"],"when":[]}
+    ]
+  },
+  {
+    "name": "a later colon is value",
+    "message": "{{g; a:b:c;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["a"],"when":[]}
+    ]
+  },
+  {
+    "name": "names are read with their padding dropped",
+    "message": "{{  g  :  eq  ;  a  :  x  ;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["a"],"when":[]}
+    ]
+  },
+  {
+    "name": "names are read unescaped",
+    "message": "{{a\\:b; c\\;d:x; e\\:f:y; \\ :z;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a:b","kind":"select","branches":["c;d","e:f"," "],"when":[]}
+    ]
+  },
+  {
+    "name": "a modifier name is read unescaped",
+    "message": "{{v:pi\\:ck; a:{{s1:plural; one:a;}};}} {{v:\\:plural; one:{{s2:plural; one:a;}};}}",
+    "registered": ["pi:ck"],
+    "selectors": [
+      {"param":"s1","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "a key equal to another once unescaped is listed once",
+    "message": "{{g; a b:1; a\\ b:2;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["a b"],"when":[]}
+    ]
+  },
+  {
+    "name": "names outside the basic plane",
+    "message": "{{\ud83d\ude00:plural; one:\ud83d\ude01;}} {{g; \ud83d\ude02:x;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"\ud83d\ude00","kind":"plural","branches":["one"],"when":[]},
+      {"param":"g","kind":"select","branches":["\ud83d\ude02"],"when":[]}
+    ]
+  },
+  {
+    "name": "keys named like members of a host object are keys",
+    "message": "{{constructor; __proto__:x; toString:y; __class__:z; __get:w;}} {{__proto__:plural; one:a;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"constructor","kind":"select","branches":["__proto__","toString","__class__","__get"],"when":[]},
+      {"param":"__proto__","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "a modifier named like a member of a host object is unknown",
+    "message": "{{g:constructor; a:{{s1:plural; one:a;}};}} {{g:toString; a:{{s2:plural; one:a;}};}} {{g:__class__; a:{{s3:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "modifier names are matched in their case",
+    "message": "{{n:Plural; one:{{s:plural; one:a;}};}} {{n:EQ; a:b;}}",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "selections side by side come in the order written",
+    "message": "{{b; x:1;}} and {{a:plural; one:1;}} and {{b; x:1;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"b","kind":"select","branches":["x"],"when":[]},
+      {"param":"a","kind":"plural","branches":["one"],"when":[]},
+      {"param":"b","kind":"select","branches":["x"],"when":[]}
+    ]
+  },
+  {
+    "name": "a construct that is no placeholder makes none",
+    "message": "{{n:plural; one:a",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "a line terminator refuses the construct",
+    "message": "{{n:plural;\none:a;}} {{n:plural; one:a;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "an escaped brace opens nothing",
+    "message": "\\{{n:plural; one:a;}} \\\\{{n:plural; one:a;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "a stray pair before a placeholder opens nothing",
+    "message": "{{ {{n:plural; one:a;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "ne, lt, lte, gt and gte are not reported",
+    "message": "{{n:ne; a:x;}} {{n:lt; 1:x;}} {{n:lte; 1:x;}} {{n:gt; 1:x;}} {{n:gte; 1:x;}}",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "formatting modifiers and unknown names are not reported",
+    "message": "{{n:number; one:x;}} {{n:currency; one:x;}} {{n:date; one:x;}} {{n:ago; one:x;}} {{n:nobody; one:x;}}",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "a placeholder that names no key selects nothing",
+    "message": "{{:plural; one:a;}} {{; a:x;}} {{:eq; a:x;}}",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "a nested selection names the branch it stands in",
+    "message": "{{n:plural; one:{{g; f:her; m:his;}} file; other:files;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n","kind":"plural","branches":["one","other"],"when":[]},
+      {"param":"g","kind":"select","branches":["f","m"],"when":[{"param":"n","branch":"one"}]}
+    ]
+  },
+  {
+    "name": "the enclosing selections come outermost first",
+    "message": "{{a; x:{{b:plural; one:{{c:ordinal; two:{{d; y:z;}};}};}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x"],"when":[]},
+      {"param":"b","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"x"}]},
+      {"param":"c","kind":"ordinal","branches":["two"],"when":[{"param":"a","branch":"x"},{"param":"b","branch":"one"}]},
+      {"param":"d","kind":"select","branches":["y"],"when":[{"param":"a","branch":"x"},{"param":"b","branch":"one"},{"param":"c","branch":"two"}]}
+    ]
+  },
+  {
+    "name": "of two options with one key the first is read",
+    "message": "{{g; a b:{{n:plural; one:1;}}; a\\ b:{{m:plural; one:1;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["a b"],"when":[]},
+      {"param":"n","kind":"plural","branches":["one"],"when":[{"param":"g","branch":"a b"}]}
+    ]
+  },
+  {
+    "name": "an enclosing one comes before those it holds, and those before what follows",
+    "message": "{{a; x:{{b; y:1;}}; z:{{c; y:1;}};}} {{d; y:1;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x","z"],"when":[]},
+      {"param":"b","kind":"select","branches":["y"],"when":[{"param":"a","branch":"x"}]},
+      {"param":"c","kind":"select","branches":["y"],"when":[{"param":"a","branch":"z"}]},
+      {"param":"d","kind":"select","branches":["y"],"when":[]}
+    ]
+  },
+  {
+    "name": "several selections stand in one branch",
+    "message": "{{a; x:{{b; y:1;}} {{c; y:1;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x"],"when":[]},
+      {"param":"b","kind":"select","branches":["y"],"when":[{"param":"a","branch":"x"}]},
+      {"param":"c","kind":"select","branches":["y"],"when":[{"param":"a","branch":"x"}]}
+    ]
+  },
+  {
+    "name": "an inline default stands under no branch of its own placeholder",
+    "message": "{{a; x:{{b; y:1;}}; default:{{c; y:1;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x"],"when":[]},
+      {"param":"b","kind":"select","branches":["y"],"when":[{"param":"a","branch":"x"}]},
+      {"param":"c","kind":"select","branches":["y"],"when":[]}
+    ]
+  },
+  {
+    "name": "an inline default is read where it is written",
+    "message": "{{a; default:{{c; y:1;}}; x:{{b; y:1;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x"],"when":[]},
+      {"param":"c","kind":"select","branches":["y"],"when":[]},
+      {"param":"b","kind":"select","branches":["y"],"when":[{"param":"a","branch":"x"}]}
+    ]
+  },
+  {
+    "name": "an inline default inside a branch keeps what encloses its placeholder",
+    "message": "{{a; x:{{b; default:{{c; y:1;}};}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x"],"when":[]},
+      {"param":"c","kind":"select","branches":["y"],"when":[{"param":"a","branch":"x"}]}
+    ]
+  },
+  {
+    "name": "the inline default of any placeholder is read",
+    "message": "{{v; default:{{s1:plural; one:a;}};}} {{v:number; default:{{s2:plural; one:a;}};}} {{v:nobody; default:{{s3:plural; one:a;}};}} {{:eq; default:{{s4:plural; one:a;}};}} {{; default:{{s5:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"s1","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s2","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s3","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s4","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s5","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "a later default is read by nothing",
+    "message": "{{a; x:1; default:y; default:{{s:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x"],"when":[]}
+    ]
+  },
+  {
+    "name": "a first default with no value leaves a later one unread",
+    "message": "{{a; x:1; default:; default:{{s:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x"],"when":[]}
+    ]
+  },
+  {
+    "name": "a segment with a blank key is read by nothing",
+    "message": "{{a; :{{s1:plural; one:a;}}; x:1;}} {{v:gt; :{{s2:plural; one:a;}}; 1:x;}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x"],"when":[]}
+    ]
+  },
+  {
+    "name": "nothing reads the options of a placeholder that names no key",
+    "message": "{{:plural; one:{{s1:plural; one:a;}};}} {{; a:{{s2:plural; one:a;}};}} {{:gt; 1:{{s3:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "nothing reads the options of a formatting modifier",
+    "message": "{{v:number; a:{{s1:plural; one:a;}};}} {{v:currency; a:{{s2:plural; one:a;}};}} {{v:date; a:{{s3:plural; one:a;}};}} {{v:ago; a:{{s4:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "nothing reads the options of a name nobody registered",
+    "message": "{{v:nobody; a:{{s:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": []
+  },
+  {
+    "name": "every option of ne and of an inequality is read, and gives no enclosing branch",
+    "message": "{{v:ne; a:{{s1:plural; one:a;}}; b:{{t; c:1;}};}} {{v:lt; 1:{{s2:plural; one:a;}};}} {{v:lte; x:{{s3:plural; one:a;}};}} {{v:gt; 1:{{s4:plural; one:a;}}; 1:{{t; c:1;}};}} {{v:gte; 1:{{s5:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"s1","kind":"plural","branches":["one"],"when":[]},
+      {"param":"t","kind":"select","branches":["c"],"when":[]},
+      {"param":"s2","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s3","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s4","kind":"plural","branches":["one"],"when":[]},
+      {"param":"t","kind":"select","branches":["c"],"when":[]},
+      {"param":"s5","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "what encloses an inequality encloses what its options hold",
+    "message": "{{a; x:{{v:gt; 1:{{s:plural; one:a;}};}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x"],"when":[]},
+      {"param":"s","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"x"}]}
+    ]
+  },
+  {
+    "name": "a key eq takes for an earlier one is never read",
+    "message": "{{a; x:1; X:{{s1:plural; one:a;}};}} {{a:eq; X:1; x:{{s2:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x","X"],"when":[]},
+      {"param":"a","kind":"select","branches":["X","x"],"when":[]}
+    ]
+  },
+  {
+    "name": "a key one letter from an earlier one is read",
+    "message": "{{a; x:1; xx:{{s1:plural; one:a;}};}} {{a; 1:1; 1.0:{{s2:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x","xx"],"when":[]},
+      {"param":"s1","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"xx"}]},
+      {"param":"a","kind":"select","branches":["1","1.0"],"when":[]},
+      {"param":"s2","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"1.0"}]}
+    ]
+  },
+  {
+    "name": "eq compares the lowercase of a letter outside ASCII",
+    "message": "{{a; \u00c9:1; \u00e9:{{s1:plural; one:a;}};}} {{a; \u00df:1; ss:{{s2:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["\u00c9","\u00e9"],"when":[]},
+      {"param":"a","kind":"select","branches":["\u00df","ss"],"when":[]},
+      {"param":"s2","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"ss"}]}
+    ]
+  },
+  {
+    "name": "a number a plural takes for an earlier one is never read",
+    "message": "{{a:plural; 1:x; 1.0:{{s1:plural; one:a;}};}} {{a:plural; 0:x; -0:{{s2:plural; one:a;}};}} {{a:plural; 10:x; 1e1:{{s3:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"plural","branches":["1","1.0"],"when":[]},
+      {"param":"a","kind":"plural","branches":["0","-0"],"when":[]},
+      {"param":"a","kind":"plural","branches":["10","1e1"],"when":[]}
+    ]
+  },
+  {
+    "name": "a number near an earlier one is read",
+    "message": "{{a:plural; 1:x; 1.5:{{s:plural; one:a;}}; -1:{{t; c:1;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"plural","branches":["1","1.5","-1"],"when":[]},
+      {"param":"s","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"1.5"}]},
+      {"param":"t","kind":"select","branches":["c"],"when":[{"param":"a","branch":"-1"}]}
+    ]
+  },
+  {
+    "name": "a number and the category it falls in are two",
+    "message": "{{a:plural; 1:x; one:{{s:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"plural","branches":["1","one"],"when":[]},
+      {"param":"s","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"one"}]}
+    ]
+  },
+  {
+    "name": "every category of a plural is read",
+    "message": "{{a:plural; zero:{{s1:plural; one:a;}}; one:{{s2:plural; one:a;}}; two:{{s3:plural; one:a;}}; few:{{s4:plural; one:a;}}; many:{{s5:plural; one:a;}}; other:{{s6:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"plural","branches":["zero","one","two","few","many","other"],"when":[]},
+      {"param":"s1","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"zero"}]},
+      {"param":"s2","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"one"}]},
+      {"param":"s3","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"two"}]},
+      {"param":"s4","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"few"}]},
+      {"param":"s5","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"many"}]},
+      {"param":"s6","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"other"}]}
+    ]
+  },
+  {
+    "name": "every category of an ordinal is read",
+    "message": "{{a:ordinal; zero:{{s1:plural; one:a;}}; one:{{s2:plural; one:a;}}; two:{{s3:plural; one:a;}}; few:{{s4:plural; one:a;}}; many:{{s5:plural; one:a;}}; other:{{s6:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"ordinal","branches":["zero","one","two","few","many","other"],"when":[]},
+      {"param":"s1","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"zero"}]},
+      {"param":"s2","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"one"}]},
+      {"param":"s3","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"two"}]},
+      {"param":"s4","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"few"}]},
+      {"param":"s5","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"many"}]},
+      {"param":"s6","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"other"}]}
+    ]
+  },
+  {
+    "name": "a plural key that is neither a number nor a category is never read",
+    "message": "{{a:plural; One:{{s1:plural; one:a;}}; ones:{{s2:plural; one:a;}}; x:{{s3:plural; one:a;}};}} {{a:plural; \\ :{{s4:plural; one:a;}}; 0:{{t; c:1;}};}} {{a:plural; Infinity:{{s5:plural; one:a;}}; NaN:{{s6:plural; one:a;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"plural","branches":["One","ones","x"],"when":[]},
+      {"param":"a","kind":"plural","branches":[" ","0"],"when":[]},
+      {"param":"t","kind":"select","branches":["c"],"when":[{"param":"a","branch":"0"}]},
+      {"param":"a","kind":"plural","branches":["Infinity","NaN"],"when":[]}
+    ]
+  },
+  {
+    "name": "a fraction selects in a plural and never in an ordinal",
+    "message": "{{a:plural; 1.5:{{s1:plural; one:a;}};}} {{a:ordinal; 1.5:{{s2:plural; one:a;}}; 2.0:{{t; c:1;}};}}",
+    "registered": [],
+    "selectors": [
+      {"param":"a","kind":"plural","branches":["1.5"],"when":[]},
+      {"param":"s1","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"1.5"}]},
+      {"param":"a","kind":"ordinal","branches":["1.5","2.0"],"when":[]},
+      {"param":"t","kind":"select","branches":["c"],"when":[{"param":"a","branch":"2.0"}]}
+    ]
+  },
+  {
+    "name": "a selection at the nesting limit is reported",
+    "message": "{{n1:plural; one:{{n2:plural; one:{{n3:plural; one:{{n4:plural; one:{{n5:plural; one:{{n6:plural; one:{{n7:plural; one:{{n8:plural; one:x}}}}}}}}}}}}}}}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n1","kind":"plural","branches":["one"],"when":[]},
+      {"param":"n2","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"}]},
+      {"param":"n3","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"}]},
+      {"param":"n4","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"},{"param":"n3","branch":"one"}]},
+      {"param":"n5","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"},{"param":"n3","branch":"one"},{"param":"n4","branch":"one"}]},
+      {"param":"n6","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"},{"param":"n3","branch":"one"},{"param":"n4","branch":"one"},{"param":"n5","branch":"one"}]},
+      {"param":"n7","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"},{"param":"n3","branch":"one"},{"param":"n4","branch":"one"},{"param":"n5","branch":"one"},{"param":"n6","branch":"one"}]},
+      {"param":"n8","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"},{"param":"n3","branch":"one"},{"param":"n4","branch":"one"},{"param":"n5","branch":"one"},{"param":"n6","branch":"one"},{"param":"n7","branch":"one"}]}
+    ]
+  },
+  {
+    "name": "one past the nesting limit is not",
+    "message": "{{n1:plural; one:{{n2:plural; one:{{n3:plural; one:{{n4:plural; one:{{n5:plural; one:{{n6:plural; one:{{n7:plural; one:{{n8:plural; one:{{n9:plural; one:x}}}}}}}}}}}}}}}}}}",
+    "registered": [],
+    "selectors": [
+      {"param":"n1","kind":"plural","branches":["one"],"when":[]},
+      {"param":"n2","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"}]},
+      {"param":"n3","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"}]},
+      {"param":"n4","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"},{"param":"n3","branch":"one"}]},
+      {"param":"n5","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"},{"param":"n3","branch":"one"},{"param":"n4","branch":"one"}]},
+      {"param":"n6","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"},{"param":"n3","branch":"one"},{"param":"n4","branch":"one"},{"param":"n5","branch":"one"}]},
+      {"param":"n7","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"},{"param":"n3","branch":"one"},{"param":"n4","branch":"one"},{"param":"n5","branch":"one"},{"param":"n6","branch":"one"}]},
+      {"param":"n8","kind":"plural","branches":["one"],"when":[{"param":"n1","branch":"one"},{"param":"n2","branch":"one"},{"param":"n3","branch":"one"},{"param":"n4","branch":"one"},{"param":"n5","branch":"one"},{"param":"n6","branch":"one"},{"param":"n7","branch":"one"}]}
+    ]
+  },
+  {
+    "name": "every kind of placeholder counts to the limit, inline defaults included",
+    "message": "{{v; default:{{v; default:{{v; default:{{v; default:{{v; default:{{v; default:{{v; default:{{s1:plural; one:a;}}}}}}}}}}}}}}}} {{v; default:{{v; default:{{v; default:{{v; default:{{v; default:{{v; default:{{v; default:{{v; default:{{s2:plural; one:a;}}}}}}}}}}}}}}}}}} {{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{s3:plural; one:a;}}}}}}}}}}}}}}}} {{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{v:gt; 1:{{s4:plural; one:a;}}}}}}}}}}}}}}}}}}",
+    "registered": [],
+    "selectors": [
+      {"param":"s1","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s3","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "a name the host registered is not reported, and all its options are read",
+    "message": "{{n:plural; One:{{t; c:1;}}; one:{{u; c:1;}}; one:{{w; c:1;}};}} {{n:ordinal; one:a;}}",
+    "registered": ["plural"],
+    "selectors": [
+      {"param":"t","kind":"select","branches":["c"],"when":[]},
+      {"param":"u","kind":"select","branches":["c"],"when":[]},
+      {"param":"w","kind":"select","branches":["c"],"when":[]},
+      {"param":"n","kind":"ordinal","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "a host modifier of a new name has all its options read",
+    "message": "{{v:pick; a:{{s1:plural; one:a;}}; A:{{s2:plural; one:a;}}; a:{{s3:plural; one:a;}}; default:{{s4:plural; one:a;}};}}",
+    "registered": ["pick"],
+    "selectors": [
+      {"param":"s1","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s2","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s3","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s4","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "a host modifier under a formatting name has its options read",
+    "message": "{{v:number; a:{{s:plural; one:a;}};}}",
+    "registered": ["number"],
+    "selectors": [
+      {"param":"s","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "a host eq answers named and implied",
+    "message": "{{g; a:{{s1:plural; one:a;}}; A:{{s2:plural; one:a;}};}} {{g:eq; a:{{s3:plural; one:a;}};}} {{g}}",
+    "registered": ["eq"],
+    "selectors": [
+      {"param":"s1","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s2","kind":"plural","branches":["one"],"when":[]},
+      {"param":"s3","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "a host modifier leaves the other names the format's",
+    "message": "{{g; a:x;}} {{n:plural; one:x;}} {{n:ordinal; one:x;}}",
+    "registered": ["ne","ordinal"],
+    "selectors": [
+      {"param":"g","kind":"select","branches":["a"],"when":[]},
+      {"param":"n","kind":"plural","branches":["one"],"when":[]}
+    ]
+  },
+  {
+    "name": "a host modifier named over no key reads nothing",
+    "message": "{{:pick; a:{{s:plural; one:a;}}; default:{{t; c:1;}};}}",
+    "registered": ["pick"],
+    "selectors": [
+      {"param":"t","kind":"select","branches":["c"],"when":[]}
+    ]
+  },
+  {
+    "name": "what encloses a host modifier encloses what its options hold",
+    "message": "{{a; x:{{v:pick; k:{{s:plural; one:a;}};}};}}",
+    "registered": ["pick"],
+    "selectors": [
+      {"param":"a","kind":"select","branches":["x"],"when":[]},
+      {"param":"s","kind":"plural","branches":["one"],"when":[{"param":"a","branch":"x"}]}
+    ]
+  }
+]

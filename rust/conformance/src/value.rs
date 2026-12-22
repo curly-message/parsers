@@ -108,6 +108,12 @@ pub fn nodes(count: f64) -> Value {
     tree
 }
 
+/// The value a JSON text holds, with no tag read: cases a suite keeps beside
+/// the set.
+pub fn parse(text: &str) -> Result<Value, serde_json::Error> {
+    serde_json::from_str(text).map(|json| plain(&json))
+}
+
 /// The value a fixture's JSON stands for, with no tag read: what an
 /// expectation holds, compared as written.
 pub fn plain(json: &Json) -> Value {

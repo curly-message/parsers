@@ -422,6 +422,18 @@ const ROWS: &[Row] = &[
         }),
     },
     Row {
+        name: "allocations: the selections of five catalogue messages",
+        measure: Measure::Count(|| {
+            let parser = Parser::new();
+
+            allocations(|| {
+                for message in MESSAGES {
+                    black_box(parser.selectors(message));
+                }
+            })
+        }),
+    },
+    Row {
         name: "allocations: resolving a message with no placeholder",
         measure: Measure::Count(|| {
             let parser = Parser::new();
@@ -951,6 +963,21 @@ const ROWS: &[Row] = &[
                     "{{v:own; o:{{v:own; o:{{v}}}}}}".repeat(250),
                     Object::new().with("v", "a"),
                 )
+            },
+        },
+    },
+    Row {
+        name: "selectors: five catalogue messages",
+        measure: Measure::Time {
+            batch: 1_000,
+            setup: || {
+                let parser = Parser::new();
+
+                Box::new(move || {
+                    for message in MESSAGES {
+                        black_box(parser.selectors(message));
+                    }
+                })
             },
         },
     },

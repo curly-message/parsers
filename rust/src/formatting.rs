@@ -206,6 +206,12 @@ impl Formatting {
         matches!(self, Self::Plural | Self::Ordinal)
     }
 
+    /// Whether a selection selects for this number: an ordinal of a fraction
+    /// names no position.
+    pub(crate) fn selects_for(self, number: f64) -> bool {
+        self != Self::Ordinal || number.fract() == 0.0
+    }
+
     /// The input a value is, tested before any property is read, or what the
     /// placeholder settles without one. The options' keys are read from
     /// `text`, the message.
@@ -217,8 +223,7 @@ impl Formatting {
         .ok_or(Asked::Failed)?;
 
         if self.is_selection() {
-            // An ordinal of a fraction names no position.
-            if self == Self::Ordinal && input.fract() != 0.0 {
+            if !self.selects_for(input) {
                 return Err(Asked::Failed);
             }
 
