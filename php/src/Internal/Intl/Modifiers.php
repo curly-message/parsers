@@ -23,6 +23,9 @@ final class Modifiers
 {
     public const NAMES = ['number', 'date', 'ago', 'currency', 'plural', 'ordinal'];
 
+    /** The categories a locale's plural rules put a number in. */
+    public const CATEGORIES = ['zero', 'one', 'two', 'few', 'many', 'other'];
+
     private const FRACTION_DIGITS = ['maximumFractionDigits', 'minimumFractionDigits'];
 
     /**
@@ -232,6 +235,19 @@ final class Modifiers
     }
 
     /**
+     * A text as a number `plural` or `ordinal` selects by, or null where it
+     * is none. An ordinal of a fraction names no position.
+     *
+     * @param 'cardinal'|'ordinal' $type
+     */
+    public static function categorized(string $text, string $type): ?float
+    {
+        $number = Comparisons::number($text);
+
+        return $number === null || !is_finite($number) || ($type === 'ordinal' && floor($number) !== $number) ? null : $number;
+    }
+
+    /**
      * A selection by the category the locale's rules put the number in. A
      * key that is a number selects the value it equals before any category
      * is asked for, so the facility is asked only where none does.
@@ -241,12 +257,7 @@ final class Modifiers
      */
     private static function byCategory(ModifierInput $input, string $locale, ?\Closure $observe, Numbers $numbers, string $type): string
     {
-        $number = self::formattable($input->value);
-
-        // An ordinal of a fraction names no position.
-        if ($type === 'ordinal' && floor($number) !== $number) {
-            throw new \ValueError('An ordinal is a whole number');
-        }
+        $number = self::categorized($input->value, $type) ?? throw new \ValueError('The value is not a number to categorize');
 
         foreach ($input->options as $option) {
             $key = Comparisons::number($option->key);

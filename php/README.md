@@ -592,7 +592,8 @@ as it did.
 A record changes nothing a message resolves to or reports. It serves a
 message a process resolves again: a long-running worker, or the rows of one
 request. Under PHP-FPM or mod_php the records last one request, as every
-static property does. `Cst::parse` reads each message afresh.
+static property does. `Cst::parse` and `Parser::selectors` read each message
+afresh.
 
 ### Memory
 
@@ -724,6 +725,54 @@ frees nested arrays by recursing into them, so the arrays of a tree nested
 tens of thousands of levels deep can take the process down when they are
 dropped; the `Node`s themselves are released one level at a time, and a tree
 that deep is walked through them.
+
+## The selections a message makes
+
+`Parser::selectors` answers which parameters a message branches on and how, for
+a tool that checks a catalogue, counts the variants of a message or shows a
+translator the forms it has. It is of no use at render time.
+
+```php
+use CurlyMessage\Parser;
+
+$selectors = (new Parser())->selectors('{{gender; male:{{n:plural; one:his file; other:his files}}; default:files}}');
+
+$selectors[0]->param;    // 'gender'
+$selectors[0]->kind;     // SelectorKind::Select
+$selectors[0]->branches; // ['male']
+$selectors[0]->when;     // []
+
+$selectors[1]->param;    // 'n'
+$selectors[1]->kind;     // SelectorKind::Plural
+$selectors[1]->branches; // ['one', 'other']
+$selectors[1]->when;     // [SelectorBranch(param: 'gender', branch: 'male')]
+```
+
+It answers a list of `CurlyMessage\Selector`, one for each selection, in the
+order the message writes them, an enclosing one before those it holds:
+
+- `param` is the payload key the placeholder selects by, unescaped.
+- `kind` is `SelectorKind::Plural`, `SelectorKind::Ordinal`, or
+  `SelectorKind::Select` for `eq`, named or implied by options with no modifier.
+- `branches` holds every option key the placeholder writes, unescaped, in the
+  order written and each once, always as strings. A key that can never select
+  is listed too, such as `One` in a plural selection. `default` is no branch,
+  and a selection that writes no option lists none.
+- `when` holds the selections it stands under, the outermost first, each a
+  `CurlyMessage\SelectorBranch` with the `param` and the `branch` it stands in.
+  What an inline `default`, an option of `ne` or of an inequality, or one of a
+  host's modifier holds carries no entry for it.
+
+A selection is left out only where no payload and no locale can have the
+parser perform it: one that names no key, one nested deeper than
+`Parser::MAX_NESTING`, and one inside an option nothing reads, such as the
+second of two options under one key. `ne`, `lt`, `lte`, `gt` and `gte` are not
+reported, since their keys are exclusions and thresholds. Neither is a
+selection whose name the parser's `customModifiers` register, which is that
+modifier's. The selections inside the options of either are reported.
+
+It answers the same with ext-intl and without, reports nothing to `onReport`,
+calls no modifier, and never throws, whatever bytes the message holds.
 
 ## Conformance
 

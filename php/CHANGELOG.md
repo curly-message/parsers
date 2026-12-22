@@ -1,5 +1,16 @@
 # Changelog
 
+### 1.2.0 (Unreleased)
+
+* **`Parser::selectors` answers the selections a message makes**: for each
+  `plural`, `ordinal` and `eq`, named or implied, the parameter it selects by,
+  its kind, the keys of its options, and the branches of other selections it
+  stands under, as a list of `CurlyMessage\Selector`, with
+  `CurlyMessage\SelectorKind` and `CurlyMessage\SelectorBranch`. Left
+  out is a selection in a place the parser never reads, and one the host's
+  own modifier answers. It needs no ext-intl, and what a message
+  resolves to is unchanged.
+
 ## 1.1.0
 
 * **What the process keeps of the messages it resolves often holds the

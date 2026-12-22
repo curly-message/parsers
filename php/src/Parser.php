@@ -11,6 +11,8 @@ use CurlyMessage\Internal\Intl\Available;
 use CurlyMessage\Internal\Layers;
 use CurlyMessage\Internal\Requests;
 use CurlyMessage\Internal\Resolution;
+use CurlyMessage\Internal\Scanner;
+use CurlyMessage\Internal\Selections;
 use CurlyMessage\Internal\Text;
 
 /**
@@ -191,5 +193,26 @@ final class Parser
 
             Guard::leave();
         }
+    }
+
+    /**
+     * The selections a message makes, in the order it writes them, an
+     * enclosing one before those it holds: what a tool needs to know which
+     * branches a message has, and of no use at render time.
+     *
+     * A selection is left out only where no payload and no locale can have
+     * the parser perform it: one that names no key, one nested deeper than
+     * `MAX_NESTING`, and one inside an option nothing reads. `ne` and the
+     * inequalities are not reported, since their keys are exclusions and
+     * thresholds, and neither is a selection whose name the host registered
+     * its own modifier under. What it answers is the same whether or not the host satisfies
+     * the Intl level. It reports nothing, runs no host code and never throws,
+     * whatever bytes the message holds.
+     *
+     * @return list<Selector>
+     */
+    public function selectors(string $message): array
+    {
+        return Selections::of($message, Layers::entries($this->customModifiers), new Scanner($message));
     }
 }
