@@ -279,9 +279,9 @@ export module Parser {
    * registry however many of its entries refuse; one among the defaults is
    * absent too, and reported by each placeholder that reads its name. An
    * `onReport` that refuses leaves the parser reporting nowhere.
-   * `createExtractor` takes the same options and reads the modifiers
-   * `customModifiers` registers once, when it is created, as the parser
-   * does.
+   * `createExtractor` and `createSelectorExtractor` take the same options and
+   * read the modifiers `customModifiers` registers once, when they are
+   * created, as the parser does.
    */
   export type Options<Key extends string = Modifier.Key, Props = Modifier.DefaultProps> = {
     /**
@@ -515,6 +515,59 @@ export module Parser {
    * nothing — extraction formats nothing and reports nothing.
    */
   export type ExtractorFactory = <Props = {}, Key extends string = Modifier.Key>(options?: Parser.Options<Key, Props>) => Extractor;
+
+  /**
+   * What a selection compares by: a plural category or a number (`'plural'`,
+   * `'ordinal'`), or the text of the value, which is `eq`, named or implied by
+   * options with no modifier (`'select'`).
+   */
+  export type SelectorKind = 'plural' | 'ordinal' | 'select';
+
+  /** One selection a message makes, where it makes it. */
+  export type Selector = {
+    /** The payload key the placeholder selects by, already unescaped. */
+    param: string;
+    kind: SelectorKind;
+    /**
+     * Every option key the placeholder writes, already unescaped, in the order
+     * it writes them and each once. One that can never select is listed too,
+     * such as `One` in a plural selection, so that a tool can point at it.
+     * `default` is a link of the fallback chain and no branch, and a selection
+     * that writes no option lists none.
+     */
+    branches: readonly string[];
+    /**
+     * The selections this one stands under, the outermost first, each with the
+     * branch it stands in as that selection's `branches` lists it. Absent
+     * where it stands under none. It names only selections an extractor
+     * reports: what an inline `default`, an option of an inequality or one of
+     * a host's modifier holds carries no entry for it.
+     */
+    when?: readonly { param: string, branch: string }[];
+  };
+
+  /**
+   * The selections a message makes, in the order it writes them, an enclosing
+   * one before those it holds. Like `Extractor`, it is of no use at render
+   * time, and a bundle that never reaches it drops it.
+   *
+   * A selection is left out only where no payload and no locale can make the
+   * parser perform it: one that names no key, one nested deeper than the
+   * parser resolves, and one inside an option nothing reads. `ne` and the
+   * inequalities are not reported, since their keys are exclusions and
+   * thresholds. A message that is not text makes none.
+   */
+  export type SelectorExtractor = ((message: Value) => readonly Selector[]) & {
+    /** Every kind the format has, whatever the options register. */
+    kinds: readonly SelectorKind[];
+  };
+
+  /**
+   * Builds a `SelectorExtractor` from the same options `createParser` takes: a
+   * selection whose name a host registered its own modifier under is that
+   * modifier's, and is not reported. No other option reaches anything.
+   */
+  export type SelectorExtractorFactory = <Props = {}, Key extends string = Modifier.Key>(options?: Parser.Options<Key, Props>) => SelectorExtractor;
 }
 
 /**

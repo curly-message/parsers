@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { cst, createExtractor, createParser } from '../dist/index.js';
+import { cst, createExtractor, createParser, createSelectorExtractor } from '../dist/index.js';
 
 // The checker of the package the command runs in, so both sides of a
 // comparison count with one TypeScript.
@@ -38,6 +38,7 @@ const { resolve: resolveDefaults } = createParser({ modifierDefaults: DEFAULTS }
 // Defaults for a number and a date, as a host that creates its parser does.
 const CREATED = { modifierDefaults: { number: DEFAULTS.number, date: DEFAULTS.date } };
 const extract = createExtractor();
+const select = createSelectorExtractor();
 
 // A host's plural, registered under the format's name: the package does not
 // export its own, so this one selects as it does, by a key equal to the value
@@ -349,5 +350,13 @@ export default [
     const message = nested(250);
 
     return () => extract(message);
+  } },
+  { name: 'createSelectorExtractor: five catalogue messages', kind: 'time', run: () => () => {
+    for (const message of MESSAGES) select(message);
+  } },
+  { name: 'createSelectorExtractor: a plural of 5 000 options, each holding a selection', kind: 'time', run: () => {
+    const message = `{{n:plural; ${Array.from({ length: 5000 }, (_, key) => `${key}:{{g; a:x}};`).join(' ')}}}`;
+
+    return () => select(message);
   } },
 ];

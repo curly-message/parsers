@@ -1003,6 +1003,9 @@ export const getDateInput = (value: any) => {
   return Number.isNaN(parsed) ? undefined : parsed;
 };
 
+/** How many placeholders deep a message resolves, the outermost one counted. */
+export const MAX_NESTING = 8;
+
 // In UTF-16 code units, which a string's `length` counts: the longest string
 // a 32-bit V8 holds, so that Node, Deno and Bun answer alike on every machine.
 export const MAX_TEXT_LENGTH = 268435440;

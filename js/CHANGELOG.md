@@ -1,5 +1,18 @@
 # Changelog
 
+### 4.2.0 (Unreleased)
+
+* **`createSelectorExtractor` lists the selections a message makes**, for a
+  build-time tool that holds a catalogue to the categories a locale needs or
+  to the values a program passes. Each `plural`, `ordinal` and `eq`, named
+  or implied, is a `Parser.Selector`: the parameter it selects by, its kind,
+  the option keys it writes and the branches of other selections it stands
+  in. A selection in a place resolution never reads, past the nesting limit
+  or in an option nothing reads, is left out, and so is one whose name
+  `customModifiers` registers. It calls no modifier and needs no locale. What
+  a message resolves to, and every report, stay as they were, and a bundle
+  that does not import it does not carry it.
+
 ## 4.1.0
 
 * **A parser has room for a whole catalogue, and bounds what it keeps by
