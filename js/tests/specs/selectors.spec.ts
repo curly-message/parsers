@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createParser, createSelectorExtractor, Modifier, Parser } from '@curly-message/parser';
 import { calls, READS } from '../calls';
 import cases from '../data/selectors.json';
@@ -226,5 +226,50 @@ describe('what reading the selections costs', () => {
     const cost = (size: number) => calls(READS, () => params(build(size)));
 
     expect(cost(4000)).toBeLessThan(2.2 * cost(2000));
+  });
+
+  it.each([1, 10, 11, 100])('reads the first of the options that select for the same, %i written twice', (length) => {
+    const keys = Array.from({ length }, (_, at) => `${(at * 7) % length}`);
+    const twice = [...keys.map((key) => `${key}:{{a${key}}};`), 'odd:{{b}};', ...keys.map((key) => `${key}.0:{{b; x:y;}};`), ...keys.map((key) => `${key}:{{b; x:y;}};`)];
+
+    expect(createSelectorExtractor()(`{{n:plural; ${twice.join(' ')}}}`)).toEqual([
+      { param: 'n', kind: 'plural', branches: [...keys, 'odd', ...keys.map((key) => `${key}.0`)] },
+    ]);
+  });
+
+  // An engine may hash a number or a text by a function anyone can compute, so
+  // keys a message writes could all fall into one bucket, each searched
+  // through all before it.
+  it('looks no option up in a hash table', () => {
+    const lookups = [
+      vi.spyOn(Set.prototype, 'add'),
+      vi.spyOn(Set.prototype, 'has'),
+      vi.spyOn(Map.prototype, 'get'),
+      vi.spyOn(Map.prototype, 'has'),
+      vi.spyOn(Map.prototype, 'set'),
+    ];
+
+    try {
+      expect(params('{{n:plural; 1234567:a; 1234567.0:b;}}{{n:ordinal; 1234567:a;}}{{n; 1234567:a;}}')).toHaveLength(3);
+      expect(params(`{{n:plural; ${Array.from({ length: 100 }, (_, at) => `1234567${at}:a; 1234567${at}.0:b;`).join(' ')}}}`)).toHaveLength(1);
+
+      const looked = lookups.flatMap(({ mock }) => mock.calls.map(([value]) => String(value)));
+
+      expect(looked.filter((value) => value.includes('1234567'))).toEqual([]);
+    } finally {
+      for (const lookup of lookups) lookup.mockRestore();
+    }
+  });
+
+  it('asks a Set and a Map for the name of a modifier', () => {
+    const lookups = [vi.spyOn(Set.prototype, 'has'), vi.spyOn(Map.prototype, 'get')];
+
+    try {
+      createSelectorExtractor({ customModifiers: { host: () => '' } })('{{n:unknown; a:b;}}');
+
+      for (const { mock } of lookups) expect(mock.calls.filter(([value]) => value === 'unknown')).toHaveLength(1);
+    } finally {
+      for (const lookup of lookups) lookup.mockRestore();
+    }
   });
 });
