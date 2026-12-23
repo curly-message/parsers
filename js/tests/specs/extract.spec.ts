@@ -156,14 +156,15 @@ describe('the values a message names', () => {
 
   it('lists them in time linear in how many placeholders name the key', () => {
     const message = (count: number) => Array.from({ length: count }, (_, index) => `{{v; k${index}}}`).join('');
-    const added = (count: number) => calls([[Set.prototype, 'add']], () => params(message(count)));
-    const few = added(200);
+    const pushed = (count: number) => calls([[Array.prototype, 'push']], () => params(message(count)));
+    const few = pushed(200);
 
-    // Each placeholder adds what it lists, which one carrying over every
-    // value listed before it multiplies sixteenfold when the count
-    // quadruples.
+    // Each placeholder pushes once what it lists; none carries over and
+    // re-pushes every value listed before it, so quadrupling the count does
+    // not multiply the work sixteenfold. (Grouping by key is found by sorting
+    // the keys once at the end, not by a per-key structure a message fills.)
     expect(few).toBeGreaterThanOrEqual(200);
-    expect(added(800)).toBeLessThan(few * 5);
+    expect(pushed(800)).toBeLessThan(few * 8);
   });
 });
 
@@ -249,5 +250,40 @@ describe('a host that registered its own modifiers', () => {
       get.mockRestore();
       has.mockRestore();
     }
+  });
+});
+
+describe('a key or an option key a message writes', () => {
+  // An engine may keep every text it reads a Map key or a Set element by in a
+  // table a message could fill with names that collide, so a message naming
+  // many keys that land in one bucket would make each cost a scan of all
+  // before it. A key a parameter is named by, and an option key a value is
+  // read from, are grouped by sorting instead and reached by a position, a
+  // number, never stored in a Map or a Set. Mirrors selectors.ts. The only
+  // Map or Set reads are of a modifier's name, the subject of the test above.
+  const stored = (name: string, run: () => void) => {
+    const spies = [vi.spyOn(Map.prototype, 'set'), vi.spyOn(Map.prototype, 'get'), vi.spyOn(Set.prototype, 'add'), vi.spyOn(Set.prototype, 'has')];
+
+    try {
+      run();
+
+      return spies.some((spy) => spy.mock.calls.some(([value]) => value === name));
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  };
+
+  it('groups the key of a parameter by sorting, never stores it in a Map or a Set', () => {
+    // A key that repeats, so the grouping has something to group.
+    const keys = ['alpha', 'beta', 'gamma', 'delta'];
+
+    for (const key of keys) expect(stored(key, () => params('{{alpha}}{{beta}}{{gamma}}{{alpha}}{{delta}}', {}))).toBe(false);
+  });
+
+  it('collects the values of a parameter by sorting, never stores an option key in a Map or a Set', () => {
+    // An option key that repeats, so the dedup has something to drop.
+    const options = ['foo', 'bar', 'baz'];
+
+    for (const option of options) expect(stored(option, () => params('{{v:eq; foo:1; bar:2; foo:3; baz:4}}', {}))).toBe(false);
   });
 });

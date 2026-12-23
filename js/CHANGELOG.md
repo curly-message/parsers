@@ -12,6 +12,17 @@
   `createSelectorExtractor` already did. What a message resolves to, extracts
   to and reports is unchanged.
 
+* **`createExtractor` no longer costs the square of how many parameters a
+  message names, or how many values it reads for one, on such a host.** It
+  grouped the placeholders by a `Map` keyed by each parameter's key, and
+  gathered a parameter's values in a `Set`, so a message naming many keys, or
+  one parameter many colliding values, met the same interning cost through a
+  `Map` or `Set` the message filled rather than a property read. The
+  placeholders are now gathered as the message is read and grouped afterwards
+  by comparison, never by a `Map` or `Set` that holds a string the message
+  supplies, as `createSelectorExtractor` does. What `createExtractor` returns,
+  parameters and their values alike, is unchanged, in the same order.
+
 ## 4.2.0
 
 * **`createSelectorExtractor` lists the selections a message makes**, for a
