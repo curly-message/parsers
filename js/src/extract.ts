@@ -44,9 +44,11 @@ const NARROWED_KINDS = new Map(Object.entries(NARROWED));
 
 // What one placeholder says about the key it names: the kinds it narrows the
 // value to, the values it reads as the parameter's own, and whether it holds
-// an inline default. The placeholders are gathered as the message is read and
-// grouped by key afterwards, so nothing a message supplies is ever stored as
-// a Map key or a Set element while the message is read (below).
+// an inline default. Placeholders are grouped by key as the message is read,
+// each key held to the few before it pair by pair; only once the distinct keys
+// pass `FEW` are the drafts so far and every placeholder after them gathered as
+// `Said` and grouped by sorting (below), so nothing a message supplies is ever
+// stored as a Map key or a Set element.
 type Said = { key: string, kinds: readonly Parser.ParamKind[], values: readonly string[], optional: boolean };
 
 // The kinds the format narrows a value to are a fixed set, so a Set of them is
@@ -105,6 +107,35 @@ const sortedFirst = (ids: readonly string[]): number[] => {
   return first;
 };
 
+// Group the placeholders gathered once the distinct keys passed `FEW` into one
+// draft per key, in the order the keys were first named: the first placeholder
+// to name a key is found by sorting, never by a Map a message could fill, and
+// reaches its draft by that position, a number, not by the key itself.
+const group = (said: readonly Said[]): Draft[] => {
+  const first = firstOf(said.map(({ key }) => key));
+  const drafts: (Draft | undefined)[] = new Array(said.length);
+  const order: Draft[] = [];
+
+  for (let at = 0; at < said.length; at += 1) {
+    const lead = first[at];
+    let draft = drafts[lead];
+
+    if (!draft) {
+      draft = { key: said[at].key, kinds: new Set(), values: [], optional: false };
+      drafts[lead] = draft;
+      order.push(draft);
+    }
+
+    for (const each of said[at].kinds) draft.kinds.add(each);
+
+    for (const each of said[at].values) draft.values.push(each);
+
+    draft.optional ||= said[at].optional;
+  }
+
+  return order;
+};
+
 export const createExtractor: Parser.ExtractorFactory = (options) => {
   // A name a host registered its own modifier under no longer answers with
   // this format's, so what a message naming it says about its value is no
@@ -140,8 +171,6 @@ export const createExtractor: Parser.ExtractorFactory = (options) => {
   };
 
   return (message) => {
-    const said: Said[] = [];
-
     if (typeof message !== 'string') return [];
 
     const scan = scanner(message);
@@ -155,6 +184,16 @@ export const createExtractor: Parser.ExtractorFactory = (options) => {
     // host's call stack down with it.
     const spans: [number, number][] = [[0, message.length]];
 
+    // A key several placeholders name says what all of them say together, each
+    // in the order it was first said. While the distinct keys are few, each
+    // placeholder is grouped into its draft as it is read, its key held to the
+    // drafts so far one by one — never looked up in a Map a message could fill.
+    // Only once the distinct keys pass `FEW` are the drafts turned back into
+    // `Said`, every placeholder after them gathered, and the whole grouped by
+    // sorting (`group`), which tells equality without hashing a name either.
+    const order: Draft[] = [];
+    let said: Said[] | undefined;
+
     for (let span = spans.pop(); span; span = spans.pop()) {
       const [from, to] = span;
       const match = scan.next(from, to);
@@ -166,7 +205,33 @@ export const createExtractor: Parser.ExtractorFactory = (options) => {
 
       // A placeholder naming no key reads no payload entry, so it names no
       // parameter itself — what it writes in its options it still names.
-      if (key !== undefined) said.push({ key, kinds: narrowed(modifier), values: named(modifier, options), optional: inlineDefault !== undefined });
+      if (key !== undefined) {
+        if (said) {
+          said.push({ key, kinds: narrowed(modifier), values: named(modifier, options), optional: inlineDefault !== undefined });
+        } else {
+          let draft: Draft | undefined;
+
+          for (let at = 0; at < order.length; at += 1) if (order[at].key === key) { draft = order[at]; break; }
+
+          if (!draft && order.length >= FEW) {
+            // The distinct keys have passed `FEW`: keep every draft so far and
+            // gather the rest, to be grouped by sorting once the read is done.
+            said = order.map((made) => ({ key: made.key, kinds: [...made.kinds], values: made.values, optional: made.optional }));
+            said.push({ key, kinds: narrowed(modifier), values: named(modifier, options), optional: inlineDefault !== undefined });
+          } else {
+            if (!draft) {
+              draft = { key, kinds: new Set(), values: [], optional: false };
+              order.push(draft);
+            }
+
+            for (const each of narrowed(modifier)) draft.kinds.add(each);
+
+            for (const each of named(modifier, options)) draft.values.push(each);
+
+            draft.optional ||= inlineDefault !== undefined;
+          }
+        }
+      }
 
       // The spans the placeholder holds message text in, read in the order
       // the message writes them and before the rest of the span: an option
@@ -179,35 +244,7 @@ export const createExtractor: Parser.ExtractorFactory = (options) => {
       for (let index = held.length - 1; index >= 0; index -= 1) spans.push(held[index]);
     }
 
-    // A key several placeholders name says what all of them say together, each
-    // in the order it was first said. The placeholders are grouped into one
-    // draft per key by the position of the first that named it — found by
-    // sorting, never by a Map a message could fill — and the draft is reached
-    // by that position, a number, not by the key itself. The drafts keep the
-    // order their keys were first named, and a key's values the order they were
-    // first read.
-    const first = firstOf(said.map(({ key }) => key));
-    const drafts: (Draft | undefined)[] = new Array(said.length);
-    const order: Draft[] = [];
-
-    for (let at = 0; at < said.length; at += 1) {
-      const lead = first[at];
-      let draft = drafts[lead];
-
-      if (!draft) {
-        draft = { key: said[at].key, kinds: new Set(), values: [], optional: false };
-        drafts[lead] = draft;
-        order.push(draft);
-      }
-
-      for (const each of said[at].kinds) draft.kinds.add(each);
-
-      for (const each of said[at].values) draft.values.push(each);
-
-      draft.optional ||= said[at].optional;
-    }
-
-    return order.map((draft) => {
+    return (said ? group(said) : order).map((draft) => {
       const seen = firstOf(draft.values);
       const values = draft.values.filter((_, at) => seen[at] === at);
 
