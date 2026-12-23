@@ -1,6 +1,6 @@
 # Changelog
 
-### 4.2.0 (Unreleased)
+## 4.2.0
 
 * **`createSelectorExtractor` lists the selections a message makes**, for a
   build-time tool that holds a catalogue to the categories a locale needs or
