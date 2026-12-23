@@ -822,10 +822,9 @@ data and is never read as syntax. A placeholder the message writes inside
 another is named beside the one holding it, in the order the message writes
 them.
 
-V8, the engine of Node and Deno, holds at most 2^24 (16 777 216) entries in a
-`Map` or a `Set`. A message naming more distinct parameters than that, or more
-distinct values of one parameter, makes the extractor throw a `RangeError`.
-Such a message is over 50 million characters long.
+The whole message is read, with no fixed limit on how many parameters it names
+or how many values it lists for one; only the host's own limits, on the length
+of a single string and on memory, bound it.
 
 ## Extracting selections
 
@@ -871,9 +870,9 @@ are not listed, and the selections in all their options are. No other option
 reaches anything, no modifier is called, and a message that is not text makes
 no selections. `extract.kinds` lists every kind the format has.
 
-As with `createExtractor`, V8's limit of 2^24 entries in a `Set` holds here: a
-placeholder with more distinct option keys than that makes the extractor throw
-a `RangeError`.
+As with `createExtractor`, there is no fixed limit on how many option keys a
+placeholder names; only the host's own limits, on the length of a single
+string and on memory, bound it.
 
 ## Describing a message
 

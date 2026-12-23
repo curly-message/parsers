@@ -1248,8 +1248,9 @@ const configured = (parserOptions: Parser.Options<Modifier.Key, any> | undefined
   // not one that shadows the name it would replace. Filtered after the
   // lookup instead, a host's bad entry would take the built-in down with it.
   const registeredModifiers = customModifiers === undefined ? undefined : ownModifiers(customModifiers, new Once({ raised }));
-  // The table a message's name is looked up in is a Map, not the object, so
-  // the lookup hashes the name by the process's own seed (see `BUILT_IN`); the
+  // A name a message writes is looked up in a Map, not read as a property of
+  // the object (see `modifierFor`): an engine may keep every text it reads a
+  // property by, in a table a message could fill with names that collide. The
   // object is still what the defaults are read under, by the names the parser
   // fixed rather than by a message's.
   const registered = registeredModifiers && new Map(Object.entries(registeredModifiers));
