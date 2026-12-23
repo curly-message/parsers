@@ -34,13 +34,12 @@ const NARROWED: Record<Modifier.DefaultKeys, readonly Parser.ParamKind[]> = {
   ordinal: ['number'],
 };
 
-// A name a message writes is asked of this Map, never read as a property of
-// the table above: an engine may keep every text it reads a property by in a
-// table whose hash a message can compute, so that a message naming many names
-// that land in one bucket turns each lookup into a scan of all of them. A Map
-// hashes its string keys by a seed the process keeps to itself. The typed
-// object stays the source of truth, so a modifier this format gains still
-// stops compiling until it says what it reads. This mirrors `selectors.ts`.
+// A name a message writes is asked of this Map, which holds no name of a
+// message, never read as a property of the table above: an engine may keep
+// every text it reads a property by, in a table a message could fill with
+// names that collide. The typed object stays the source of truth, so a
+// modifier this format gains still stops compiling until it says what it
+// reads. This mirrors `selectors.ts`.
 const NARROWED_KINDS = new Map(Object.entries(NARROWED));
 
 // What the message has said about a key so far. A key several placeholders

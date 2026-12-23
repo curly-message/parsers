@@ -261,12 +261,10 @@ const shownDigitsOf = (layers: any[], onRaise: Raiser | undefined, start: object
 // They are a constant of the module, so the registry is read off them once.
 const builtInModifiers = ownModifiers(defaultModifiers);
 
-// A name a message writes is asked of this Map, never read as a property of a
-// registry: an engine may keep every text it reads a property by in a table
-// whose hash a message can compute, so that a message naming many names that
-// land in one bucket turns each lookup into a scan of all of them. A Map hashes
-// its string keys by a seed the process keeps to itself, which a message cannot
-// precompute. The host's table is a Map for the same reason (see `configure`).
+// A name a message writes is asked of this Map, which holds no name of a
+// message, never read as a property of a registry: an engine may keep every
+// text it reads a property by, in a table a message could fill with names that
+// collide. The host's table is a Map for the same reason (see `configured`).
 // This mirrors `selectors.ts`.
 const BUILT_IN = new Map(Object.entries(builtInModifiers));
 

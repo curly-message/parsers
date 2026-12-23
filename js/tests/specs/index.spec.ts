@@ -5427,23 +5427,29 @@ describe('a selection of the format', () => {
 });
 
 describe('the name of a modifier', () => {
-  // An engine may keep every text it reads as a property key in a table whose
-  // hash a message can compute, so a message naming many modifiers that fall
-  // in one bucket would make each name cost a scan of all before it. The name
-  // a message writes is asked of a Map instead, hashed by a seed the process
-  // keeps to itself. Mirrors selectors.ts. A parser with no modifierDefaults,
-  // so the defaults' own `slices.get` does not stand in for the lookup.
-  it('is asked of a Map, never read as a property', () => {
+  // An engine may keep every text it reads a property by in a table a message
+  // could fill with names that collide, so a message naming many modifiers
+  // that land in one bucket would make each name cost a scan of all before it.
+  // The name a message writes is asked of the registry (a Map that holds no
+  // name of a message) instead. Mirrors selectors.ts. An unknown name is used
+  // so the only lookup of it is `modifierFor`'s: a known name is compared to
+  // the registry again at the call site, which would pass even if `modifierFor`
+  // read it as a property. No modifierDefaults, so the defaults' own
+  // `slices.get` cannot stand in for the lookup either.
+  it('is asked of the registry, never read as a property', () => {
     const got = vi.spyOn(Map.prototype, 'get');
+    const asked = (name: string) => got.mock.calls.filter(([value]) => value === name).length;
 
     try {
-      createParser({}).resolve('{{v:number}}', { payload: { v: 5 }, locale: 'en' });
-      expect(got.mock.calls.filter(([value]) => value === 'number').length).toBeGreaterThanOrEqual(1);
+      // No host registry: the only lookup of the name is `BUILT_IN.get` in `modifierFor`.
+      createParser({}).resolve('{{v:nosuch}}', { payload: { v: 5 }, locale: 'en' });
+      expect(asked('nosuch')).toBe(1);
 
       got.mockClear();
 
-      createParser({ customModifiers: { host: () => 'x' } }).resolve('{{v:host}}', { payload: { v: 5 }, locale: 'en' });
-      expect(got.mock.calls.filter(([value]) => value === 'host').length).toBeGreaterThanOrEqual(1);
+      // A host registry: `modifierFor` asks it (a miss), then `BUILT_IN` — two lookups, no property read.
+      createParser({ customModifiers: { host: () => 'x' } }).resolve('{{v:nosuch}}', { payload: { v: 5 }, locale: 'en' });
+      expect(asked('nosuch')).toBe(2);
     } finally {
       got.mockRestore();
     }
