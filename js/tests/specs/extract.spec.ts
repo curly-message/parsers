@@ -225,20 +225,29 @@ describe('a host that registered its own modifiers', () => {
     expect(params('{{a:number}}', undefined)[0]?.kind).toBe('number');
   });
 
-  // An engine may keep every text it reads as a property key in a table whose
-  // hash a message can compute, so a message naming many modifiers that fall
-  // in one bucket would make each name cost a scan of all before it. The name
-  // is asked of a Set and a Map instead, each hashed by a seed the process
-  // keeps to itself. Mirrors selectors.ts.
-  it('asks a Set and a Map for the name of a modifier', () => {
-    const lookups = [vi.spyOn(Set.prototype, 'has'), vi.spyOn(Map.prototype, 'get')];
+  // An engine may keep every text it reads a property by in a table a message
+  // could fill with names that collide, so a message naming many modifiers
+  // that land in one bucket would make each name cost a scan of all before it.
+  // The name is asked of the registered Set and the NARROWED_KINDS Map
+  // instead, neither holding a name of a message. Mirrors selectors.ts. No
+  // host registry and a narrowed kind, so the counts are exact: `narrowed`
+  // asks the Set once and the Map once, `named` asks the Set once and the Map
+  // not at all. A revert of either read in either function moves a count.
+  it('asks the registry for the name of a modifier, never reads it as a property', () => {
+    const has = vi.spyOn(Set.prototype, 'has');
+    const get = vi.spyOn(Map.prototype, 'get');
+    const asked = (calls: unknown[][], name: string) => calls.filter(([value]) => value === name).length;
 
     try {
-      params('{{n:number; a:b;}}', { customModifiers: { host: () => '' } });
+      params('{{n:number}}', {});
 
-      for (const { mock } of lookups) expect(mock.calls.filter(([value]) => value === 'number').length).toBeGreaterThanOrEqual(1);
+      // `narrowed` and `named` each ask the Set whether a host took `number`.
+      expect(asked(has.mock.calls, 'number')).toBe(2);
+      // `narrowed` alone asks the Map what kind `number` narrows a value to.
+      expect(asked(get.mock.calls, 'number')).toBe(1);
     } finally {
-      for (const lookup of lookups) lookup.mockRestore();
+      get.mockRestore();
+      has.mockRestore();
     }
   });
 });
