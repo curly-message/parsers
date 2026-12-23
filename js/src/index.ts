@@ -261,6 +261,15 @@ const shownDigitsOf = (layers: any[], onRaise: Raiser | undefined, start: object
 // They are a constant of the module, so the registry is read off them once.
 const builtInModifiers = ownModifiers(defaultModifiers);
 
+// A name a message writes is asked of this Map, never read as a property of a
+// registry: an engine may keep every text it reads a property by in a table
+// whose hash a message can compute, so that a message naming many names that
+// land in one bucket turns each lookup into a scan of all of them. A Map hashes
+// its string keys by a seed the process keeps to itself, which a message cannot
+// precompute. The host's table is a Map for the same reason (see `configure`).
+// This mirrors `selectors.ts`.
+const BUILT_IN = new Map(Object.entries(builtInModifiers));
+
 // What a parser keeps of its defaults under one name, read once when it is
 // created: its own copy of the properties the entry there holds, read as a
 // placeholder of 3.x read them, and whether a read refused, which each
@@ -572,7 +581,7 @@ class Walk {
 
   locale: Locale | undefined = undefined;
 
-  registered: Record<string, Modifier.T<any, any>> | undefined = undefined;
+  registered: Map<string, Modifier.T<any, any>> | undefined = undefined;
 
   // The message the walk reads, set before it starts.
   message = NO_MESSAGE;
@@ -619,10 +628,11 @@ class Walk {
     if (message.keeper) message.keeper(message, by);
   }
 
-  // A name is looked up in the host's table and then in the built-in
-  // registry, which nothing writes to, rather than the two merged anew.
+  // A name a message writes is asked of the host's table and then of the
+  // built-in registry, each a Map read by `get` (see `BUILT_IN`), never read
+  // as a property, rather than the two merged anew.
   modifierFor(name: string): Modifier.T<any, any> | undefined {
-    return this.registered?.[name] ?? builtInModifiers[name];
+    return this.registered?.get(name) ?? BUILT_IN.get(name);
   }
 
   // Value text is what a placeholder takes from the payload, and every
@@ -784,7 +794,7 @@ class Walk {
         // What the parser kept is its own: a modifier a host registered may
         // write into what it is handed, so it is handed a copy, and one of the
         // format's, which writes nothing, the copy itself.
-        if (modifier !== builtInModifiers[modifierName]) modifierProps = mergeLayer(slice.own, undefined);
+        if (modifier !== BUILT_IN.get(modifierName)) modifierProps = mergeLayer(slice.own, undefined);
         else if (!slice.kept) {
           slice.kept = true;
           keep(slice.own);
@@ -824,7 +834,7 @@ class Walk {
       }
 
       // `OwnInput` mirrors the fields of the literal a host's modifier is handed.
-      const own = modifier === builtInModifiers[modifierName];
+      const own = modifier === BUILT_IN.get(modifierName);
       const options = own ? segments.map((segment) => new OwnOption(segment.key, segment.value, reading)) : reading.optionsOf();
       const input = own
         ? new OwnInput(valueText, options, modifierProps, this.locale, this.parserOptions, reading)
@@ -1214,7 +1224,7 @@ const compiledStructure = (compiled: Structure | undefined) => compiled;
 type Configured = {
   parserOptions: Parser.Options<Modifier.Key, any> | undefined;
   onReport: Parser.OnReport | undefined;
-  registered: Record<string, Modifier.T<any, any>> | undefined;
+  registered: Map<string, Modifier.T<any, any>> | undefined;
   defaults: Defaults | undefined;
   onSuspectValue: Parser.OnSuspectValue | undefined;
   recognizeWrappers: boolean;
@@ -1239,9 +1249,14 @@ const configured = (parserOptions: Parser.Options<Modifier.Key, any> | undefined
   // else: an entry that cannot be called is not one a message can name and
   // not one that shadows the name it would replace. Filtered after the
   // lookup instead, a host's bad entry would take the built-in down with it.
-  const registered = customModifiers === undefined ? undefined : ownModifiers(customModifiers, new Once({ raised }));
+  const registeredModifiers = customModifiers === undefined ? undefined : ownModifiers(customModifiers, new Once({ raised }));
+  // The table a message's name is looked up in is a Map, not the object, so
+  // the lookup hashes the name by the process's own seed (see `BUILT_IN`); the
+  // object is still what the defaults are read under, by the names the parser
+  // fixed rather than by a message's.
+  const registered = registeredModifiers && new Map(Object.entries(registeredModifiers));
 
-  return { parserOptions, onReport, registered, defaults: defaultsOf(modifierDefaults, registered), onSuspectValue, recognizeWrappers, refused };
+  return { parserOptions, onReport, registered, defaults: defaultsOf(modifierDefaults, registeredModifiers), onSuspectValue, recognizeWrappers, refused };
 };
 
 // One resolution, of a message or of a compiled one: what it reads of the

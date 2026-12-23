@@ -34,6 +34,15 @@ const NARROWED: Record<Modifier.DefaultKeys, readonly Parser.ParamKind[]> = {
   ordinal: ['number'],
 };
 
+// A name a message writes is asked of this Map, never read as a property of
+// the table above: an engine may keep every text it reads a property by in a
+// table whose hash a message can compute, so that a message naming many names
+// that land in one bucket turns each lookup into a scan of all of them. A Map
+// hashes its string keys by a seed the process keeps to itself. The typed
+// object stays the source of truth, so a modifier this format gains still
+// stops compiling until it says what it reads. This mirrors `selectors.ts`.
+const NARROWED_KINDS = new Map(Object.entries(NARROWED));
+
 // What the message has said about a key so far. A key several placeholders
 // name says what all of them say together, each in the order it was first
 // said: a placeholder adds what it says to the draft rather than copying
@@ -52,9 +61,9 @@ export const createExtractor: Parser.ExtractorFactory = (options) => {
   // this format's, so what a message naming it says about its value is no
   // longer something the table above knows. The registry is read the way
   // resolution reads it: an entry that is not a modifier registers none.
-  const registered = ownModifiers(ownValue(options, 'customModifiers'));
+  const registered = new Set(Object.keys(ownModifiers(ownValue(options, 'customModifiers'))));
 
-  const narrowed = (modifier: string): readonly Parser.ParamKind[] => (registered[modifier] ? undefined : ownValue(NARROWED, modifier)) ?? [];
+  const narrowed = (modifier: string): readonly Parser.ParamKind[] => (registered.has(modifier) ? undefined : NARROWED_KINDS.get(modifier)) ?? [];
 
   // Only `eq` and the plural selections select on the value itself, so only
   // their keys are values the parameter takes: `ne`'s keys are what the value
@@ -72,7 +81,7 @@ export const createExtractor: Parser.ExtractorFactory = (options) => {
   const named = (modifier: string, declared: readonly Segment[]) => {
     const name = modifier || 'eq';
 
-    if (registered[name]) return [];
+    if (registered.has(name)) return [];
 
     if (name === 'eq') return declared.map(({ key }) => key);
 
