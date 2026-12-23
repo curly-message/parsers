@@ -1,6 +1,6 @@
 # Changelog
 
-### 2.2.0 (Unreleased)
+## 2.2.0
 
 * **`create_selector_extractor` lists the selections a message makes**, for
   a build-time tool that holds a catalogue to the categories a locale needs
