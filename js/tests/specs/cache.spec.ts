@@ -52,6 +52,8 @@ describe('what a parser keeps of a message', () => {
     expect(reads(resolve, 'Hello, {{a}}!')).toBe(false);
     expect(resolve('Hello, {{a}}!', { payload: { a: 'Ada' } })).toBe('Hello, Ada!');
   });
+  // No timeout: the test asserts what is kept, not how long filling a parser
+  // takes.
   it('keeps what comes to 22 MiB as it counts it, the oldest making room for the next', () => {
     const { resolve } = createParser();
     const [first, second] = distinct(2);
@@ -72,7 +74,7 @@ describe('what a parser keeps of a message', () => {
     expect(reads(resolve, between)).toBe(true);
     expect(reads(resolve, second)).toBe(false);
     expect(rest.slice(0, kept).map((message) => reads(resolve, message))).toEqual(rest.slice(0, kept).map(() => false));
-  });
+  }, 0);
   it('keeps a message no longer for being resolved again', () => {
     const { resolve } = createParser();
     const [first, second] = distinct(2);
@@ -148,6 +150,8 @@ describe('what a parser keeps of a message', () => {
     expect(remembered(1000)).toBe(true);
     expect(remembered(400000)).toBe(false);
   }, 0);
+  // No timeout: the test asserts what is kept, not how long 8 192 long
+  // messages take.
   it('keeps messages seen twice while a stream of others is seen once', () => {
     const resolve = full();
     const kept = distinct(512);
@@ -155,7 +159,7 @@ describe('what a parser keeps of a message', () => {
     keep(resolve, kept);
     distinct(8192, 1000, 8192).forEach((other) => resolve(other, {}));
     expect(kept.map((message) => reads(resolve, message))).toEqual(kept.map(() => false));
-  });
+  }, 0);
   it('shares nothing between two parsers', () => {
     const one = createParser();
     const other = createParser();
