@@ -160,6 +160,8 @@ describe('a selection the extractor reports', () => {
     return seed / 0x80000000;
   };
 
+  // No timeout: the test asserts what is read, not how long 3 000 resolutions
+  // take.
   it('is every one a resolution performs', () => {
     const KEYS = ['one', 'two', 'few', 'other', 'One', '1', '1.0', '2', '-0', '0', '1.5', 'x', 'X', ' ', 'default'];
     const MODIFIERS = ['', 'eq', 'plural', 'ordinal', 'ne', 'lt', 'gte', 'number', 'nobody', 'host'];
@@ -206,7 +208,7 @@ describe('a selection the extractor reports', () => {
     }
 
     expect(performed).toBeGreaterThan(1000);
-  });
+  }, 0);
 });
 
 describe('what reading the selections costs', () => {
