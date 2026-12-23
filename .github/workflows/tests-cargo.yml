@@ -22,24 +22,25 @@ jobs:
   # and Windows run each toolchain both ways, the runner's own tests
   # included.
   # A pull request and a push leave macOS out, a run by hand or before a
-  # release does not, and tests-macos.yml runs macOS alone.
+  # release does not, on Intel, whose machines GitHub places sooner;
+  # tests-macos.yml runs macOS alone, on Apple silicon.
   Tests:
-    runs-on: ${{ matrix.os }}
-    # The repository's macOS jobs run one at a time, each waiting for the one
-    # before; any other job is a group of its own.
+    runs-on: ${{ matrix.os != 'macOS' && matrix.os || inputs.macos && 'macos-latest' || 'macos-15-intel' }}
+    # The repository's macOS jobs run one at a time on each architecture, each
+    # waiting for the one before; any other job is a group of its own.
     concurrency:
-      group: ${{ matrix.os == 'macOS-latest' && 'macOS' || format('{0}-{1}', github.run_id, strategy.job-index) }}
+      group: ${{ matrix.os == 'macOS' && (inputs.macos && 'macOS-ARM64' || 'macOS-X64') || format('{0}-{1}', github.run_id, strategy.job-index) }}
       queue: max
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         toolchain: ['1.88', stable]
-        os: ${{ fromJSON(inputs.macos && '["macOS-latest"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS-latest"]') }}
+        os: ${{ fromJSON(inputs.macos && '["macOS"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS"]') }}
         features: ['', intl]
         exclude:
-          - { os: macOS-latest, features: '' }
-          - { os: macOS-latest, toolchain: '1.88' }
+          - { os: macOS, features: '' }
+          - { os: macOS, toolchain: '1.88' }
     defaults:
       run:
         shell: bash

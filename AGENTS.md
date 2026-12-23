@@ -79,10 +79,18 @@ Official implementations of the
   anything is published, and by hand on any branch, from `tests-macos.yml`,
   which runs macOS alone for one package or all, or from a package's own
   workflow. Run them by hand for a change that may behave otherwise on macOS:
-  the stack, the memory a runtime holds, the file system, local time. The
-  repository's macOS jobs run one at a time (`concurrency` with
-  `queue: max`), a release's behind those already waiting. Windows stays on
-  every pull request: its jobs are placed, and find what Linux does not.
+  the stack, the memory a runtime holds, the file system, local time. Windows
+  stays on every pull request: its jobs are placed, and find what Linux does
+  not.
+- **A release is tested on an Intel macOS, `tests-macos.yml` runs on Apple
+  silicon.** GitHub places a job on `macos-15-intel` within minutes and often
+  finds no machine for one on `macos-latest`, which is Apple silicon, and a
+  job cannot ask for whichever is free. So a release, and a package's own
+  workflow run by hand, takes Intel; a change that may behave otherwise on
+  ARM is run by hand from `tests-macos.yml`. GitHub retires its Intel macOS
+  in 2027, and the release's jobs move to Apple silicon before that. The
+  repository's macOS jobs run one at a time on each architecture
+  (`concurrency` with `queue: max`), a release's behind those already waiting.
 - **macOS runs one job of each test matrix**, the whole suite on the newest
   version of its runtime or toolchain, with the variant that covers most of
   an axis Linux runs both ways (Python and PHP with Intl, Rust with `intl`);

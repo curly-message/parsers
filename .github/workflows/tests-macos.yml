@@ -3,7 +3,8 @@ name: macOS tests
 # The macOS jobs of one package or of all, by hand on any branch, for a change
 # that may behave otherwise there. GitHub places few macOS jobs at once and
 # cancels one it finds no runner for, so neither a pull request nor a push
-# runs them. A release runs them in its own tests.
+# runs them. A release runs them in its own tests, on Intel; these run on
+# Apple silicon.
 on:
   workflow_dispatch:
     inputs:

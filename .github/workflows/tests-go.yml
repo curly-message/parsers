@@ -37,13 +37,14 @@ env:
 # locale data is a directory of its own, added to each `module` list.
 jobs:
   # A pull request and a push leave macOS out, a run by hand or before a
-  # release does not, and tests-macos.yml runs macOS alone.
+  # release does not, on Intel, whose machines GitHub places sooner;
+  # tests-macos.yml runs macOS alone, on Apple silicon.
   Tests:
-    runs-on: ${{ matrix.os }}
-    # The repository's macOS jobs run one at a time, each waiting for the one
-    # before; any other job is a group of its own.
+    runs-on: ${{ matrix.os != 'macOS' && matrix.os || inputs.macos && 'macos-latest' || 'macos-15-intel' }}
+    # The repository's macOS jobs run one at a time on each architecture, each
+    # waiting for the one before; any other job is a group of its own.
     concurrency:
-      group: ${{ matrix.os == 'macOS-latest' && 'macOS' || format('{0}-{1}', github.run_id, strategy.job-index) }}
+      group: ${{ matrix.os == 'macOS' && (inputs.macos && 'macOS-ARM64' || 'macOS-X64') || format('{0}-{1}', github.run_id, strategy.job-index) }}
       queue: max
     strategy:
       matrix:
@@ -51,11 +52,11 @@ jobs:
         # of that release, and the latest release. GitHub places few macOS
         # jobs at once, so macOS runs the latest release alone.
         go-version: [go.mod, '1.26.x', stable]
-        os: ${{ fromJSON(inputs.macos && '["macOS-latest"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS-latest"]') }}
+        os: ${{ fromJSON(inputs.macos && '["macOS"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS"]') }}
         module: [go]
         exclude:
-          - { os: macOS-latest, go-version: go.mod }
-          - { os: macOS-latest, go-version: '1.26.x' }
+          - { os: macOS, go-version: go.mod }
+          - { os: macOS, go-version: '1.26.x' }
     defaults:
       run:
         shell: bash

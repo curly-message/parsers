@@ -560,7 +560,8 @@ recognizes no linked worktree.
 
 CI (`.github/workflows/tests-go.yml`) runs the suite on the oldest and the
 newest Go the module supports on Linux and Windows, on the newest on macOS
-(before a release, and by hand), again under the race
+(on Intel, before a release and by hand; `tests-macos.yml` runs it on Apple
+silicon), again under the race
 detector, on 386, a platform whose `int` is 32 bits, and on Linux with Go
 1.26 and `GOEXPERIMENT=jsonv2`, where `encoding/json` is built on
 `encoding/json/v2`. It also runs the formatting contract over every module
