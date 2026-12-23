@@ -42,17 +42,67 @@ const NARROWED: Record<Modifier.DefaultKeys, readonly Parser.ParamKind[]> = {
 // reads. This mirrors `selectors.ts`.
 const NARROWED_KINDS = new Map(Object.entries(NARROWED));
 
-// What the message has said about a key so far. A key several placeholders
-// name says what all of them say together, each in the order it was first
-// said: a placeholder adds what it says to the draft rather than copying
-// everything said before it, which would cost the square of how often the
-// message names the key.
-type Draft = { kinds: Set<Parser.ParamKind>, values: Set<string>, optional: boolean };
+// What one placeholder says about the key it names: the kinds it narrows the
+// value to, the values it reads as the parameter's own, and whether it holds
+// an inline default. The placeholders are gathered as the message is read and
+// grouped by key afterwards, so nothing a message supplies is ever stored as
+// a Map key or a Set element while the message is read (below).
+type Said = { key: string, kinds: readonly Parser.ParamKind[], values: readonly string[], optional: boolean };
+
+// The kinds the format narrows a value to are a fixed set, so a Set of them is
+// read by a name of the format's own; the other two, a key and an option key,
+// are the message's and are grouped by sorting instead.
+type Draft = { key: string, kinds: Set<Parser.ParamKind>, values: string[], optional: boolean };
 
 const kind = (kinds: readonly Parser.ParamKind[]): Parser.ParamKind | readonly Parser.ParamKind[] => {
   if (!kinds.length) return 'unknown';
 
   return kinds.length === 1 ? kinds[0] : kinds;
+};
+
+// The most strings compared pair by pair, which costs about what sorting them
+// does, or less. Mirrors `selectors.ts`.
+const FEW = 32;
+
+// For each string, the position of the first string equal to it, in the order
+// written. Nothing is keyed by a string the message supplies: an engine may
+// keep every text it reads a Map key or a Set element by, in a table a message
+// could fill with names that collide. So while the distinct strings are few,
+// each is held to the ones before it pair by pair, which costs nothing a table
+// a message fills would save; past `FEW` distinct, the whole is grouped by
+// sorting, which tells equality sooner than such a table and never hashes a
+// name. Many placeholders naming one key, as a deeply nested message does,
+// stay on the cheap path. This mirrors `selectors.ts`.
+const firstOf = (ids: readonly string[]): number[] => {
+  const first = new Array<number>(ids.length);
+  const reps: number[] = [];
+
+  for (let at = 0; at < ids.length; at += 1) {
+    let lead = -1;
+
+    for (let r = 0; r < reps.length; r += 1) if (ids[reps[r]] === ids[at]) { lead = reps[r]; break; }
+
+    if (lead >= 0) { first[at] = lead; continue; }
+    if (reps.length >= FEW) return sortedFirst(ids);
+
+    reps.push(at);
+    first[at] = at;
+  }
+
+  return first;
+};
+
+const sortedFirst = (ids: readonly string[]): number[] => {
+  const first = new Array<number>(ids.length);
+  const order = ids.map((_, at) => at).sort((a, b) => (ids[a] === ids[b] ? a - b : ids[a] < ids[b] ? -1 : 1));
+
+  for (let index = 0; index < order.length; index += 1) {
+    const at = order[index];
+
+    first[at] = index > 0 && ids[order[index - 1]] === ids[at] ? first[order[index - 1]] : at;
+  }
+
+  return first;
 };
 
 export const createExtractor: Parser.ExtractorFactory = (options) => {
@@ -90,7 +140,7 @@ export const createExtractor: Parser.ExtractorFactory = (options) => {
   };
 
   return (message) => {
-    const drafts = new Map<string, Draft>();
+    const said: Said[] = [];
 
     if (typeof message !== 'string') return [];
 
@@ -116,16 +166,7 @@ export const createExtractor: Parser.ExtractorFactory = (options) => {
 
       // A placeholder naming no key reads no payload entry, so it names no
       // parameter itself — what it writes in its options it still names.
-      if (key !== undefined) {
-        const draft = drafts.get(key) ?? { kinds: new Set(), values: new Set(), optional: false };
-
-        for (const each of narrowed(modifier)) draft.kinds.add(each);
-
-        for (const each of named(modifier, options)) draft.values.add(each);
-
-        draft.optional ||= inlineDefault !== undefined;
-        drafts.set(key, draft);
-      }
+      if (key !== undefined) said.push({ key, kinds: narrowed(modifier), values: named(modifier, options), optional: inlineDefault !== undefined });
 
       // The spans the placeholder holds message text in, read in the order
       // the message writes them and before the rest of the span: an option
@@ -138,11 +179,44 @@ export const createExtractor: Parser.ExtractorFactory = (options) => {
       for (let index = held.length - 1; index >= 0; index -= 1) spans.push(held[index]);
     }
 
-    return [...drafts].map(([name, draft]) => ({
-      name,
-      kind: kind([...draft.kinds]),
-      ...(draft.values.size ? { values: [...draft.values] } : {}),
-      optional: draft.optional,
-    }));
+    // A key several placeholders name says what all of them say together, each
+    // in the order it was first said. The placeholders are grouped into one
+    // draft per key by the position of the first that named it — found by
+    // sorting, never by a Map a message could fill — and the draft is reached
+    // by that position, a number, not by the key itself. The drafts keep the
+    // order their keys were first named, and a key's values the order they were
+    // first read.
+    const first = firstOf(said.map(({ key }) => key));
+    const drafts: (Draft | undefined)[] = new Array(said.length);
+    const order: Draft[] = [];
+
+    for (let at = 0; at < said.length; at += 1) {
+      const lead = first[at];
+      let draft = drafts[lead];
+
+      if (!draft) {
+        draft = { key: said[at].key, kinds: new Set(), values: [], optional: false };
+        drafts[lead] = draft;
+        order.push(draft);
+      }
+
+      for (const each of said[at].kinds) draft.kinds.add(each);
+
+      for (const each of said[at].values) draft.values.push(each);
+
+      draft.optional ||= said[at].optional;
+    }
+
+    return order.map((draft) => {
+      const seen = firstOf(draft.values);
+      const values = draft.values.filter((_, at) => seen[at] === at);
+
+      return {
+        name: draft.key,
+        kind: kind([...draft.kinds]),
+        ...(values.length ? { values } : {}),
+        optional: draft.optional,
+      };
+    });
   };
 };
