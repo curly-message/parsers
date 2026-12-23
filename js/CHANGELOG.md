@@ -1,6 +1,6 @@
 # Changelog
 
-### 4.2.1 (Unreleased)
+## 4.2.1
 
 * **Looking up a modifier a message names no longer lets a single message
   cause work that can grow with the square of how many modifiers it lists.**
