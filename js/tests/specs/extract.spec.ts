@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createExtractor, Parser } from '@curly-message/parser';
 import { LINE_TERM } from '../../src/utils';
 import { calls, READS } from '../calls';
@@ -223,5 +223,22 @@ describe('a host that registered its own modifiers', () => {
   it('reads no options at all where the host registered none', () => {
     expect(params('{{a:number}}', {})[0]?.kind).toBe('number');
     expect(params('{{a:number}}', undefined)[0]?.kind).toBe('number');
+  });
+
+  // An engine may keep every text it reads as a property key in a table whose
+  // hash a message can compute, so a message naming many modifiers that fall
+  // in one bucket would make each name cost a scan of all before it. The name
+  // is asked of a Set and a Map instead, each hashed by a seed the process
+  // keeps to itself. Mirrors selectors.ts.
+  it('asks a Set and a Map for the name of a modifier', () => {
+    const lookups = [vi.spyOn(Set.prototype, 'has'), vi.spyOn(Map.prototype, 'get')];
+
+    try {
+      params('{{n:number; a:b;}}', { customModifiers: { host: () => '' } });
+
+      for (const { mock } of lookups) expect(mock.calls.filter(([value]) => value === 'number').length).toBeGreaterThanOrEqual(1);
+    } finally {
+      for (const lookup of lookups) lookup.mockRestore();
+    }
   });
 });

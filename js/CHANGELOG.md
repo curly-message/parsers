@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.2.1
+
+* **A message naming many modifiers no longer costs the square of their
+  number on a host that interns property keys.** Resolution and
+  `createExtractor` looked a modifier's name up as a property of a registry;
+  an engine that keeps every text it reads as a property key in one table,
+  hashed by a function a message can compute (JavaScriptCore, and so Bun),
+  turned a message naming many names that fall in one bucket into a scan of
+  all of them per name. The name a message writes is now asked of a `Map` or
+  a `Set`, whose string keys a seed the process keeps to itself hashes, as
+  `createSelectorExtractor` already did. What a message resolves to, extracts
+  to and reports is unchanged.
+
 ## 4.2.0
 
 * **`createSelectorExtractor` lists the selections a message makes**, for a
