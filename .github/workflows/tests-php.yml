@@ -31,24 +31,25 @@ jobs:
   # modifiers fall back as the specification says. GitHub places few macOS
   # jobs at once, so macOS runs the newest PHP alone.
   # A pull request and a push leave macOS out, a run by hand or before a
-  # release does not, and tests-macos.yml runs macOS alone.
+  # release does not, on Intel, whose machines GitHub places sooner;
+  # tests-macos.yml runs macOS alone, on Apple silicon.
   Tests:
-    runs-on: ${{ matrix.os }}
-    # The repository's macOS jobs run one at a time, each waiting for the one
-    # before; any other job is a group of its own.
+    runs-on: ${{ matrix.os != 'macOS' && matrix.os || inputs.macos && 'macos-latest' || 'macos-15-intel' }}
+    # The repository's macOS jobs run one at a time on each architecture, each
+    # waiting for the one before; any other job is a group of its own.
     concurrency:
-      group: ${{ matrix.os == 'macOS-latest' && 'macOS' || format('{0}-{1}', github.run_id, strategy.job-index) }}
+      group: ${{ matrix.os == 'macOS' && (inputs.macos && 'macOS-ARM64' || 'macOS-X64') || format('{0}-{1}', github.run_id, strategy.job-index) }}
       queue: max
     strategy:
       matrix:
         php: ['8.2', '8.3', '8.4', '8.5']
-        os: ${{ fromJSON(inputs.macos && '["macOS-latest"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS-latest"]') }}
+        os: ${{ fromJSON(inputs.macos && '["macOS"]' || contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macOS"]') }}
         intl: ['on', 'off']
         exclude:
-          - { os: macOS-latest, php: '8.2' }
-          - { os: macOS-latest, php: '8.3' }
-          - { os: macOS-latest, php: '8.4' }
-          - { os: macOS-latest, intl: 'off' }
+          - { os: macOS, php: '8.2' }
+          - { os: macOS, php: '8.3' }
+          - { os: macOS, php: '8.4' }
+          - { os: macOS, intl: 'off' }
           - { os: windows-latest, intl: 'off' }
     defaults:
       run:
