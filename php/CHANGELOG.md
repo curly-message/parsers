@@ -1,6 +1,6 @@
 # Changelog
 
-### 1.2.0 (Unreleased)
+## 1.2.0
 
 * **`Parser::selectors` answers the selections a message makes**: for each
   `plural`, `ordinal` and `eq`, named or implied, the parameter it selects by,
