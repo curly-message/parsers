@@ -161,8 +161,10 @@ describe('the values a message names', () => {
 
     // Each placeholder pushes once what it lists; none carries over and
     // re-pushes every value listed before it, so quadrupling the count does
-    // not multiply the work sixteenfold. (Grouping by key is found by sorting
-    // the keys once at the end, not by a per-key structure a message fills.)
+    // not multiply the work sixteenfold. (Few distinct keys are grouped pair
+    // by pair as the message is read; past that, as at these counts, they are
+    // grouped by sorting once at the end — never by a per-key structure a
+    // message fills.)
     expect(few).toBeGreaterThanOrEqual(200);
     expect(pushed(800)).toBeLessThan(few * 8);
   });
@@ -285,5 +287,30 @@ describe('a key or an option key a message writes', () => {
     const options = ['foo', 'bar', 'baz'];
 
     for (const option of options) expect(stored(option, () => params('{{v:eq; foo:1; bar:2; foo:3; baz:4}}', {}))).toBe(false);
+  });
+});
+
+describe('grouping more distinct keys or values than the pairwise threshold', () => {
+  // Few distinct keys (up to 32) are grouped pair by pair as the message is
+  // read; past that the drafts so far are gathered and the whole is grouped by
+  // sorting. That sorting path carries its own dedup and first-seen ordering,
+  // which the small messages elsewhere never reach, so a defect in it would go
+  // unseen. These exercise it with 50 distinct, above the threshold, each with
+  // one repetition for the grouping to collapse: a sorting path that loses or
+  // doubles an entry, or reorders them, fails here.
+  const names = (count: number) => Array.from({ length: count }, (_, index) => `k${index}`);
+
+  it('groups the keys and lists each once, in the order first named', () => {
+    const keys = names(50);
+    const message = `${keys.map((key) => `{{${key}}}`).join('')}{{${keys[0]}}}`;
+
+    expect(params(message).map((parameter) => parameter.name)).toEqual(keys);
+  });
+
+  it('dedupes the values of one parameter, in the order first written', () => {
+    const values = names(50);
+    const message = `{{a:eq; ${values.map((value) => `${value}:x`).join('; ')}; ${values[0]}:x}}`;
+
+    expect(params(message)[0]?.values).toEqual(values);
   });
 });

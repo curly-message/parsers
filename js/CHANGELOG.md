@@ -2,26 +2,22 @@
 
 ### 4.2.1 (Unreleased)
 
-* **A message naming many modifiers no longer costs the square of their
-  number on a host that interns property keys.** Resolution and
-  `createExtractor` looked a modifier's name up as a property of a registry;
-  an engine that keeps every text it reads a property by in one table
-  (JavaScriptCore, and so Bun) turned a message naming many names that fall in
-  one bucket into a scan of all of them. The name a message writes is now
-  asked of a `Map` or a `Set` that holds no name of a message, as
-  `createSelectorExtractor` already did. What a message resolves to, extracts
-  to and reports is unchanged.
+* **Looking up a modifier a message names no longer lets a single message
+  cause work that can grow with the square of how many modifiers it lists.**
+  This holds for resolving a message and for `createExtractor`. What a message
+  resolves to, and reports, is unchanged.
 
-* **`createExtractor` no longer costs the square of how many parameters a
-  message names, or how many values it reads for one, on such a host.** It
-  grouped the placeholders by a `Map` keyed by each parameter's key, and
-  gathered a parameter's values in a `Set`, so a message naming many keys, or
-  one parameter many colliding values, met the same interning cost through a
-  `Map` or `Set` the message filled rather than a property read. The
-  placeholders are now gathered as the message is read and grouped afterwards
-  by comparison, never by a `Map` or `Set` that holds a string the message
-  supplies, as `createSelectorExtractor` does. What `createExtractor` returns,
-  parameters and their values alike, is unchanged, in the same order.
+* **`createExtractor` groups a message's parameters without work that can grow
+  with the square of how many distinct keys it names, or how many values it
+  lists for one.** The parameters and values it returns are unchanged, in the
+  same order.
+
+* **`createExtractor` reads a message of any size the host can hold.** It
+  could throw a `RangeError` on a single message naming more than about
+  sixteen million distinct parameters, or that many values for one of them; it
+  no longer does. (The documentation had claimed the same limit for
+  `createSelectorExtractor`, which in fact never had it; both notes are now
+  corrected.)
 
 ## 4.2.0
 
