@@ -21,18 +21,18 @@ format, which the specification states is stable.
 It resolves over the format's own inputs and depends on no host library.
 
 The Go implementation, `github.com/curly-message/parsers/go`, implements the
-same version and is released on its `v1` line.
+same version and is released.
 
 The Rust implementation, `curly-message-parser`, implements the same version
-and is on crates.io, on its `1.x` line.
+and is on crates.io.
 
 The Python implementation, `curly-message-parser` on PyPI, implements the
 same version and is released on PyPI. Its first two versions were also
 published under the name `curly-message`, a PyPI project now archived.
 
 The PHP implementation, `curly-message/parser` for Composer, implements the
-same version and is released on its `1.x` line. It is developed in `php/`
-and served to Composer from
+same version and is on Packagist. It is developed in `php/` and served to
+Composer from
 [`curly-message/parser-php`](https://github.com/curly-message/parser-php),
 which only its publish workflow writes to (see *Releasing*).
 
@@ -40,11 +40,11 @@ which only its publish workflow writes to (see *Releasing*).
 
 | Path | Package | State |
 | --- | --- | --- |
-| [`js/`](./js) | `@curly-message/parser` | Stable, `latest` |
-| [`go/`](./go) | `github.com/curly-message/parsers/go` | Stable, `v1` |
-| [`rust/`](./rust) | `curly-message-parser` (crates.io) | Stable, `1.x` |
+| [`js/`](./js) | `@curly-message/parser` | Stable |
+| [`go/`](./go) | `github.com/curly-message/parsers/go` | Stable |
+| [`rust/`](./rust) | `curly-message-parser` (crates.io) | Stable |
 | [`python/`](./python) | `curly-message-parser` (PyPI) | Stable |
-| [`php/`](./php) | `curly-message/parser` (Packagist) | Stable, `1.x` |
+| [`php/`](./php) | `curly-message/parser` (Packagist) | Stable |
 
 One directory per language, each a standalone package with its own build,
 tests and version line. Release tags are namespaced by directory: `js-v1.0.0`,
