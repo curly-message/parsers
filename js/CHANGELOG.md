@@ -4,9 +4,16 @@
 
 * **Comparing a value with the options of one placeholder no longer costs work
   that can grow with the square of how many options it lists.** What a message
-  resolves to, and reports, is unchanged. How long a message takes that
-  names very many payload keys is unchanged too
+  resolves to, and reports, is unchanged, but for one placeholder listing more
+  than about sixteen million distinct options: on V8 it failed and reported,
+  and it now selects its option. A message that names very many payload keys
+  can still cost that much on Bun
   ([spec#218](https://github.com/curly-message/spec/issues/218)).
+
+* **The types no longer say that `createExtractor` and
+  `createSelectorExtractor` throw a `RangeError`** past about sixteen million
+  names, values or option keys. Neither has since 4.2.1, but the comments
+  still said so.
 
 ## 4.2.2
 
