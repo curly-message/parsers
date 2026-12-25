@@ -1,6 +1,6 @@
 # Changelog
 
-### 4.2.2 (Unreleased)
+## 4.2.2
 
 * **`onReport` and `onSuspectValue` accept an explicit `undefined` in the
   types**, as the parser always read it: the same as leaving the option out.
