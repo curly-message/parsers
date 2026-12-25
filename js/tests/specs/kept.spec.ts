@@ -115,4 +115,18 @@ describe('the bound on what a parser keeps', () => {
 
     if (bytes !== undefined) expect(bytes).toBeLessThanOrEqual(KEPT_BYTES);
   }, 0);
+  it('counts a selection among thousands of options at no less than the engine holds for it', () => {
+    // Each message writes 2 600 different keys of one character, and is kept.
+    const options = Array.from({ length: 2600 }, (_, at) => `;${String.fromCharCode(0x4e00 + at)}`).join('');
+    const messages = Array.from({ length: 24 }, (_, at) => `${at}{{a${options}}}`);
+    const [kept, counted] = watched(createParser(), ({ resolve, messages: count, bytes }) => {
+      admitEach(resolve, messages);
+
+      return [count(), bytes()];
+    });
+    const bytes = held(({ resolve }) => admitEach(resolve, messages));
+
+    expect(kept).toBe(messages.length);
+    if (bytes !== undefined) expect(bytes).toBeLessThanOrEqual(counted);
+  }, 0);
 });

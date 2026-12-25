@@ -496,12 +496,12 @@ export type Placeholder = {
   inlineDefault?: Span,
   /**
    * What a selection of the format keeps of the option keys, for the one
-   * modifier the placeholder names: `eq`'s table of each key lowercased, to the
-   * first option holding it, with the longest of those, built on its first
-   * comparison; or each key read as a number by a plural selection, built on
+   * modifier the placeholder names: `eq`'s tables of each key lowercased, to
+   * the first option of the table holding it, with the longest of those, built
+   * on its first comparison; or each key read as a number by a plural selection, built on
    * its second selection and marked on its first.
    */
-  selection: { keys: Map<string, number>, longest: number } | (number | undefined)[] | 'selected-once' | undefined,
+  selection: { keys: Map<string, number>[], longest: number } | (number | undefined)[] | 'selected-once' | undefined,
 };
 
 /**
@@ -579,11 +579,15 @@ const heldSource = (length: number) => HELD_VIEW + copied(length + 1);
  */
 export const heldRecord = ({ source, root: { parts } }: Structure) => HELD_ENTRY + heldSource(source.length) + 64 + HELD_SPAN + (parts ? HELD_PARTS + 24 + copied(parts.texts[0].length) : 0);
 
-/** What an engine holds for the table `eq` keeps of a placeholder's keys. */
-export const heldKeys = (keys: Map<string, number>) => {
-  let held = HELD_TABLE;
+/** What an engine holds for the tables `eq` keeps of a placeholder's keys. */
+export const heldKeys = (tables: Map<string, number>[]) => {
+  let held = 0;
 
-  for (const key of keys.keys()) held += HELD_ENTRY + copied(key.length);
+  for (const keys of tables) {
+    held += HELD_TABLE;
+
+    for (const key of keys.keys()) held += HELD_ENTRY + copied(key.length);
+  }
 
   return held;
 };

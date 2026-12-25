@@ -1,5 +1,13 @@
 # Changelog
 
+### 4.2.3 (Unreleased)
+
+* **Comparing a value with the options of one placeholder no longer costs work
+  that can grow with the square of how many options it lists.** What a message
+  resolves to, and reports, is unchanged. How long a message takes that
+  names very many payload keys is unchanged too
+  ([spec#218](https://github.com/curly-message/spec/issues/218)).
+
 ## 4.2.2
 
 * **`onReport` and `onSuspectValue` accept an explicit `undefined` in the

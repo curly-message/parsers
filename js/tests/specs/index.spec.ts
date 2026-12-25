@@ -5455,3 +5455,44 @@ describe('the name of a modifier', () => {
     }
   });
 });
+
+describe('the option keys an `eq` selection compares', () => {
+  const COUNT = 600;
+  const listed = Array.from({ length: COUNT }, (_, at) => `K${at}`);
+  const message = `{{v; ${listed.map((key, at) => `${key}:${at}`).join('; ')}; default:none}}`;
+
+  it('are kept in tables of a bounded size', () => {
+    const wrote = vi.spyOn(Map.prototype, 'set');
+    const tables = new Set<unknown>();
+    let resolved: string;
+
+    try {
+      resolved = createParser().resolve(message, { payload: { v: 'k599' } });
+      for (const [at, [key]] of wrote.mock.calls.entries()) if (/^k\d+$/.test(String(key))) tables.add(wrote.mock.contexts[at]);
+    } finally {
+      wrote.mockRestore();
+    }
+
+    const sizes = [...tables].map((table) => (table as Map<unknown, unknown>).size);
+
+    expect(resolved).toBe('599');
+    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(COUNT);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(256);
+  });
+
+  it('each select their own option, on the first resolution and on a later one', () => {
+    const { resolve } = createParser();
+
+    for (const at of [0, 255, 256, 511, 512, 599, 0, 599]) expect(resolve(message, { payload: { v: `k${at}` } })).toBe(`${at}`);
+
+    expect(resolve(message, { payload: { v: 'k600' } })).toBe('none');
+  });
+
+  it('select the first option that writes a key, however far apart two do', () => {
+    const { resolve } = createParser();
+    const twice = `{{v; ${[...listed, 'k0', 'k300', 'k300'].map((key, at) => `${key}:${at}`).join('; ')}}}`;
+
+    expect(resolve(twice, { payload: { v: 'K0' } })).toBe('0');
+    expect(resolve(twice, { payload: { v: 'K300' } })).toBe('300');
+  });
+});
