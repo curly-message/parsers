@@ -1,0 +1,10 @@
+{
+  // The type tests once more, for a consumer whose compiler tells an option
+  // left out from one passed as `undefined`. `surface.ts` stays out: it
+  // compiles the source, which is not written to that setting.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true
+  },
+  "files": ["../specs/types.spec.ts"]
+}

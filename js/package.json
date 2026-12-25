@@ -18,7 +18,7 @@
   "scripts": {
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "typecheck:dist": "tsc -p tests/types/tsconfig.json",
+    "typecheck:dist": "tsc -p tests/types/tsconfig.json && tsc -p tests/types/tsconfig.exact.json",
     "pretest": "npm run build && npm run typecheck && npm run typecheck:dist && npm run lint",
     "test": "vitest run && vitest run --mode dist",
     "test:bun": "npm run build && bun --bun vitest run && bun --bun vitest run --mode dist",

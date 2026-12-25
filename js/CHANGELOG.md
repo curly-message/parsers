@@ -1,5 +1,13 @@
 # Changelog
 
+### 4.2.2 (Unreleased)
+
+* **`onReport` and `onSuspectValue` accept an explicit `undefined` in the
+  types**, as the parser always read it: the same as leaving the option out.
+  A project that compiles with `exactOptionalPropertyTypes` could pass `null`
+  or omit the option, but not a value typed `OnReport | null | undefined`.
+  Nothing changes at runtime.
+
 ## 4.2.1
 
 * **Looking up a modifier a message names no longer lets a single message
