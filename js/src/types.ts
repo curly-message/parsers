@@ -304,7 +304,7 @@ export module Parser {
      * resolution still fails soft, it just does so silently. `null` is for a
      * host that states the silence rather than omits it.
      */
-    onReport?: OnReport | null;
+    onReport?: OnReport | null | undefined;
     /**
      * Whether a payload entry shaped like a `Modifier.Wrapper` configures its
      * value (section 4.1). On where the caller says nothing.
@@ -329,7 +329,7 @@ export module Parser {
      * values those are while a host is looking for them. Turn it off once the
      * catalogue is migrated — every value read is searched while it is on.
      */
-    onSuspectValue?: OnSuspectValue | null;
+    onSuspectValue?: OnSuspectValue | null | undefined;
   };
 
   export type PayloadDefault = { [key in 'default']?: any };

@@ -313,6 +313,28 @@ describe('parser option typing', () => {
     expect(resolve('{{v:nosuch; default:D}}', { payload: { v: 'X' } })).toBe('D');
   });
 
+  // Only `tests/types/tsconfig.exact.json` tells an option passed as
+  // `undefined` from one left out, so it is what holds the types here.
+  it('takes an unset handler as `undefined`, in every factory the bag configures', () => {
+    const onReport: Parser.OnReport | null | undefined = undefined;
+    const onSuspectValue: Parser.OnSuspectValue | null | undefined = undefined;
+    const options: Parser.Options = { onReport, onSuspectValue };
+    const message = '{{v:nosuch; default:D}}';
+
+    expect(createParser(options).resolve(message, { payload: { v: '{{x}}' } })).toBe('D');
+    expect(createExtractor(options)(message).map(({ name }) => name)).toEqual(['v']);
+    expect(createSelectorExtractor(options)('{{v; a:A}}').map(({ param }) => param)).toEqual(['v']);
+  });
+
+  it('takes the options a host package widens with an `undefined` handler', () => {
+    type HostOptions = Omit<Parser.Options, 'onReport'> & { onReport: Parser.OnReport | null | undefined };
+    const options: HostOptions = { onReport: undefined };
+
+    expect(createParser(options).resolve('Hi!')).toBe('Hi!');
+    expect(createExtractor(options)('Hi!')).toEqual([]);
+    expect(createSelectorExtractor(options)('Hi!')).toEqual([]);
+  });
+
   it('rejects an option bag carrying a key the parser does not read', () => {
     // @ts-expect-error the parser reads `customModifiers`, `modifierDefaults`, `onReport`, `recognizeWrappers` and `onSuspectValue`
     const { resolve } = createParser({ onreport: () => {} });

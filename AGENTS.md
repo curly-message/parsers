@@ -240,7 +240,8 @@ its `CHANGELOG.md` and the doc comments in `src/types.ts`.
   fixtures in `tests/data/`.
 - `js/tests/types/`: `types.spec.ts` compiled a second time, as a consumer
   compiles it — against the shipped declarations, at `skipLibCheck: false` —
-  with `surface.ts` asserting those declarations are the source's.
+  with `surface.ts` asserting those declarations are the source's; and a third
+  time under `exactOptionalPropertyTypes` (`tsconfig.exact.json`).
   `npm run typecheck:dist` runs it; `npm test` runs it before the suite.
 - Drive behavior through `createParser(options).resolve`, `createExtractor`
   and `cst`; pure helpers may be imported from `src/` when that yields a more
