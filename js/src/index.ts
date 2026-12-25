@@ -343,10 +343,16 @@ const defaultsOf = (defaults: unknown, registered: Record<string, unknown> | und
 // for, from the parser's copies alone.
 const pluralOf = (defaults: Defaults) => defaults.plural ??= keep(mergeLayer(defaults.shown, defaults.slices.get('plural')?.own));
 
+// How many keys one table of an option's keys holds. A message writes the keys,
+// and an engine may hash them by a function a message can compute, so keys
+// hashed alike would make one table of them cost the square of their number;
+// tables of a bounded size cost at most that size for each key.
+const MAX_TABLE = 256;
+
 const loweredOf = (placeholder: Placeholder, grown: Grown) => {
   const kept = placeholder.selection;
   if (typeof kept === 'object' && !Array.isArray(kept)) return kept;
-  const keys = new Map<string, number>();
+  const keys = [new Map<string, number>()];
   let longest = -1;
 
   // A key with no lower case equals no value, so it is left out, and a
@@ -355,7 +361,11 @@ const loweredOf = (placeholder: Placeholder, grown: Grown) => {
     const k = lowered(key);
 
     if (k === undefined) return;
-    if (!keys.has(k)) keys.set(k, index);
+    if (keys[keys.length - 1].size === MAX_TABLE) keys.push(new Map());
+
+    const table = keys[keys.length - 1];
+
+    if (!table.has(k)) table.set(k, index);
     if (k.length > longest) longest = k.length;
   });
   const table = { keys, longest };
@@ -370,7 +380,16 @@ const equalOf = (placeholder: Placeholder, value: string, grown: Grown) => {
   const { keys, longest } = loweredOf(placeholder, grown);
   const needle = value.length > longest ? undefined : lowered(value);
 
-  return needle === undefined ? -1 : keys.get(needle) ?? -1;
+  if (needle === undefined) return -1;
+
+  // The first table to hold the key holds the first option that writes it.
+  for (let at = 0; at < keys.length; at += 1) {
+    const index = keys[at].get(needle);
+
+    if (index !== undefined) return index;
+  }
+
+  return -1;
 };
 
 // A plural selection reads each key as a number. A placeholder selected once
