@@ -228,7 +228,7 @@ did, so `{ eq: 'text' }` costs a caller the name it wrote and nothing further.
 The types say as much, but a JavaScript caller reaches the table regardless.
 
 `onReport` is where diagnostics go. The parser writes to no channel of its own,
-so unset, or set to `null`, it reports nowhere; resolution still fails soft, it
+so unset, or set to `undefined` or `null`, it reports nowhere; resolution still fails soft, it
 just does so silently. `null` is for a host that states the silence rather than
 omits it. It is called with a `Report` describing what the parser could not do
 — `code`, the `origin` that code declares, an English `message` carrying
@@ -279,7 +279,7 @@ message spells it, cut and escaped the way a report's `text` is, the message's
 `id` where one was passed, and `text`. Unlike a report's, that `text` **is**
 payload text — cut and escaped the same way, so writing it somewhere forges no
 line, but what it carries is what the payload holds. A parser created without
-it, or with it `null`, looks for nothing, and a host that has finished
+it, or with it `undefined` or `null`, looks for nothing, and a host that has finished
 migrating creates its parser so: every value a placeholder reads is searched
 while it is set. `createExtractor` answers the same question over a catalogue at build
 time, without a payload and without a render.

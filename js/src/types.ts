@@ -300,7 +300,7 @@ export module Parser {
      */
     modifierDefaults?: Modifier.Props<Given<Props>>;
     /**
-     * Where diagnostics go. Unset or `null`, the parser reports nowhere —
+     * Where diagnostics go. Unset, `undefined` or `null`, the parser reports nowhere —
      * resolution still fails soft, it just does so silently. `null` is for a
      * host that states the silence rather than omits it.
      */
@@ -319,7 +319,7 @@ export module Parser {
     recognizeWrappers?: boolean;
     /**
      * Where a value that version 1 of this format would have read as syntax is
-     * announced. Unset or `null`, nothing is announced and nothing is looked
+     * announced. Unset, `undefined` or `null`, nothing is announced and nothing is looked
      * for.
      *
      * This is a migration aid, on a channel of its own because it is not a
