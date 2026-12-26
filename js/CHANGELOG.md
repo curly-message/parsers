@@ -1,6 +1,6 @@
 # Changelog
 
-### 4.2.3 (Unreleased)
+## 4.2.3
 
 * **Comparing a value with the options of one placeholder no longer costs work
   that can grow with the square of how many options it lists.** What a message
